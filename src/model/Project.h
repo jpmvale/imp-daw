@@ -122,6 +122,9 @@ namespace imp
         te::MidiClip* importMidi (te::AudioTrack&, const juce::File&, te::BeatPosition start);
         te::Clip* addDefaultClip (te::AudioTrack&, te::BeatPosition start);
         te::Clip* duplicateClip (te::Clip&);
+        /** Where audio Imp makes for the project goes (joined clips, frozen tracks):
+            next to the project file, or in the app's folder while it is unsaved. */
+        juce::File getAudioFolder() const;
         void deleteClip (te::Clip&);
 
         /** Moves the end of the song so it covers every clip plus one bar. */

@@ -69,6 +69,7 @@ set(CORE_SOURCES
     src/model/MidiLearn.cpp
     src/model/MidiEffects.cpp
     src/model/Patterns.cpp
+    src/model/ClipEdit.cpp
 )
 
 set(UI_SOURCES

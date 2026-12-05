@@ -2,6 +2,7 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Session.h"
+#include "model/ClipEdit.h"
 
 namespace imp
 {
@@ -274,6 +275,39 @@ void MainComponent::duplicateSelection()
     }
 }
 
+void MainComponent::splitSelection()
+{
+    // The selected clip, or every clip under the playhead on the selected track
+    const auto at = project.getTransport().getPosition();
+    juce::Array<te::Clip*> clips;
+    if (auto c = state->getSelectedClip(); c != nullptr && c->getClipSlot() == nullptr)
+        clips.add (c);
+    else if (auto t = state->getSelectedTrack())
+        for (auto c2 : t->getClips())
+            if (c2->getPosition().time.contains (at))
+                clips.add (c2);
+
+    if (clips.isEmpty()) return;
+    project.getUndoManager().beginNewTransaction();
+    te::Clip* right = nullptr;
+    for (auto c : clips)
+        if (auto r = ClipEdit::split (*c, at))
+            right = r;
+    if (right != nullptr)
+        state->selectClip (right);
+}
+
+void MainComponent::joinSelection()
+{
+    auto c = state->getSelectedClip();
+    if (c == nullptr || c->getClipSlot() != nullptr) return;
+    auto next = ClipEdit::getNextClip (*c);
+    if (next == nullptr || ! ClipEdit::canJoin ({ c, next })) return;
+    project.getUndoManager().beginNewTransaction();
+    if (auto j = ClipEdit::join ({ c, next }, project.getAudioFolder()))
+        state->selectClip (j);
+}
+
 void MainComponent::deleteSelection()
 {
     if (auto c = state->getSelectedClip())
@@ -317,9 +351,11 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
         if (code == 'E') { exportAudio (false); return true; }
         if (code == 'T') { addTrackMenu(); return true; }
         if (code == 'D') { duplicateSelection(); return true; }
+        if (code == 'J') { joinSelection(); return true; }
         return false;
     }
 
+    if (code == 'S' || code == 's') { splitSelection(); return true; }
     if (code == 'R' || code == 'r') { if (t.isRecording()) t.stop (false, false); else t.record (false, true); return true; }
     if (code == 'L' || code == 'l') { project.setLooping (! project.isLooping()); return true; }
     if (code == 'M' || code == 'm') { project.setMetronome (! project.isMetronomeOn()); return true; }
@@ -381,6 +417,8 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         m.addSeparator();
         const bool hasClip = state->getSelectedClip() != nullptr;
         item ("Duplicar clipe", mod + "D", [this] { duplicateSelection(); }, hasClip);
+        item ("Dividir na agulha", "S", [this] { splitSelection(); }, hasClip || state->getSelectedTrack() != nullptr);
+        item ("Juntar com o próximo clipe"_u, mod + "J", [this] { joinSelection(); }, hasClip);
         item ("Apagar clipe", "Delete", [this] { deleteSelection(); }, hasClip);
     }
     else if (index == 2)

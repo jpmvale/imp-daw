@@ -55,7 +55,7 @@ namespace imp
 
     private:
         ArrangementView& view;
-        enum class DragMode { none, move, resizeEnd, resizeStart, automationPoint } dragMode = DragMode::none;
+        enum class DragMode { none, move, resizeEnd, resizeStart, automationPoint, fadeIn, fadeOut } dragMode = DragMode::none;
         te::AutomatableParameter::Ptr dragParam;
         int dragPointIndex = -1;
 
@@ -71,6 +71,7 @@ namespace imp
         int dragStartTrack = -1;
 
         te::Clip* clipAt (juce::Point<int>, DragMode* mode = nullptr) const;
+        double dragStartFade = 0.0;
         void drawClip (juce::Graphics&, te::Clip&, juce::Rectangle<float>, juce::Colour, bool selected);
         void showClipMenu (te::Clip&);
         std::map<te::EditItemID, std::unique_ptr<te::SmartThumbnail>> thumbnails;

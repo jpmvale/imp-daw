@@ -4,6 +4,7 @@
 #include "model/Exporter.h"
 #include "model/LimiterPlugin.h"
 #include "model/MidiEffects.h"
+#include "model/ClipEdit.h"
 #include "model/SynthPresets.h"
 
 namespace imp
@@ -694,8 +695,18 @@ te::WaveAudioClip* Project::importAudio (te::AudioTrack& track, const juce::File
     auto clip = track.insertWaveClip (f.getFileNameWithoutExtension(), f,
                                       { { start, te::TimeDuration::fromSeconds (audioFile.getLength()) }, {} }, false);
     if (clip != nullptr)
+    {
         AudioClips::prepareImported (*clip);   // loops follow the project tempo
+        ClipEdit::enableAutoCrossfade (*clip);
+    }
     return clip.get();
+}
+
+juce::File Project::getAudioFolder() const
+{
+    if (hasFile())
+        return file.getSiblingFile (file.getFileNameWithoutExtension() + juce::String::fromUTF8 (" - áudio"));
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Imp").getChildFile ("Audio");
 }
 
 te::MidiClip* Project::importMidi (te::AudioTrack& track, const juce::File& f, te::BeatPosition start)

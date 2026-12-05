@@ -10,6 +10,7 @@
 #include "model/LimiterPlugin.h"
 #include "model/MidiEffects.h"
 #include "model/Patterns.h"
+#include "model/ClipEdit.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -781,6 +782,98 @@ namespace
                 check (r.save().wasOk() && ! r.getRecoveryFile().existsAsFile(), "salvar apaga a copia");
             }
             imp::Project::setRecoveryDirectory ({});
+        }
+
+        std::cout << "Edicao de clipes" << std::endl;
+        {
+            namespace CE = imp::ClipEdit;
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setMasterLimiterEnabled (false);
+            auto wavA = tmp.getChildFile ("editA.wav"), wavB = tmp.getChildFile ("editB.wav");
+            writeWav (wavA, 2.0, [] (double t) { return (float) (0.25 * std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * t)); });
+            writeWav (wavB, 1.0, [] (double t) { return (float) (0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * 330.0 * t)); });
+            auto a = p.addAudioTrack ("Edicao");
+            auto plain = [] (te::WaveAudioClip* c)
+            {
+                if (c == nullptr) return c;
+                imp::AudioClips::setFollowTempo (*c, false);
+                c->setEnd (c->getPosition().getStart() + te::TimeDuration::fromSeconds (c->getSourceLength().inSeconds()), false);
+                return c;
+            };
+
+            // A warped clip (short files follow the tempo): split and join give the same clip back
+            {
+                auto w = p.importAudio (*a, wavA, te::TimePosition::fromSeconds (10.0));
+                const double len = w->getPosition().getLength().inSeconds();
+                auto wr = CE::split (*w, te::TimePosition::fromSeconds (10.0 + len / 2.0));
+                check (w->getAutoTempo() && wr != nullptr && CE::join ({ w, wr }, p.getAudioFolder()) == w
+                       && std::abs (w->getPosition().getLength().inSeconds() - len) < 0.001, "clipe com warp: dividir e juntar volta ao original");
+                w->removeFromParent();
+            }
+
+            auto clip = plain (p.importAudio (*a, wavA, te::TimePosition()));
+            check (clip != nullptr && clip->getAutoCrossfade(), "clipe importado com crossfade automatico");
+
+            auto out = tmp.getChildFile ("edicao.wav");
+            auto render = [&] (double from, double to) { out.deleteFile(); p.exportWav (out); return analyse (engine, out, from, to); };
+            const float before = render (0.1, 1.9).rms;
+
+            auto right = CE::split (*clip, te::TimePosition::fromSeconds (1.0));
+            check (right != nullptr && a->getClips().size() == 2, "dividir em 2");
+            if (right != nullptr)
+            {
+                check (std::abs (right->getPosition().getOffset().inSeconds() - 1.0) < 0.001 && std::abs (clip->getPosition().getLength().inSeconds() - 1.0) < 0.001,
+                       "parte da direita continua o audio de onde parou");
+                const auto around = render (0.9, 1.1);
+                const float afterSplit = render (0.1, 1.9).rms;
+                check (std::abs (afterSplit - before) < 0.03f * before && around.rms > 0.1f, "som igual depois de dividir, sem buraco no corte ("
+                       + juce::String (before, 4) + " / " + juce::String (afterSplit, 4) + ", corte " + juce::String (around.rms, 4) + ")");
+                check (CE::canJoin ({ clip, right }) && CE::getNextClip (*clip) == right, "pedacos podem ser juntados");
+                auto joined = CE::join ({ right, clip }, p.getAudioFolder());
+                check (joined == clip && a->getClips().size() == 1 && std::abs (clip->getPosition().getLength().inSeconds() - 2.0) < 0.001
+                       && clip->getOriginalFile() == wavA, "juntar pedacos do mesmo arquivo refaz o clipe original");
+            }
+            check (! CE::split (*clip, te::TimePosition::fromSeconds (3.0)), "dividir fora do clipe nao faz nada");
+
+            // Different files: rendered into one
+            auto other = plain (p.importAudio (*a, wavB, te::TimePosition::fromSeconds (2.5)));
+            auto folder = tmp.getChildFile ("juntos");
+            folder.deleteRecursively();
+            auto joined = CE::join ({ clip, other }, folder);
+            check (joined != nullptr && a->getClips().size() == 1, "juntar audios diferentes vira um clipe");
+            if (auto w = dynamic_cast<te::WaveAudioClip*> (joined))
+            {
+                check (w->getOriginalFile().getParentDirectory() == folder && std::abs (w->getPosition().getLength().inSeconds() - 3.5) < 0.01,
+                       "audio renderizado na pasta do projeto, 3,5 s");
+                const float r1 = render (2.6, 3.4).rms, r2 = render (0.1, 1.9).rms, r3 = render (2.1, 2.4).rms;
+                check (r1 > 0.2f && r2 > 0.08f && r3 < 0.01f, "os dois sons continuam, com o silencio entre eles ("
+                       + juce::String (r1, 3) + " " + juce::String (r2, 3) + " " + juce::String (r3, 3) + ")");
+                const float g = CE::normalise (*w);
+                check (std::abs (g - (-0.3f - juce::Decibels::gainToDecibels (0.5f))) < 0.3f, "normalizar: pico de 0,5 vira -0,3 dB (+" + juce::String (g, 1) + " dB)");
+            }
+
+            // Overlapping audio crossfades by itself (plain clips, not following the tempo)
+            auto b = p.addAudioTrack ("Crossfade");
+            auto c1 = plain (p.importAudio (*b, wavA, te::TimePosition()));
+            auto c2 = plain (p.importAudio (*b, wavB, te::TimePosition::fromSeconds (1.5)));
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+            check (c1 != nullptr && c2 != nullptr && std::abs (c1->getFadeOut().inSeconds() - 0.5) < 0.01 && std::abs (c2->getFadeIn().inSeconds() - 0.5) < 0.01,
+                   "clipes sobrepostos ganham crossfade de 0,5 s");
+
+            // MIDI: split and join keep every note
+            auto synth = p.addInstrumentTrack();
+            auto mc = p.addMidiClip (*synth, te::BeatPosition(), te::BeatDuration::fromBeats (8.0));
+            for (int i = 0; i < 8; ++i)
+                mc->getSequence().addNote (60 + i, te::BeatPosition::fromBeats (i), te::BeatDuration::fromBeats (0.5), 100, 0, nullptr);
+            auto mr = CE::split (*mc, p.getEdit().tempoSequence.toTime (te::BeatPosition::fromBeats (4.0)));
+            auto mr2 = dynamic_cast<te::MidiClip*> (mr);
+            check (mr2 != nullptr, "dividir clipe MIDI");
+            if (mr2 != nullptr)
+            {
+                auto mj = dynamic_cast<te::MidiClip*> (CE::join ({ mc, mr2 }, folder));
+                check (mj != nullptr && synth->getClips().size() == 1 && mj->getSequence().getNumNotes() == 8, "juntar MIDI mantem as 8 notas");
+            }
         }
 
         std::cout << "Grooves, progressoes e loops" << std::endl;

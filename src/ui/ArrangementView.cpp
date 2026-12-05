@@ -1,4 +1,5 @@
 #include "ui/ArrangementView.h"
+#include "model/ClipEdit.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Automation.h"
@@ -553,6 +554,48 @@ void TrackLanes::drawClip (juce::Graphics& g, te::Clip& clip, juce::Rectangle<fl
 
     g.restoreState();
 
+    if (auto audio = dynamic_cast<te::AudioClipBase*> (&clip))
+    {
+        // Fades: the faded part is shaded under a curve; handles sit on the title strip
+        const double len = std::max (0.001, clip.getPosition().getLength().inSeconds());
+        const float pxPerSec = body.getWidth() / (float) len;
+        const float inW = (float) audio->getFadeIn().inSeconds() * pxPerSec;
+        const float outW = (float) audio->getFadeOut().inSeconds() * pxPerSec;
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        if (inW > 1.0f)
+        {
+            juce::Path shade;
+            shade.addTriangle (body.getX(), body.getY(), body.getX() + inW, body.getY(), body.getX(), body.getBottom());
+            g.fillPath (shade);
+            g.setColour (colour.brighter (0.6f));
+            g.drawLine (body.getX(), body.getBottom(), body.getX() + inW, body.getY(), 1.2f);
+            g.setColour (juce::Colours::black.withAlpha (0.35f));
+        }
+        if (outW > 1.0f)
+        {
+            juce::Path shade;
+            shade.addTriangle (body.getRight(), body.getY(), body.getRight() - outW, body.getY(), body.getRight(), body.getBottom());
+            g.fillPath (shade);
+            g.setColour (colour.brighter (0.6f));
+            g.drawLine (body.getRight() - outW, body.getY(), body.getRight(), body.getBottom(), 1.2f);
+        }
+        if (r.getWidth() > 24.0f)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.9f));
+            const float hy = r.getY() - 11.0f;
+            g.fillRect (juce::Rectangle<float> (std::max (r.getX() + 1.0f, r.getX() + inW - 3.0f), hy, 6.0f, 6.0f));
+            g.fillRect (juce::Rectangle<float> (std::min (r.getRight() - 7.0f, r.getRight() - outW - 3.0f), hy, 6.0f, 6.0f));
+        }
+
+        const float gain = audio->getGainDB();
+        if (std::abs (gain) > 0.05f && body.getWidth() > 60.0f)
+        {
+            g.setColour (Colours::text.withAlpha (0.8f));
+            g.setFont (juce::FontOptions (10.0f));
+            g.drawText ((gain > 0 ? "+" : "") + juce::String (gain, 1) + " dB", body.reduced (4, 2), juce::Justification::topRight);
+        }
+    }
+
     g.setColour (selected ? Colours::text : colour);
     g.drawRoundedRectangle (r.withTop (r.getY() - 15.0f), 4.0f, selected ? 2.0f : 1.0f);
 }
@@ -670,7 +713,20 @@ te::Clip* TrackLanes::clipAt (juce::Point<int> p, DragMode* mode) const
         if (p.x >= x1 && p.x <= x2)
         {
             if (mode != nullptr)
+            {
                 *mode = (x2 - p.x < 7.0f && x2 - x1 > 14.0f) ? DragMode::resizeEnd : DragMode::move;
+
+                // Fade handles: the small squares on the clip's title strip
+                if (auto audio = dynamic_cast<te::AudioClipBase*> (clip); audio != nullptr && x2 - x1 > 24.0f
+                    && p.y < view.trackY (index) + 2 + 16)
+                {
+                    const float pxPerSec = (x2 - x1) / (float) std::max (0.001, pos.getLength().inSeconds());
+                    const float inX = x1 + (float) audio->getFadeIn().inSeconds() * pxPerSec;
+                    const float outX = x2 - (float) audio->getFadeOut().inSeconds() * pxPerSec;
+                    if (std::abs ((float) p.x - std::max (inX, x1 + 4.0f)) < 6.0f)        *mode = DragMode::fadeIn;
+                    else if (std::abs ((float) p.x - std::min (outX, x2 - 4.0f)) < 6.0f)  *mode = DragMode::fadeOut;
+                }
+            }
             return clip;
         }
     }
@@ -686,7 +742,9 @@ void TrackLanes::mouseMove (const juce::MouseEvent& e)
     }
     DragMode mode = DragMode::none;
     clipAt (e.getPosition(), &mode);
-    setMouseCursor (mode == DragMode::resizeEnd ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+    setMouseCursor (mode == DragMode::resizeEnd ? juce::MouseCursor::LeftRightResizeCursor
+                    : (mode == DragMode::fadeIn || mode == DragMode::fadeOut) ? juce::MouseCursor::PointingHandCursor
+                    : juce::MouseCursor::NormalCursor);
 }
 
 void TrackLanes::mouseDown (const juce::MouseEvent& e)
@@ -749,6 +807,8 @@ void TrackLanes::mouseDown (const juce::MouseEvent& e)
         dragStartBeat = view.timeToBeat (dragStartPos.getStart());
         dragStartLenBeats = view.timeToBeat (dragStartPos.getEnd()) - dragStartBeat;
         dragStartTrack = view.trackIndexAtY (e.y);
+        if (auto audio = dynamic_cast<te::AudioClipBase*> (clip))
+            dragStartFade = (mode == DragMode::fadeIn ? audio->getFadeIn() : audio->getFadeOut()).inSeconds();
     }
     else
     {
@@ -802,6 +862,20 @@ void TrackLanes::mouseDrag (const juce::MouseEvent& e)
             auto current = dynamic_cast<te::AudioTrack*> (dragClip->getTrack());
             if (target != current && current != nullptr && getTrackKind (*target) == getTrackKind (*current))
                 dragClip->moveTo (*target);
+        }
+    }
+    else if (dragMode == DragMode::fadeIn || dragMode == DragMode::fadeOut)
+    {
+        if (auto audio = dynamic_cast<te::AudioClipBase*> (dragClip.get()))
+        {
+            const double secsPerPixel = dragStartPos.getLength().inSeconds()
+                                         / std::max (1.0f, view.beatToX (view.timeToBeat (dragStartPos.getEnd())) - view.beatToX (view.timeToBeat (dragStartPos.getStart())));
+            const double dx = e.getDistanceFromDragStartX() * secsPerPixel;
+            const double len = dragStartPos.getLength().inSeconds();
+            if (dragMode == DragMode::fadeIn)
+                audio->setFadeIn (te::TimeDuration::fromSeconds (juce::jlimit (0.0, len, dragStartFade + dx)));
+            else
+                audio->setFadeOut (te::TimeDuration::fromSeconds (juce::jlimit (0.0, len, dragStartFade - dx)));
         }
     }
     else if (dragMode == DragMode::resizeEnd)
@@ -899,6 +973,31 @@ void TrackLanes::showClipMenu (te::Clip& clip)
             if (r == 1) c->setName (w->getTextEditorContents ("name"));
         }));
     });
+    m.addSeparator();
+    const auto playhead = state.project.getTransport().getPosition();
+    m.addItem ("Dividir na agulha (S)", c->getPosition().time.contains (playhead), false, [&state, c, playhead]
+    {
+        state.edit().getUndoManager().beginNewTransaction();
+        if (auto right = ClipEdit::split (*c, playhead)) state.selectClip (right);
+    });
+    if (auto next = ClipEdit::getNextClip (*c); next != nullptr && ClipEdit::canJoin ({ c.get(), next }))
+        m.addItem (juce::String::fromUTF8 ("Juntar com o próximo (") + next->getName() + ")", [&state, c, n = te::Clip::Ptr (next)]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            if (auto j = ClipEdit::join ({ c.get(), n.get() }, state.project.getAudioFolder())) state.selectClip (j);
+        });
+    if (auto wave = dynamic_cast<te::WaveAudioClip*> (c.get()))
+    {
+        te::WaveAudioClip::Ptr w (wave);
+        m.addItem ("Normalizar (pico em -0,3 dB)", [&state, w] { state.edit().getUndoManager().beginNewTransaction(); ClipEdit::normalise (*w); });
+        m.addItem ("Fades curtos (sem cliques)", [&state, w]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            w->setFadeIn (te::TimeDuration::fromSeconds (0.01));
+            w->setFadeOut (te::TimeDuration::fromSeconds (0.03));
+        });
+        m.addItem ("Tirar fades", [&state, w] { state.edit().getUndoManager().beginNewTransaction(); w->setFadeIn ({}); w->setFadeOut ({}); });
+    }
     m.addSeparator();
     m.addItem ("Apagar", [&state, c]
     {

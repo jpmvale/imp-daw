@@ -83,6 +83,8 @@ namespace imp
         void releaseViews();
         void deleteSelection();
         void duplicateSelection();
+        void splitSelection();
+        void joinSelection();
         void updateMainView();
         void toggleBrowser();
         void addFileFromBrowser (const juce::File&);
