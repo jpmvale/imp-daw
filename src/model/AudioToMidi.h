@@ -15,8 +15,8 @@ namespace imp
             drums     // hits (beatbox, a drum loop): new drum track with kick, snare and hi-hat
         };
 
-        /** The clip as it sounds (gain, transpose, fades; no track effects), mono-summed is up to the caller. */
-        bool renderClip (te::WaveAudioClip&, juce::AudioBuffer<float>& dest, double& sampleRate);
+        /** The clip as it sounds (gain, transpose, warp, fades; no track effects): one channel, or two with mono = false. */
+        bool renderClip (te::WaveAudioClip&, juce::AudioBuffer<float>& dest, double& sampleRate, bool mono = true);
 
         /** Analyses the clip and puts the notes on a new track at the same place in the song.
             Returns the new MIDI clip, or nullptr if nothing usable was found (error says why). */

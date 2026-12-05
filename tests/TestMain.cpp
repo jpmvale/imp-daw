@@ -9,6 +9,7 @@
 #include "model/Exporter.h"
 #include "model/LimiterPlugin.h"
 #include "model/ImpEffects.h"
+#include "model/LoopSlicer.h"
 #include "model/MidiEffects.h"
 #include "model/Patterns.h"
 #include "model/ClipEdit.h"
@@ -1549,6 +1550,144 @@ namespace
                 const auto before = p.getTracks().size();
                 juce::String why;
                 check (AM::convert (p, *s, AM::Mode::melody, &why) == nullptr && why.isNotEmpty() && p.getTracks().size() == before, "silencio: nada criado");
+            }
+        }
+
+        std::cout << "Fatiar loops em pads" << std::endl;
+        {
+            namespace LS = imp::LoopSlicer;
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setBpm (120.0);
+            p.setMasterLimiterEnabled (false);
+            check (p.saveAs (tmp.getChildFile ("fatias.impdaw")).wasOk(), "salvar projeto das fatias");
+
+            // One bar (2 s at 120 BPM) of kick, hat, snare... on eighth notes, made from the kit
+            auto kit = imp::DrumKit::getOrCreate (tmp.getChildFile ("kit-fatias"));
+            auto loadKit = [&] (const juce::String& name)
+            {
+                juce::AudioBuffer<float> b;
+                for (auto& k : kit)
+                    if (k.file.getFileName() == name)
+                        if (std::unique_ptr<juce::AudioFormatReader> r (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (k.file)); r != nullptr)
+                        {
+                            b.setSize (1, (int) r->lengthInSamples);
+                            r->read (&b, 0, b.getNumSamples(), 0, true, false);
+                        }
+                return b;
+            };
+            const auto kickS = loadKit ("kick.wav"), snareS = loadKit ("snare.wav"), hatS = loadKit ("hat_closed.wav");
+            const int pattern[] = { 0, 2, 1, 2, 0, 0, 1, 2 };   // 0 kick, 1 snare, 2 hat
+            juce::AudioBuffer<float> loop (1, 2 * 44100);
+            loop.clear();
+            for (int i = 0; i < 8; ++i)
+            {
+                auto& src = pattern[i] == 0 ? kickS : (pattern[i] == 1 ? snareS : hatS);
+                const int at = i * 44100 / 4;
+                loop.addFrom (0, at, src, 0, 0, std::min ({ src.getNumSamples(), loop.getNumSamples() - at, (int) (0.24 * 44100) }), 0.7f);
+            }
+            auto loopFile = tmp.getChildFile ("loop-fatiar.wav");
+            writeWav (loopFile, 2.0, [&loop] (double t) { return loop.getSample (0, std::min (loop.getNumSamples() - 1, (int) (t * 44100))); });
+
+            auto audioTrack = p.addAudioTrack ("Loop");
+            auto clip = p.importAudio (*audioTrack, loopFile, te::TimePosition());
+            if (clip != nullptr && imp::AudioClips::isFollowingTempo (*clip))
+                imp::AudioClips::setFollowTempo (*clip, false);
+            check (clip != nullptr, "loop importado");
+
+            // Pure detection first
+            const auto starts = LS::findTransients (loop, 44100.0);
+            bool onGrid = starts.size() == 8;
+            for (int i = 0; onGrid && i < 8; ++i)
+                onGrid = std::abs (starts[i] - i * 0.25) < 0.02;
+            check (onGrid, "8 fatias nas batidas (" + juce::String (starts.size()) + ")");
+            check (LS::findTransients (loop, 44100.0, 4).size() == 4, "limite de fatias respeitado");
+
+            // How the loop sounds in the song, before slicing
+            auto readExport = [&] (const juce::File& f)
+            {
+                juce::AudioBuffer<float> b;
+                p.exportWav (f);
+                if (std::unique_ptr<juce::AudioFormatReader> rd (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f)); rd != nullptr)
+                {
+                    b.setSize (2, (int) rd->lengthInSamples);
+                    rd->read (&b, 0, b.getNumSamples(), 0, true, true);
+                }
+                return b;
+            };
+            const auto reference = readExport (tmp.getChildFile ("loop-inteiro.wav"));
+
+            if (clip != nullptr)
+            {
+                juce::String why;
+                auto midi = LS::slice (p, *clip, LS::Mode::transients, &why);
+                check (midi != nullptr, "loop fatiado " + why);
+                if (midi != nullptr)
+                {
+                    auto track = dynamic_cast<te::AudioTrack*> (midi->getTrack());
+                    check (track != nullptr && imp::getTrackKind (*track) == imp::TrackKind::drums && track->getClips().size() == 1, "nova faixa de bateria com o clipe das fatias");
+                    auto sampler = track != nullptr ? track->pluginList.findFirstPluginOfType<te::SamplerPlugin>() : nullptr;
+                    check (sampler != nullptr && sampler->getNumSounds() == 8, "8 pads no sampler");
+                    bool filesOk = sampler != nullptr;
+                    for (int i = 0; sampler != nullptr && i < sampler->getNumSounds(); ++i)
+                        filesOk = filesOk && juce::File (sampler->getSoundMedia (i)).existsAsFile() && sampler->getKeyNote (i) == LS::firstNote + i
+                                  && juce::File (sampler->getSoundMedia (i)).isAChildOf (tmp);
+                    check (filesOk, "um arquivo por fatia, ao lado do projeto, notas a partir de C1");
+
+                    auto& seq = midi->getSequence();
+                    int onTime = 0;
+                    for (int i = 0; i < seq.getNumNotes(); ++i)
+                        if (seq.getNotes()[i]->getNoteNumber() == LS::firstNote + i && std::abs (seq.getNotes()[i]->getStartBeat().inBeats() - i * 0.5) < 0.04) ++onTime;
+                    check (seq.getNumNotes() == 8 && onTime == 8, "clipe toca as fatias em ordem, no tempo (" + juce::String (onTime) + "/8)");
+                    check (clip->isMuted(), "clipe original fica mudo");
+                    if (track != nullptr)
+                    {
+                        // A muted clip must not leak its first milliseconds into the export
+                        track->setMute (true);
+                        const auto muted = readExport (tmp.getChildFile ("so-original.wav"));
+                        check (muted.getNumSamples() > 20000 && muted.getMagnitude (0, 20000) < 1.0e-4f, "clipe mudo nao vaza no comeco da exportacao");
+                        track->setMute (false);
+                        check (clip->isMuted() && ! clip->disabled.get(), "exportar devolve o clipe mudo como estava");
+                    }
+
+                    // Played back, the slices sound like the loop: same level in each eighth
+                    const auto b = readExport (tmp.getChildFile ("fatias.wav"));
+                    int similar = 0;
+                    for (int i = 0; i < 8; ++i)
+                    {
+                        const int a = i * 44100 / 4, n = 44100 / 4;
+                        if (a + n > b.getNumSamples() || a + n > reference.getNumSamples()) break;
+                        bool same = true;
+                        for (int c = 0; c < 2; ++c)
+                        {
+                            const float want = reference.getRMSLevel (c, a, n), got = b.getRMSLevel (c, a, n);
+                            const float diff = juce::Decibels::gainToDecibels (got / std::max (1.0e-6f, want));
+                            if (std::abs (diff) > 1.5f)
+                            {
+                                same = false;
+                                std::cout << "    oitava " << i << " canal " << c << ": " << diff << " dB" << std::endl;
+                            }
+                        }
+                        if (same) ++similar;
+                    }
+                    check (similar == 8, "as fatias soam como o loop (" + juce::String (similar) + "/8)");
+                }
+
+                p.getUndoManager().beginNewTransaction();
+                clip->setMuted (false);
+                auto grid = LS::slice (p, *clip, LS::Mode::sixteenths, &why);
+                check (grid != nullptr && grid->getSequence().getNumNotes() == 16, "a cada 1/16: 16 fatias");
+                if (grid != nullptr)
+                    check (std::abs (grid->getSequence().getNotes()[5]->getStartBeat().inBeats() - 1.25) < 0.01, "fatias de 1/16 no lugar");
+            }
+
+            auto silent = tmp.getChildFile ("silencio-fatias.wav");
+            writeWav (silent, 1.0, [] (double) { return 0.0f; });
+            if (auto s = p.importAudio (*audioTrack, silent, te::TimePosition::fromSeconds (8.0)))
+            {
+                const auto before = p.getTracks().size();
+                juce::String why;
+                check (LS::slice (p, *s, LS::Mode::transients, &why) == nullptr && why.isNotEmpty() && p.getTracks().size() == before, "silencio: nada fatiado");
             }
         }
 

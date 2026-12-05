@@ -4,7 +4,7 @@
 
 namespace imp::AudioToMidi
 {
-bool renderClip (te::WaveAudioClip& clip, juce::AudioBuffer<float>& dest, double& sampleRate)
+bool renderClip (te::WaveAudioClip& clip, juce::AudioBuffer<float>& dest, double& sampleRate, bool mono)
 {
     auto& edit = clip.edit;
     auto track = dynamic_cast<te::AudioTrack*> (clip.getTrack());
@@ -23,8 +23,8 @@ bool renderClip (te::WaveAudioClip& clip, juce::AudioBuffer<float>& dest, double
     params.tracksToProcessWhileMuted.add (track->itemID);
     params.usePlugins = false;
     params.useMasterPlugins = false;
-    params.canRenderInMono = true;
-    params.mustRenderInMono = true;
+    params.canRenderInMono = mono;
+    params.mustRenderInMono = mono;
     params.checkNodesForAudio = false;
     te::Renderer::renderToFile (juce::String::fromUTF8 ("Analisar o áudio"), params);
 
@@ -35,16 +35,23 @@ bool renderClip (te::WaveAudioClip& clip, juce::AudioBuffer<float>& dest, double
         return false;
     }
     sampleRate = r->sampleRate;
-    dest.setSize (1, (int) r->lengthInSamples);
-    dest.clear();
-    if (r->numChannels == 1)
-        r->read (&dest, 0, (int) r->lengthInSamples, 0, true, false);
+    if (! mono)
+    {
+        dest.setSize (2, (int) r->lengthInSamples);
+        dest.clear();
+        r->read (&dest, 0, dest.getNumSamples(), 0, true, true);
+        // A mono file renders on the left channel only (no plugins to spread it): make it dual mono
+        if (r->numChannels == 1 || dest.getMagnitude (1, 0, dest.getNumSamples()) < 1.0e-7f)
+            dest.copyFrom (1, 0, dest, 0, 0, dest.getNumSamples());
+    }
     else
     {
-        juce::AudioBuffer<float> stereo ((int) r->numChannels, (int) r->lengthInSamples);
-        r->read (&stereo, 0, stereo.getNumSamples(), 0, true, true);
-        for (int c = 0; c < stereo.getNumChannels(); ++c)
-            dest.addFrom (0, 0, stereo, c, 0, stereo.getNumSamples(), 1.0f / (float) stereo.getNumChannels());
+        dest.setSize (1, (int) r->lengthInSamples);
+        dest.clear();
+        juce::AudioBuffer<float> all ((int) r->numChannels, (int) r->lengthInSamples);
+        r->read (&all, 0, all.getNumSamples(), 0, true, true);
+        for (int c = 0; c < all.getNumChannels(); ++c)
+            dest.addFrom (0, 0, all, c, 0, all.getNumSamples(), 1.0f / (float) all.getNumChannels());
     }
     r.reset();
     file.deleteFile();

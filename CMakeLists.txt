@@ -77,6 +77,7 @@ set(CORE_SOURCES
     src/model/PitchDetect.cpp
     src/model/VocalTuner.cpp
     src/model/AudioToMidi.cpp
+    src/model/LoopSlicer.cpp
     src/model/InstrumentLibrary.cpp
     src/model/ImpEffects.cpp
 )

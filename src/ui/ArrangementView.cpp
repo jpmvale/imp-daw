@@ -3,6 +3,7 @@
 #include "model/Takes.h"
 #include "model/Timeline.h"
 #include "model/AudioToMidi.h"
+#include "model/LoopSlicer.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Automation.h"
@@ -486,6 +487,8 @@ void TrackLanes::paint (juce::Graphics& g)
 
 void TrackLanes::drawClip (juce::Graphics& g, te::Clip& clip, juce::Rectangle<float> r, juce::Colour colour, bool selected)
 {
+    if (clip.isMuted())
+        colour = colour.withSaturation (0.1f).withMultipliedBrightness (0.6f);   // muted: grey
     g.setColour (colour.withAlpha (0.25f));
     g.fillRoundedRectangle (r, 4.0f);
     auto title = r.removeFromTop (15.0f);
@@ -493,7 +496,7 @@ void TrackLanes::drawClip (juce::Graphics& g, te::Clip& clip, juce::Rectangle<fl
     g.fillRoundedRectangle (title.withHeight (title.getHeight() + 4.0f), 4.0f);
     g.setColour (juce::Colours::black.withAlpha (0.8f));
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    auto label = clip.getName();
+    auto label = clip.isMuted() ? "(mudo) " + clip.getName() : clip.getName();
     if (auto numTakes = Takes::getNumTakes (clip); numTakes > 1)
         label << "  [tomada " << (Takes::getCurrentTake (clip) + 1) << "/" << numTakes << "]";
     g.drawText (label, title.reduced (5.0f, 0.0f), juce::Justification::centredLeft, true);
@@ -995,6 +998,12 @@ void TrackLanes::showClipMenu (te::Clip& clip)
     te::Clip::Ptr c = &clip;
     juce::PopupMenu m;
     m.addItem ("Abrir no editor", [this, c] { if (view.state.onClipOpened) view.state.onClipOpened (c.get()); });
+    m.addItem ("Clipe mudo", true, clip.isMuted(), [this, c]
+    {
+        view.state.edit().getUndoManager().beginNewTransaction();
+        c->setMuted (! c->isMuted());
+        repaint();
+    });
     m.addItem ("Duplicar", [this, c]
     {
         view.state.edit().getUndoManager().beginNewTransaction();
@@ -1078,6 +1087,25 @@ void TrackLanes::showClipMenu (te::Clip& clip)
         convert.addItem ("Melodia (voz, baixo, assobio, solo) → nova faixa de instrumento"_u, [toMidi] { toMidi (AudioToMidi::Mode::melody); });
         convert.addItem ("Bateria (beatbox, loop de bateria) → nova faixa de bateria"_u, [toMidi] { toMidi (AudioToMidi::Mode::drums); });
         m.addSubMenu ("Converter para MIDI", convert);
+
+        auto toPads = [&state, w] (LoopSlicer::Mode mode)
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            juce::String why;
+            if (auto midi = LoopSlicer::slice (state.project, *w, mode, &why))
+            {
+                if (auto t = dynamic_cast<te::AudioTrack*> (midi->getTrack())) state.selectTrack (t);
+                state.selectClip (midi);
+                if (state.onClipOpened) state.onClipOpened (midi);
+            }
+            else
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Fatiar em pads", why);
+        };
+        juce::PopupMenu slices;
+        slices.addItem ("Nas batidas (transientes)", [toPads] { toPads (LoopSlicer::Mode::transients); });
+        slices.addItem ("A cada 1/8", [toPads] { toPads (LoopSlicer::Mode::eighths); });
+        slices.addItem ("A cada 1/16", [toPads] { toPads (LoopSlicer::Mode::sixteenths); });
+        m.addSubMenu ("Fatiar em pads", slices);
     }
     m.addSeparator();
     m.addItem ("Apagar", [&state, c]

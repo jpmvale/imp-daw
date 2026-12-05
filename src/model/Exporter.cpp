@@ -311,6 +311,28 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
         ~RestoreChanged() { if (! was) e.resetChangedStatus(); }   // stems mute tracks for a moment
     } restoreChanged { edit, wasChanged };
 
+    // Muted audio clips are taken out of the render: Tracktion's stretch reader reads ahead
+    // before it gets the clip's gain, so a muted clip would still leak its first ~150 ms
+    struct DisableMuted
+    {
+        juce::Array<te::Clip::Ptr> clips;
+        explicit DisableMuted (te::Edit& e)
+        {
+            for (auto t : te::getAudioTracks (e))
+                for (auto c : t->getClips())
+                    if (auto a = dynamic_cast<te::AudioClipBase*> (c); a != nullptr && a->isMuted() && ! a->disabled.get())
+                    {
+                        a->disabled.setValue (true, nullptr);
+                        clips.add (a);
+                    }
+        }
+        ~DisableMuted()
+        {
+            for (auto c : clips)
+                c->disabled.setValue (false, nullptr);
+        }
+    } disableMuted { edit };
+
     if (s.format == Format::midi)
         return renderMidi (project, dest, range, written);
 
