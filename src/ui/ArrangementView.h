@@ -34,7 +34,7 @@ namespace imp
     };
 
     /** The clips of every track on a timeline. Drawn directly for speed. */
-    class TrackLanes : public juce::Component, public juce::FileDragAndDropTarget
+    class TrackLanes : public juce::Component, public juce::FileDragAndDropTarget, public juce::DragAndDropTarget
     {
     public:
         TrackLanes (ArrangementView&);
@@ -47,6 +47,8 @@ namespace imp
 
         bool isInterestedInFileDrag (const juce::StringArray&) override;
         void filesDropped (const juce::StringArray&, int x, int y) override;
+        bool isInterestedInDragSource (const SourceDetails&) override;
+        void itemDropped (const SourceDetails&) override;
 
     private:
         ArrangementView& view;

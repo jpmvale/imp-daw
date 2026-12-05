@@ -6,7 +6,9 @@
 namespace imp
 {
     /** The grid of clip slots (tracks x scenes) plus scene buttons and stop buttons. */
-    class SessionGrid : public juce::Component
+    class SessionGrid : public juce::Component,
+                        public juce::FileDragAndDropTarget,
+                        public juce::DragAndDropTarget
     {
     public:
         explicit SessionGrid (AppState&);
@@ -18,6 +20,11 @@ namespace imp
         void mouseDrag (const juce::MouseEvent&) override;
         void mouseUp (const juce::MouseEvent&) override;
         void mouseDoubleClick (const juce::MouseEvent&) override;
+
+        bool isInterestedInFileDrag (const juce::StringArray&) override;
+        void filesDropped (const juce::StringArray&, int x, int y) override;
+        bool isInterestedInDragSource (const SourceDetails&) override;
+        void itemDropped (const SourceDetails&) override;
 
         /** Resizes to fit the current tracks and scenes. */
         void updateSize();
@@ -48,6 +55,7 @@ namespace imp
         void showSlotMenu (te::AudioTrack&, int scene);
         void showSceneMenu (int scene);
         void renameScene (int scene);
+        void dropFiles (const juce::StringArray&, juce::Point<int>);
     };
 
     /** Session View: Ableton-style clip launching. */

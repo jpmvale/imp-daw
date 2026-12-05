@@ -2,6 +2,7 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Session.h"
+#include "ui/BrowserPanel.h"
 
 namespace imp
 {
@@ -406,6 +407,65 @@ void SessionGrid::mouseDoubleClick (const juce::MouseEvent& e)
 }
 
 //==============================================================================
+bool SessionGrid::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (auto& f : files)
+        if (BrowserPanel::isAudioFile (juce::File (f)) || BrowserPanel::isMidiFile (juce::File (f)))
+            return true;
+    return false;
+}
+
+void SessionGrid::filesDropped (const juce::StringArray& files, int x, int y)
+{
+    dropFiles (files, { x, y });
+}
+
+bool SessionGrid::isInterestedInDragSource (const SourceDetails& details)
+{
+    auto f = BrowserPanel::getDraggedFile (details);
+    return BrowserPanel::isAudioFile (f) || BrowserPanel::isMidiFile (f);
+}
+
+void SessionGrid::itemDropped (const SourceDetails& details)
+{
+    auto f = BrowserPanel::getDraggedFile (details);
+    if (f.existsAsFile())
+        dropFiles ({ f.getFullPathName() }, details.localPosition);
+}
+
+void SessionGrid::dropFiles (const juce::StringArray& files, juce::Point<int> pos)
+{
+    auto h = hitTest (pos);
+    auto ts = tracks();
+    int scene = h.scene >= 0 ? h.scene : 0;
+    auto target = h.track >= 0 ? ts[h.track] : nullptr;
+
+    state.edit().getUndoManager().beginNewTransaction();
+
+    for (auto& path : files)
+    {
+        juce::File f (path);
+        const bool midi = BrowserPanel::isMidiFile (f);
+        auto track = target;
+
+        // MIDI goes on instrument/drum tracks, audio on audio tracks: make one if needed
+        if (track == nullptr || (getTrackKind (*track) == TrackKind::audio) == midi)
+            track = midi ? state.project.addInstrumentTrack (f.getFileNameWithoutExtension())
+                         : state.project.addAudioTrack (f.getFileNameWithoutExtension());
+
+        if (track == nullptr)
+            continue;
+
+        if (auto c = Session::importFileToSlot (state.project, *track, scene, f))
+            state.selectClip (c);
+
+        target = track;
+        ++scene;
+    }
+
+    updateSize();
+}
+
 void SessionGrid::showSlotMenu (te::AudioTrack& track, int scene)
 {
     auto& st = state;

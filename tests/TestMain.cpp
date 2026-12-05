@@ -381,6 +381,40 @@ namespace
             }
         }
 
+        std::cout << "Importar MIDI" << std::endl;
+        {
+            juce::MidiMessageSequence seq;
+            for (int i = 0; i < 6; ++i)   // six quarter notes at 480 ticks per beat
+            {
+                seq.addEvent (juce::MidiMessage::noteOn (1, 60 + i, (juce::uint8) 100), i * 480.0);
+                seq.addEvent (juce::MidiMessage::noteOff (1, 60 + i), i * 480.0 + 240.0);
+            }
+            juce::MidiFile mf;
+            mf.setTicksPerQuarterNote (480);
+            mf.addTrack (seq);
+            auto midiFile = tmp.getChildFile ("melodia.mid");
+            {
+                juce::FileOutputStream out (midiFile);
+                mf.writeTo (out);
+            }
+
+            auto synth = tracks[1];
+            auto mc = project.importMidi (*synth, midiFile, te::BeatPosition::fromBeats (64));
+            check (mc != nullptr && mc->getSequence().getNumNotes() == 6, "MIDI importado com 6 notas");
+            if (mc != nullptr)
+            {
+                check (juce::approximatelyEqual (mc->getLengthInBeats().inBeats(), 8.0), "clipe MIDI arredondado para 2 compassos");
+                auto n = mc->getSequence().getNotes()[5];
+                check (juce::approximatelyEqual (n->getStartBeat().inBeats(), 5.0) && juce::approximatelyEqual (n->getLengthBeats().inBeats(), 0.5), "tempo das notas preservado");
+                mc->removeFromParent();
+            }
+
+            auto slotClip = imp::Session::importFileToSlot (project, *synth, 6, midiFile);
+            check (dynamic_cast<te::MidiClip*> (slotClip) != nullptr && slotClip->getClipSlot() != nullptr, "MIDI direto num slot da sessao");
+            check (synth->getClips().size() == 2, "importar para slot nao deixa clipe no arranjo");
+            if (slotClip != nullptr) slotClip->removeFromParent();
+        }
+
         std::cout << "Salvar e abrir" << std::endl;
         {
             project.setBpm (98.0);

@@ -4,6 +4,7 @@
 #include "model/Automation.h"
 #include "model/Session.h"
 #include "model/AudioClips.h"
+#include "ui/BrowserPanel.h"
 
 namespace imp
 {
@@ -840,9 +841,22 @@ void TrackLanes::showClipMenu (te::Clip& clip)
 bool TrackLanes::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files)
-        if (juce::File (f).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3"))
+        if (BrowserPanel::isAudioFile (juce::File (f)) || BrowserPanel::isMidiFile (juce::File (f)))
             return true;
     return false;
+}
+
+bool TrackLanes::isInterestedInDragSource (const SourceDetails& details)
+{
+    auto f = BrowserPanel::getDraggedFile (details);
+    return BrowserPanel::isAudioFile (f) || BrowserPanel::isMidiFile (f);
+}
+
+void TrackLanes::itemDropped (const SourceDetails& details)
+{
+    auto f = BrowserPanel::getDraggedFile (details);
+    if (f.existsAsFile())
+        filesDropped ({ f.getFullPathName() }, details.localPosition.x, details.localPosition.y);
 }
 
 void TrackLanes::filesDropped (const juce::StringArray& files, int x, int y)
@@ -850,21 +864,44 @@ void TrackLanes::filesDropped (const juce::StringArray& files, int x, int y)
     auto& state = view.state;
     auto tracks = view.getTracks();
     auto index = view.trackIndexAtY (y);
-    te::AudioTrack* track = juce::isPositiveAndBelow (index, tracks.size()) ? tracks[index] : nullptr;
+    te::AudioTrack* dropTrack = juce::isPositiveAndBelow (index, tracks.size()) ? tracks[index] : nullptr;
 
     state.edit().getUndoManager().beginNewTransaction();
-    if (track == nullptr || getTrackKind (*track) != TrackKind::audio)
-        track = state.project.addAudioTrack (juce::File (files[0]).getFileNameWithoutExtension());
 
     auto beat = std::max (0.0, state.project.snapBeat (te::BeatPosition::fromBeats (view.xToBeat ((float) x)), state.arrangeGridBeats).inBeats());
-    auto time = view.beatToTime (beat);
+    te::AudioTrack* audioTrack = nullptr;
+    te::AudioTrack* midiTrack = nullptr;
+    double audioBeat = beat, midiBeat = beat;
 
-    for (auto& f : files)
-        if (auto clip = state.project.importAudio (*track, juce::File (f), time))
+    for (auto& path : files)
+    {
+        juce::File f (path);
+
+        if (BrowserPanel::isMidiFile (f))
         {
-            time = clip->getPosition().getEnd();
-            state.selectClip (clip);
+            if (midiTrack == nullptr)
+                midiTrack = dropTrack != nullptr && getTrackKind (*dropTrack) != TrackKind::audio
+                              ? dropTrack : state.project.addInstrumentTrack (f.getFileNameWithoutExtension());
+
+            if (auto clip = state.project.importMidi (*midiTrack, f, te::BeatPosition::fromBeats (midiBeat)))
+            {
+                midiBeat = clip->getEndBeat().inBeats();
+                state.selectClip (clip);
+            }
         }
+        else if (BrowserPanel::isAudioFile (f))
+        {
+            if (audioTrack == nullptr)
+                audioTrack = dropTrack != nullptr && getTrackKind (*dropTrack) == TrackKind::audio
+                               ? dropTrack : state.project.addAudioTrack (f.getFileNameWithoutExtension());
+
+            if (auto clip = state.project.importAudio (*audioTrack, f, view.beatToTime (audioBeat)))
+            {
+                audioBeat = clip->getEndBeat().inBeats();
+                state.selectClip (clip);
+            }
+        }
+    }
 }
 
 //==============================================================================

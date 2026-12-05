@@ -141,6 +141,23 @@ te::Clip* copyClipToSlot (te::Clip& source, te::AudioTrack& track, int sceneInde
     return clip;
 }
 
+te::Clip* importFileToSlot (Project& project, te::AudioTrack& track, int sceneIndex, const juce::File& file)
+{
+    // Import far to the right in the arrangement, then move it into the slot
+    te::Clip* temp = nullptr;
+    if (file.hasFileExtension ("mid;midi"))
+        temp = project.importMidi (track, file, 100000_bp);
+    else
+        temp = project.importAudio (track, file, track.edit.tempoSequence.toTime (100000_bp));
+
+    if (temp == nullptr)
+        return nullptr;
+
+    auto result = copyClipToSlot (*temp, track, sceneIndex);
+    temp->removeFromParent();
+    return result;
+}
+
 te::Clip* moveClipToSlot (te::Clip& source, te::AudioTrack& track, int sceneIndex)
 {
     if (getClip (track, sceneIndex) == &source)
