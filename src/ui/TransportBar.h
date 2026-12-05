@@ -21,7 +21,8 @@ namespace imp
         juce::TextButton toStartButton { "|<" },
                          playButton, stopButton, recordButton,
                          loopButton { "Loop" }, metronomeButton { juce::String::fromUTF8 ("Metr\xc3\xb4nomo") },
-                         settingsButton { juce::String::fromUTF8 ("\xc3\x81udio/MIDI") };
+                         settingsButton { juce::String::fromUTF8 ("\xc3\x81udio/MIDI") },
+                         arrangeViewButton { "Arranjo" }, sessionViewButton { juce::String::fromUTF8 ("Sess\xc3\xa3o") };
         juce::Slider bpmSlider;
         juce::Label bpmLabel, positionLabel, timeLabel, nameLabel;
 

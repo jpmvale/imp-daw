@@ -4,6 +4,7 @@
 #include "model/EngineBehaviour.h"
 #include "model/SynthPresets.h"
 #include "model/Automation.h"
+#include "model/Session.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -173,6 +174,98 @@ namespace
             check (juce::approximatelyEqual (project.snapBeat (te::BeatPosition::fromBeats (1.3), 0.25).inBeats(), 1.25), "snap 1/16");
         }
 
+        std::cout << "Session View" << std::endl;
+        {
+            namespace S = imp::Session;
+            auto& edit = project.getEdit();
+            auto drums = tracks[0];
+            auto synth = tracks[1];
+
+            check (S::getNumScenes (edit) == S::defaultNumScenes, "8 cenas");
+            check (drums->getClipSlotList().getClipSlots().size() == S::defaultNumScenes, "um slot por cena");
+            check (S::getSceneName (edit, 0) == "Verso", "nome da cena 1");
+            check (S::getSceneName (edit, 2) == "Cena 3", "nome padrao da cena");
+
+            auto sm = dynamic_cast<te::MidiClip*> (S::getClip (*synth, 0));
+            check (sm != nullptr && sm->getSequence().getNumNotes() == 12, "clipe MIDI na cena 1");
+            check (sm != nullptr && sm->isLooping() && sm->getPosition().getStart() == te::TimePosition(), "clipe da sessao comeca em 0 e repete");
+            auto sv = dynamic_cast<te::StepClip*> (S::getClip (*drums, 1));
+            check (sv != nullptr && sv->getPattern (0).getNote (3, 5), "variacao da bateria na cena 2");
+            check (S::getState (*S::getSlot (*synth, 0)) == S::SlotState::stopped, "slot com clipe parado");
+            check (S::getState (*S::getSlot (*synth, 5)) == S::SlotState::empty, "slot vazio");
+
+            auto nc = S::createClip (project, *synth, 2);
+            check (dynamic_cast<te::MidiClip*> (nc) != nullptr && nc->getClipSlot() != nullptr, "novo clipe MIDI no slot");
+            auto ns = S::createClip (project, *drums, 2);
+            check (dynamic_cast<te::StepClip*> (ns) != nullptr, "novo padrao no slot");
+            check (synth->getClips().size() == 2 && drums->getClips().size() == 1, "criar no slot nao mexe no arranjo");
+
+            auto moved = S::moveClipToSlot (*nc, *synth, 3);
+            check (moved != nullptr && S::getClip (*synth, 2) == nullptr && S::getClip (*synth, 3) == moved, "mover clipe entre slots");
+            moved->removeFromParent();
+            ns->removeFromParent();
+
+            auto copy = S::copyClipToFirstFreeSlot (*synth->getClips().getFirst());
+            check (copy != nullptr && S::getClip (*synth, 2) == copy, "copiar do arranjo para o primeiro slot livre");
+            copy->removeFromParent();
+
+            auto end = S::getArrangementEnd (edit);
+            check (juce::approximatelyEqual (end.inBeats(), 32.0), "fim do arranjo no compasso 8");
+            auto len = S::copySceneToArrangement (edit, 1, end);
+            check (juce::approximatelyEqual (len.inBeats(), 16.0), "cena tem 4 compassos");
+            auto placed = drums->getClips().getLast();
+            check (drums->getClips().size() == 2 && juce::approximatelyEqual (placed->getEditBeatRange().getStart().inBeats(), 32.0)
+                   && juce::approximatelyEqual (placed->getEditBeatRange().getLength().inBeats(), 16.0), "cena copiada para o arranjo");
+            placed->removeFromParent();
+            synth->getClips().getLast()->removeFromParent();
+
+            S::insertScene (edit, 1);
+            check (S::getNumScenes (edit) == 9 && S::getSceneName (edit, 2) == juce::String::fromUTF8 ("Refr\xc3\xa3o"), "inserir cena");
+            check (synth->getClipSlotList().getClipSlots().size() == 9 && S::getClip (*synth, 2) != nullptr, "slots acompanham a cena");
+            S::deleteScene (edit, 1);
+            check (S::getNumScenes (edit) == 8 && S::getClip (*synth, 1) != nullptr, "apagar cena");
+
+            // Live launching needs an audio thread (see IMP_TEST_AUDIO in main)
+            if (engine.getDeviceManager().deviceManager.getCurrentAudioDevice() != nullptr)
+            {
+                auto wait = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+                auto& transport = edit.getTransport();
+
+                S::launchScene (edit, 0);
+                wait (1000);
+                check (transport.isPlaying(), "lancar cena inicia o transporte");
+                check (S::getState (*S::getSlot (*synth, 0)) == S::SlotState::playing
+                       && S::getState (*S::getSlot (*drums, 0)) == S::SlotState::playing, "cena 1 tocando");
+                check (S::isTrackInSession (*synth), "faixa passa a tocar a sessao");
+                check (S::getProgress (*S::getClip (*synth, 0)) > 0.05, "clipe avanca");
+
+                S::launchClip (*S::getClip (*drums, 1));
+                auto st = S::getState (*S::getSlot (*drums, 1));
+                check (st == S::SlotState::queued, "clipe espera o proximo compasso");
+                wait (2300);   // one bar at 120 BPM is 2 s
+                check (S::getState (*S::getSlot (*drums, 1)) == S::SlotState::playing
+                       && S::getState (*S::getSlot (*drums, 0)) == S::SlotState::stopped, "troca de clipe no compasso");
+
+                S::stopTrack (*synth);
+                wait (2300);
+                check (S::getState (*S::getSlot (*synth, 0)) == S::SlotState::stopped, "parar faixa");
+
+                S::backToArrangement (edit);
+                wait (800);
+                check (! S::isAnyTrackInSession (edit), "voltar ao arranjo");
+                transport.stop (false, true);
+                transport.setPosition (te::TimePosition());
+            }
+            else
+            {
+                std::cout << "  (sem dispositivo de audio: lancamento ao vivo nao testado)" << std::endl;
+            }
+
+            S::setQuantisation (edit, te::LaunchQType::half);
+            check (S::getQuantisation (edit) == te::LaunchQType::half, "quantizacao do lancamento");
+            S::setQuantisation (edit, te::LaunchQType::bar);
+        }
+
         std::cout << "Salvar e abrir" << std::endl;
         {
             project.setBpm (98.0);
@@ -199,6 +292,9 @@ namespace
             check (juce::approximatelyEqual (loaded.getBpm(), 98.0), "BPM preservado");
             if (lt.size() == 2)
                 check (imp::Automation::getParameters (*lt[1])[0]->getCurve().getNumPoints() == 3, "automacao preservada");
+            check (imp::Session::getNumScenes (loaded.getEdit()) == 8 && imp::Session::getSceneName (loaded.getEdit(), 0) == "Verso", "cenas preservadas");
+            if (lt.size() == 2)
+                check (dynamic_cast<te::StepClip*> (imp::Session::getClip (*lt[0], 1)) != nullptr, "clipes da sessao preservados");
         }
 
         std::cout << "Faixas" << std::endl;
@@ -209,6 +305,7 @@ namespace
             auto d = project.addDrumTrack();
             check (d != nullptr && d->getClips().size() == 1, "nova bateria ja tem padrao");
             check (project.getTracks().size() == n + 2, "contagem de faixas");
+            check (d->getClipSlotList().getClipSlots().size() == imp::Session::getNumScenes (project.getEdit()), "faixa nova tem slots");
             project.deleteTrack (*a);
             check (project.getTracks().size() == n + 1, "apagar faixa");
 
@@ -229,6 +326,15 @@ int main()
         auto behaviour = std::make_unique<imp::EngineBehaviour>();
         behaviour->headless = true;
         te::Engine engine ("ImpTests", std::move (behaviour), nullptr);
+        // With IMP_TEST_AUDIO=JACK (and a running `jackd -d dummy`) the engine gets a real
+        // audio thread, so live playback such as the Session View can be checked too.
+        if (auto type = juce::SystemStats::getEnvironmentVariable ("IMP_TEST_AUDIO", {}); type.isNotEmpty())
+        {
+            auto& dm = engine.getDeviceManager().deviceManager;
+            dm.setCurrentAudioDeviceType (type, true);
+            std::cout << "Dispositivo de audio: " << (dm.getCurrentAudioDevice() != nullptr ? dm.getCurrentAudioDevice()->getName() : juce::String ("nenhum")) << std::endl;
+        }
+
         runTests (engine);
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;

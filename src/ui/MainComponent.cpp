@@ -1,6 +1,7 @@
 #include "ui/MainComponent.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
+#include "model/Session.h"
 
 namespace imp
 {
@@ -27,6 +28,7 @@ MainComponent::~MainComponent()
     project.onEditChanged = nullptr;
     keyboard = nullptr;
     tabs = nullptr;
+    session = nullptr;
     arrangement = nullptr;
     transport = nullptr;
     state = nullptr;
@@ -36,6 +38,7 @@ void MainComponent::buildViews()
 {
     keyboard = nullptr;
     tabs = nullptr;
+    session = nullptr;
     arrangement = nullptr;
     transport = nullptr;
     pianoRoll = nullptr;
@@ -50,6 +53,10 @@ void MainComponent::buildViews()
     arrangement = std::make_unique<ArrangementView> (*state);
     arrangement->onAddTrackRequested = [this] { addTrackMenu(); };
     addAndMakeVisible (*arrangement);
+
+    session = std::make_unique<SessionView> (*state);
+    addChildComponent (*session);
+    state->onViewChanged = [this] { updateMainView(); menuItemsChanged(); };
 
     tabs = std::make_unique<juce::TabbedComponent> (juce::TabbedButtonBar::TabsAtTop);
     tabs->setTabBarDepth (30);
@@ -126,11 +133,30 @@ void MainComponent::resized()
     // Fill the width with the playable range (C1..C8 = 50 white keys)
     keyboard->setKeyWidth (std::max (14.0f, keyboard->getWidth() / 50.0f));
 
-    juce::Component* comps[] = { arrangement.get(), divider.get(), tabs.get() };
+    juce::Component* mainView = state->isSessionShowing() ? (juce::Component*) session.get() : arrangement.get();
+    juce::Component* comps[] = { mainView, divider.get(), tabs.get() };
     layout.layOutComponents (comps, 3, r.getX(), r.getY(), r.getWidth(), r.getHeight(), true, true);
 }
 
+void MainComponent::updateMainView()
+{
+    const bool showSession = state->isSessionShowing();
+    session->setVisible (showSession);
+    arrangement->setVisible (! showSession);
+    resized();
+}
+
 //==============================================================================
+void MainComponent::duplicateSelection()
+{
+    if (auto c = state->getSelectedClip())
+    {
+        project.getUndoManager().beginNewTransaction();
+        auto d = c->getClipSlot() != nullptr ? Session::copyClipToFirstFreeSlot (*c) : project.duplicateClip (*c);
+        if (d != nullptr) state->selectClip (d);
+    }
+}
+
 void MainComponent::deleteSelection()
 {
     if (auto c = state->getSelectedClip())
@@ -149,8 +175,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
 
     if (code == juce::KeyPress::spaceKey)
     {
-        if (t.isPlaying()) t.stop (false, false);
+        if (t.isPlaying()) { t.stop (false, false); Session::stopAll (project.getEdit()); }
         else               t.play (false);
+        return true;
+    }
+    if (code == juce::KeyPress::tabKey && ! mods.isAnyModifierKeyDown())
+    {
+        state->showSession (! state->isSessionShowing());
         return true;
     }
     if (code == juce::KeyPress::homeKey) { t.setPosition (te::TimePosition()); return true; }
@@ -167,15 +198,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
         if (code == 'N') { newProject(); return true; }
         if (code == 'E') { exportAudio (false); return true; }
         if (code == 'T') { addTrackMenu(); return true; }
-        if (code == 'D')
-        {
-            if (auto c = state->getSelectedClip())
-            {
-                project.getUndoManager().beginNewTransaction();
-                if (auto d = project.duplicateClip (*c)) state->selectClip (d);
-            }
-            return true;
-        }
+        if (code == 'D') { duplicateSelection(); return true; }
         return false;
     }
 
@@ -189,7 +212,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
 //==============================================================================
 juce::StringArray MainComponent::getMenuBarNames()
 {
-    return { "Arquivo", "Editar", "Faixa", "Plugins", "Ajuda" };
+    return { "Arquivo", "Editar", "Exibir", "Faixa", "Plugins", "Ajuda" };
 }
 
 juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
@@ -239,10 +262,25 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         item ("Refazer", mod + "Shift+Z", [&um] { um.redo(); }, um.canRedo());
         m.addSeparator();
         const bool hasClip = state->getSelectedClip() != nullptr;
-        item ("Duplicar clipe", mod + "D", [this] { if (auto c = state->getSelectedClip()) { project.getUndoManager().beginNewTransaction(); if (auto d = project.duplicateClip (*c)) state->selectClip (d); } }, hasClip);
+        item ("Duplicar clipe", mod + "D", [this] { duplicateSelection(); }, hasClip);
         item ("Apagar clipe", "Delete", [this] { deleteSelection(); }, hasClip);
     }
     else if (index == 2)
+    {
+        const bool sessionShowing = state->isSessionShowing();
+        juce::PopupMenu::Item a ("Arranjo (linha do tempo)");
+        a.setTicked (! sessionShowing); a.shortcutKeyDescription = "Tab";
+        a.setAction ([this] { state->showSession (false); });
+        m.addItem (a);
+        juce::PopupMenu::Item sv ("Session View (clipes e cenas)"_u);
+        sv.setTicked (sessionShowing); sv.shortcutKeyDescription = "Tab";
+        sv.setAction ([this] { state->showSession (true); });
+        m.addItem (sv);
+        m.addSeparator();
+        item ("Voltar ao arranjo (parar clipes da sessão)"_u, {}, [this] { Session::backToArrangement (project.getEdit()); },
+              Session::isAnyTrackInSession (project.getEdit()));
+    }
+    else if (index == 3)
     {
         item ("Nova faixa de instrumento", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addInstrumentTrack()); });
         item ("Nova faixa de bateria", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addDrumTrack()); });
@@ -254,13 +292,13 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             if (auto t = state->getSelectedTrack()) { state->clearSelection(); project.deleteTrack (*t); }
         }, sel != nullptr);
     }
-    else if (index == 3)
+    else if (index == 4)
     {
         item ("Procurar plugins VST3/AU...", {}, [this] { showPluginScanner(); });
         m.addSeparator();
         m.addItem ("Para usar: aba \"Instrumento e efeitos\" > + Efeito", false, false, nullptr);
     }
-    else if (index == 4)
+    else if (index == 5)
     {
         item ("Atalhos do teclado", {}, [mod]
         {
@@ -270,7 +308,9 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
                 + mod + "S: salvar\n" + mod + "E: exportar WAV\n" + mod + "T: nova faixa\n\n"
                 + juce::String::fromUTF8 ("Linha do tempo: clique duplo numa faixa cria um clipe; arraste para mover, a borda direita para mudar o tamanho; Alt desliga o ímã.\n"
                   "Piano roll: clique cria nota, arraste move, borda direita muda a duração, clique direito ou duplo apaga.\n"
-                  "Régua: clique move o cursor; arraste na faixa de cima marca o loop."));
+                  "Régua: clique move o cursor; arraste na faixa de cima marca o loop.\n"
+                  "Tab: alterna entre o arranjo e a Session View. Na Session View, o triângulo toca o clipe, "
+                  "clique duplo num slot vazio cria um clipe, arrastar move (Alt copia) e o botão da cena toca a linha inteira."));
         });
         item ("Sobre o Imp", {}, []
         {

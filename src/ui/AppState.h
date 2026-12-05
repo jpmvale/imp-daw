@@ -68,10 +68,22 @@ namespace imp
 
         LaneInfo& lane (te::Track& t)       { return automationLanes[t.itemID]; }
 
+        /** Which main view is showing: the arrangement or the Session View (clip launcher). */
+        bool isSessionShowing() const           { return sessionShowing; }
+        void showSession (bool shouldShow)
+        {
+            if (shouldShow == sessionShowing) return;
+            sessionShowing = shouldShow;
+            if (onViewChanged) onViewChanged();
+            sendChangeMessage();
+        }
+        std::function<void()> onViewChanged;
+
         double arrangePixelsPerBeat = 24.0;
         double arrangeGridBeats = 1.0;
 
     private:
         te::EditItemID selectedTrack, selectedClip;
+        bool sessionShowing = false;
     };
 }

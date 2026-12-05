@@ -3,6 +3,7 @@
 #include "ui/AppState.h"
 #include "ui/TransportBar.h"
 #include "ui/ArrangementView.h"
+#include "ui/SessionView.h"
 #include "ui/PianoRoll.h"
 #include "ui/StepSequencerView.h"
 #include "ui/MixerView.h"
@@ -48,6 +49,7 @@ namespace imp
 
         std::unique_ptr<TransportBar> transport;
         std::unique_ptr<ArrangementView> arrangement;
+        std::unique_ptr<SessionView> session;
         std::unique_ptr<juce::TabbedComponent> tabs;
         std::unique_ptr<juce::MidiKeyboardComponent> keyboard;
         juce::MidiKeyboardState fallbackKeyboardState;
@@ -62,6 +64,8 @@ namespace imp
 
         void buildViews();
         void deleteSelection();
+        void duplicateSelection();
+        void updateMainView();
         void changeListenerCallback (juce::ChangeBroadcaster*) override;
         juce::File getDefaultProjectFolder() const;
         void addRecentFile (const juce::File&);

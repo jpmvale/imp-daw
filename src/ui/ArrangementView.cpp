@@ -2,6 +2,7 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Automation.h"
+#include "model/Session.h"
 
 namespace imp
 {
@@ -768,6 +769,11 @@ void TrackLanes::showClipMenu (te::Clip& clip)
     {
         view.state.edit().getUndoManager().beginNewTransaction();
         if (auto d = view.state.project.duplicateClip (*c)) view.state.selectClip (d);
+    });
+    m.addItem ("Copiar para a Session View"_u, [this, c]
+    {
+        view.state.edit().getUndoManager().beginNewTransaction();
+        Session::copyClipToFirstFreeSlot (*c);
     });
     m.addItem ("Renomear", [c]
     {

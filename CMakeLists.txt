@@ -27,6 +27,7 @@ function(imp_configure target)
         JUCE_PLUGINHOST_AU=1
         JUCE_PLUGINHOST_VST3=1
         $<$<PLATFORM_ID:Linux>:JUCE_PLUGINHOST_LADSPA=1>
+        $<$<PLATFORM_ID:Linux>:JUCE_JACK=1>
         JUCE_MODAL_LOOPS_PERMITTED=1
         JUCE_STRICT_REFCOUNTEDPOINTER=1
         JUCE_USE_CURL=0
@@ -58,6 +59,7 @@ set(CORE_SOURCES
     src/model/Project.cpp
     src/model/SynthPresets.cpp
     src/model/Automation.cpp
+    src/model/Session.cpp
 )
 
 set(UI_SOURCES
@@ -65,6 +67,7 @@ set(UI_SOURCES
     src/ui/Theme.cpp
     src/ui/TransportBar.cpp
     src/ui/ArrangementView.cpp
+    src/ui/SessionView.cpp
     src/ui/PianoRoll.cpp
     src/ui/StepSequencerView.cpp
     src/ui/MixerView.cpp
