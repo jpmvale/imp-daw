@@ -251,7 +251,7 @@ namespace
                 check (S::getState (*S::getSlot (*synth, 0)) == S::SlotState::stopped, "parar faixa");
 
                 S::backToArrangement (edit);
-                wait (300);
+                wait (800);
                 check (! S::isAnyTrackInSession (edit), "voltar ao arranjo");
                 transport.stop (false, true);
                 transport.setPosition (te::TimePosition());

@@ -412,12 +412,38 @@ bool isAnyTrackInSession (te::Edit& edit)
     return false;
 }
 
+static bool anySlotPlaying (te::AudioTrack& track)
+{
+    for (auto slot : track.getClipSlotList().getClipSlots())
+        if (auto c = slot->getClip())
+            if (auto lh = c->getLaunchHandle())
+                if (lh->getPlayingStatus() == te::LaunchHandle::PlayState::playing)
+                    return true;
+
+    return false;
+}
+
+/** The stop requests are applied by the audio thread, and until then the engine keeps
+    switching the track back to its slots, so keep asking until the clips have stopped. */
+static void settleOnArrangement (juce::WeakReference<te::Selectable> trackRef, int attemptsLeft)
+{
+    auto track = dynamic_cast<te::AudioTrack*> (trackRef.get());
+    if (track == nullptr)
+        return;
+
+    track->returnToArrangementRequested = true;
+    track->playSlotClips = false;
+
+    if (anySlotPlaying (*track) && attemptsLeft > 0)
+        juce::Timer::callAfterDelay (50, [trackRef, attemptsLeft] { settleOnArrangement (trackRef, attemptsLeft - 1); });
+}
+
 void backToArrangement (te::Edit& edit)
 {
     stopAll (edit);
 
     for (auto at : te::getAudioTracks (edit))
-        at->playSlotClips = false;
+        settleOnArrangement (juce::WeakReference<te::Selectable> (at), 40);
 }
 
 //==============================================================================
