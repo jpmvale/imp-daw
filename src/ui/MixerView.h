@@ -36,7 +36,7 @@ namespace imp
     private:
         AppState& state;
         juce::Slider fader, pan;
-        juce::TextButton muteButton { "M" }, soloButton { "S" };
+        juce::TextButton muteButton { "M" }, soloButton { "S" }, limiterButton { "Limiter" };
         juce::Label dbLabel;
         juce::OwnedArray<juce::Slider> sends;
         juce::Array<int> sendBusses;

@@ -88,6 +88,17 @@ namespace imp
         te::Plugin* addEffect (te::AudioTrack&, const juce::String& xmlTypeName);
         juce::Array<te::Plugin*> getUserPlugins (te::AudioTrack&) const;   // instrument + effects (not volume/meter)
 
+        /** Sidechain: the compressor reacts to another track (e.g. the kick ducks the bass).
+            nullptr turns it back into a normal compressor. */
+        void setSidechainSource (te::Plugin& compressor, te::AudioTrack* source);
+        te::AudioTrack* getSidechainSource (te::Plugin&) const;
+        /** Adds a compressor set up for ducking (fast attack, high ratio) fed by source. */
+        te::Plugin* addSidechainCompressor (te::AudioTrack& target, te::AudioTrack& source);
+
+        /** The limiter on the master bus (new projects start with it on). */
+        te::Plugin* getMasterLimiter() const;
+        void setMasterLimiterEnabled (bool);
+
         //==============================================================================
         // Transport / tempo
         double getBpm() const;

@@ -94,6 +94,9 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     if (auto fourOsc = dynamic_cast<te::FourOscPlugin*> (&p))
         addFourOscControls (*fourOsc);
 
+    if (dynamic_cast<te::CompressorPlugin*> (&p) != nullptr)
+        addSidechainControl();
+
     // Built-in plugins get knobs for their parameters; external plugins show their own UI
     auto params = p.getAutomatableParameters();
     const int maxKnobs = dynamic_cast<te::ExternalPlugin*> (&p) != nullptr ? 16 : 200;
@@ -107,7 +110,54 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
 int PluginCard::getPreferredWidth() const
 {
     const int cols = (knobs.size() + rows - 1) / std::max (1, rows);
-    return std::max (combos.isEmpty() ? 200 : 8 * 118 + 16, cols * knobW + 16);
+    return std::max (combos.isEmpty() ? 200 : std::max (combos.size(), 2) * 118 + 16, cols * knobW + 16);
+}
+
+void PluginCard::addSidechainControl()
+{
+    sidechainBox = combos.add (new juce::ComboBox());
+    sidechainBox->setTooltip ("Faixa que comanda o compressor: quando ela toca, esta faixa abaixa (ex.: o bumbo abaixando o baixo)");
+    sidechainBox->onChange = [this]
+    {
+        const int i = sidechainBox->getSelectedItemIndex();
+        state.edit().getUndoManager().beginNewTransaction();
+        state.project.setSidechainSource (*plugin, i > 0 ? sidechainTracks[i - 1].get() : nullptr);
+    };
+    addAndMakeVisible (sidechainBox);
+
+    auto l = comboLabels.add (new juce::Label ({}, "Sidechain"));
+    l->setFont (juce::FontOptions (10.5f));
+    l->setColour (juce::Label::textColourId, Colours::textDim);
+    addAndMakeVisible (l);
+    refreshSidechainBox();
+}
+
+void PluginCard::refreshSidechainBox()
+{
+    if (sidechainBox == nullptr || sidechainBox->isPopupActive())
+        return;
+
+    juce::Array<te::AudioTrack::Ptr> candidates;
+    for (auto t : state.project.getTracks())
+        if (t != plugin->getOwnerTrack() && getTrackKind (*t) != TrackKind::returnBus)
+            candidates.add (t);
+
+    bool same = candidates.size() == sidechainTracks.size() && sidechainBox->getNumItems() == candidates.size() + 1;
+    for (int i = 0; same && i < candidates.size(); ++i)
+        same = candidates[i] == sidechainTracks[i] && sidechainBox->getItemText (i + 1) == candidates[i]->getName();
+
+    if (! same)
+    {
+        sidechainTracks = candidates;
+        sidechainBox->clear (juce::dontSendNotification);
+        sidechainBox->addItem ("Nenhum (normal)", 1);
+        for (int i = 0; i < candidates.size(); ++i)
+            sidechainBox->addItem (candidates[i]->getName(), i + 2);
+    }
+
+    auto source = state.project.getSidechainSource (*plugin);
+    const int index = source != nullptr ? sidechainTracks.indexOf (te::AudioTrack::Ptr (source)) + 1 : 0;
+    sidechainBox->setSelectedItemIndex (juce::jmax (0, index), juce::dontSendNotification);
 }
 
 void PluginCard::addFourOscControls (te::FourOscPlugin& synth)
@@ -216,6 +266,7 @@ void PluginCard::resized()
 void PluginCard::update()
 {
     for (auto k : knobs) k->update();
+    refreshSidechainBox();
 
     if (auto s = dynamic_cast<te::FourOscPlugin*> (plugin.get()); s != nullptr && combos.size() >= 7)
     {
@@ -305,6 +356,19 @@ void DeviceChainView::showAddMenu()
             state.edit().getUndoManager().beginNewTransaction();
             state.project.addEffect (*t, type);
         });
+
+    // Ducking: a compressor already wired to another track
+    juce::PopupMenu sidechain;
+    for (auto source : state.project.getTracks())
+        if (source != t.get() && getTrackKind (*source) != TrackKind::returnBus)
+            sidechain.addItem ("Abaixar quando " + source->getName() + " tocar", [this, t, src = te::AudioTrack::Ptr (source)]
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                state.project.addSidechainCompressor (*t, *src);
+            });
+    if (sidechain.getNumItems() == 0)
+        sidechain.addItem ("Crie outra faixa primeiro (ex.: a bateria)", false, false, nullptr);
+    m.addSubMenu ("Compressor com sidechain", sidechain);
 
     m.addSeparator();
     juce::PopupMenu instruments;

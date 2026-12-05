@@ -1,6 +1,7 @@
 #include "ui/MixerView.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
+#include "model/LimiterPlugin.h"
 
 namespace imp
 {
@@ -90,6 +91,19 @@ ChannelStrip::ChannelStrip (AppState& s, te::AudioTrack* t) : track (t), state (
         if (auto lm = track->getLevelMeterPlugin())
             meter.attach (&lm->measurer);
     }
+    else
+    {
+        // Master: the limiter keeps the song loud without clipping
+        limiterButton.setClickingTogglesState (true);
+        limiterButton.setColour (juce::TextButton::buttonOnColourId, Colours::accent);
+        limiterButton.setTooltip (juce::String::fromUTF8 ("Limiter no master: segura os picos em -0,3 dB para a música não distorcer"));
+        limiterButton.onClick = [this]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            state.project.setMasterLimiterEnabled (limiterButton.getToggleState());
+        };
+        addAndMakeVisible (limiterButton);
+    }
     addAndMakeVisible (meter);
     rebuildSends();
     update();
@@ -160,6 +174,14 @@ void ChannelStrip::update()
         muteButton.setToggleState (track->isMuted (false), juce::dontSendNotification);
         soloButton.setToggleState (track->isSolo (false), juce::dontSendNotification);
     }
+    else
+    {
+        auto limiter = dynamic_cast<LimiterPlugin*> (state.project.getMasterLimiter());
+        const bool on = limiter != nullptr && limiter->isEnabled();
+        limiterButton.setToggleState (on, juce::dontSendNotification);
+        const float gr = on ? limiter->getGainReductionDb() : 0.0f;
+        limiterButton.setButtonText (gr < -0.5f ? "Lim " + juce::String (gr, 1) : juce::String ("Limiter"));
+    }
     meter.update();
 }
 
@@ -223,6 +245,10 @@ void ChannelStrip::resized()
         auto b = r.removeFromTop (22).withSizeKeepingCentre (56, 22);
         muteButton.setBounds (b.removeFromLeft (26));
         soloButton.setBounds (b.removeFromRight (26));
+    }
+    else
+    {
+        limiterButton.setBounds (r.removeFromTop (22).withSizeKeepingCentre (72, 22));
     }
     r.removeFromTop (4);
     r.removeFromBottom (track != nullptr ? 16 : 2);

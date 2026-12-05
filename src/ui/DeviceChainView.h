@@ -37,6 +37,10 @@ namespace imp
         juce::OwnedArray<juce::ComboBox> combos;   // 4OSC: preset, waves, filter, voices
         juce::OwnedArray<juce::Label> comboLabels;
         void addFourOscControls (te::FourOscPlugin&);
+        juce::ComboBox* sidechainBox = nullptr;           // compressors: which track drives it
+        juce::Array<te::AudioTrack::Ptr> sidechainTracks;
+        void addSidechainControl();
+        void refreshSidechainBox();
         static constexpr int knobW = 66, knobH = 78;
         int rows = 2;
     };

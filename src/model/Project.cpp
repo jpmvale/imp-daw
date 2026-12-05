@@ -2,6 +2,7 @@
 #include "model/Session.h"
 #include "model/AudioClips.h"
 #include "model/Exporter.h"
+#include "model/LimiterPlugin.h"
 #include "model/SynthPresets.h"
 
 namespace imp
@@ -49,6 +50,7 @@ const std::vector<EffectType>& getBuiltInEffects()
         { "Phaser",          te::PhaserPlugin::xmlTypeName },
         { "Filtro",          te::LowPassPlugin::xmlTypeName },
         { "Pitch shift",     te::PitchShiftPlugin::xmlTypeName },
+        { "Limiter",         LimiterPlugin::xmlTypeName },
     };
     return effects;
 }
@@ -121,6 +123,8 @@ void Project::createNew (bool withDemoContent)
 
     if (withDemoContent)
         addDemoContent();
+
+    setMasterLimiterEnabled (true);
 
     edit->getUndoManager().clearUndoHistory();
     edit->resetChangedStatus();
@@ -582,6 +586,81 @@ void Project::ensureSends()
                     send->setGainDb (sendOffDb);
                 }
     }
+}
+
+//==============================================================================
+void Project::setSidechainSource (te::Plugin& plugin, te::AudioTrack* source)
+{
+    auto comp = dynamic_cast<te::CompressorPlugin*> (&plugin);
+
+    if (source == nullptr || source == plugin.getOwnerTrack())
+    {
+        plugin.setSidechainSourceID ({});
+        if (comp != nullptr) comp->useSidechainTrigger = false;
+        return;
+    }
+
+    plugin.setSidechainSourceID (source->itemID);
+    if (plugin.getNumWires() == 0)
+        plugin.guessSidechainRouting();   // main L/R through, source L+R into the trigger input
+    if (comp != nullptr) comp->useSidechainTrigger = true;
+}
+
+te::AudioTrack* Project::getSidechainSource (te::Plugin& plugin) const
+{
+    if (auto comp = dynamic_cast<te::CompressorPlugin*> (&plugin); comp != nullptr && ! comp->useSidechainTrigger.get())
+        return nullptr;
+
+    auto id = plugin.getSidechainSourceID();
+    if (! id.isValid())
+        return nullptr;
+
+    for (auto t : te::getAudioTracks (*edit))
+        if (t->itemID == id)
+            return t;
+    return nullptr;
+}
+
+te::Plugin* Project::addSidechainCompressor (te::AudioTrack& target, te::AudioTrack& source)
+{
+    auto plugin = addEffect (target, te::CompressorPlugin::xmlTypeName);
+    if (auto comp = dynamic_cast<te::CompressorPlugin*> (plugin))
+    {
+        comp->thresholdGain.setParameter (juce::Decibels::decibelsToGain (-30.0f), juce::sendNotification);
+        comp->ratio.setParameter (0.1f, juce::sendNotification);          // stored as 1/ratio: 10:1
+        comp->attackMs.setParameter (1.0f, juce::sendNotification);
+        comp->releaseMs.setParameter (150.0f, juce::sendNotification);
+        setSidechainSource (*comp, &source);
+    }
+    return plugin;
+}
+
+te::Plugin* Project::getMasterLimiter() const
+{
+    return edit != nullptr ? edit->getMasterPluginList().findFirstPluginOfType<LimiterPlugin>() : nullptr;
+}
+
+void Project::setMasterLimiterEnabled (bool shouldBeOn)
+{
+    auto limiter = getMasterLimiter();
+
+    if (limiter == nullptr && shouldBeOn)
+    {
+        auto p = edit->getPluginCache().createNewPlugin (LimiterPlugin::xmlTypeName, {});
+        if (p == nullptr)
+            return;
+
+        // Before the master meter, so the meter shows what comes out
+        auto& list = edit->getMasterPluginList();
+        int index = list.size();
+        if (auto meter = getMasterMeter())
+            index = list.indexOf (meter);
+        list.insertPlugin (p, index, nullptr);
+        limiter = p.get();
+    }
+
+    if (limiter != nullptr)
+        limiter->setEnabled (shouldBeOn);
 }
 
 //==============================================================================

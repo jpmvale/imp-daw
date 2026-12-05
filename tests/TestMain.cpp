@@ -7,6 +7,7 @@
 #include "model/Session.h"
 #include "model/AudioClips.h"
 #include "model/Exporter.h"
+#include "model/LimiterPlugin.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -275,6 +276,111 @@ namespace
                     check (tempo.getNumEvents() >= 1 && std::abs (tempo.getEventPointer (0)->message.getTempoSecondsPerQuarterNote() - 0.5) < 1e-6, "tempo 120 BPM no MIDI");
                 }
             }
+        }
+
+        std::cout << "Sidechain e limiter" << std::endl;
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setBpm (120.0);
+            check (p.getMasterLimiter() != nullptr && p.getMasterLimiter()->isEnabled(), "projeto novo tem limiter ligado no master");
+
+            // A loud sine (0 dBFS, +6 dB on the fader) and a click at 1.0 s
+            auto loud = tmp.getChildFile ("alto.wav");
+            writeWav (loud, 3.0, [] (double t) { return std::abs (t - 1.0) < 0.0002 ? 1.0f : (float) (0.9 * std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * t)); });
+            auto a = p.addAudioTrack ("Alto");
+            auto clip = p.importAudio (*a, loud, te::TimePosition());
+            check (clip != nullptr, "importar o seno alto");
+            a->getVolumePlugin()->setVolumeDb (6.0f);
+
+            auto out = tmp.getChildFile ("limitado.wav");
+            check (p.exportWav (out).wasOk(), "exportar com limiter");
+            auto limited = analyse (engine, out);
+            check (limited.peak <= juce::Decibels::decibelsToGain (-0.3f) + 0.002f, "limiter segura o pico em -0,3 dB (" + juce::String (juce::Decibels::gainToDecibels (limited.peak), 2) + " dB)");
+            check (limited.rms > 0.3f, "som continua alto (rms " + juce::String (limited.rms, 3) + ")");
+
+            p.setMasterLimiterEnabled (false);
+            check (p.exportWav (out).wasOk(), "exportar sem limiter");
+            check (analyse (engine, out).peak > 0.99f, "sem limiter o pico bate em 0 dB");
+            p.setMasterLimiterEnabled (true);
+
+            if (auto lim = dynamic_cast<imp::LimiterPlugin*> (p.getMasterLimiter()))
+                check (juce::approximatelyEqual (lim->ceilingParam->getCurrentValue(), -0.3f), "teto padrao -0,3 dB");
+
+            // The look-ahead delay is compensated: a lone click stays at 1.0 s
+            p.deleteTrack (*a);
+            auto clickFile = tmp.getChildFile ("clique.wav");
+            writeWav (clickFile, 2.0, [] (double t) { return std::abs (t - 1.0) < 0.00002 ? 0.5f : 0.0f; });
+            auto c = p.addAudioTrack ("Clique");
+            p.importAudio (*c, clickFile, te::TimePosition());
+            check (p.exportWav (out).wasOk(), "exportar clique");
+            {
+                std::unique_ptr<juce::AudioFormatReader> r (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (out));
+                double clickAt = -1;
+                if (r != nullptr)
+                {
+                    juce::AudioBuffer<float> buf ((int) r->numChannels, (int) r->lengthInSamples);
+                    r->read (&buf, 0, buf.getNumSamples(), 0, true, true);
+                    float best = 0;
+                    for (int i = 0; i < buf.getNumSamples(); ++i)
+                        if (std::abs (buf.getSample (0, i)) > best) { best = std::abs (buf.getSample (0, i)); clickAt = i / r->sampleRate; }
+                }
+                check (std::abs (clickAt - 1.0) < 0.0005, "atraso do limiter compensado (clique em " + juce::String (clickAt, 4) + " s)");
+            }
+            p.deleteTrack (*c);
+
+            // Sidechain: bursts on "Bumbo" duck a steady tone on "Baixo"
+            auto tone = tmp.getChildFile ("tom.wav");
+            writeWav (tone, 4.0, [] (double t) { return (float) (0.3 * std::sin (2.0 * juce::MathConstants<double>::pi * 110.0 * t)); });
+            auto bursts = tmp.getChildFile ("bumbo.wav");
+            juce::Random rnd (1);
+            writeWav (bursts, 4.0, [&rnd] (double t) { return std::fmod (t, 0.5) < 0.1 ? rnd.nextFloat() * 1.6f - 0.8f : 0.0f; });
+
+            auto bass = p.addAudioTrack ("Baixo");
+            auto kick = p.addAudioTrack ("Bumbo");
+            p.importAudio (*bass, tone, te::TimePosition());
+            p.importAudio (*kick, bursts, te::TimePosition());
+
+            auto comp = p.addSidechainCompressor (*bass, *kick);
+            check (comp != nullptr && p.getSidechainSource (*comp) == kick, "compressor com sidechain do bumbo");
+
+            auto duckRatio = [&] (const juce::String& name)
+            {
+                imp::Export::Settings st;
+                st.stems = true;
+                juce::Array<juce::File> files;
+                imp::Export::render (p, tmp.getChildFile (name), st, &files);
+                if (files.isEmpty()) return -1.0f;
+                float during = 0, between = 0;
+                for (int k = 1; k < 6; ++k)
+                {
+                    during += analyse (engine, files[0], k * 0.5 + 0.02, k * 0.5 + 0.09).rms;
+                    between += analyse (engine, files[0], k * 0.5 + 0.38, k * 0.5 + 0.48).rms;
+                }
+                return between > 0 ? during / between : -1.0f;
+            };
+
+            const float ducked = duckRatio ("sc1");
+            check (ducked > 0 && ducked < 0.6f, "bumbo abaixa o baixo (" + juce::String (ducked, 3) + ")");
+
+            if (comp != nullptr) p.setSidechainSource (*comp, nullptr);
+            const float plain = duckRatio ("sc2");
+            check (plain > 0.9f, "sem sidechain o baixo fica constante (" + juce::String (plain, 3) + ")");
+            check (comp != nullptr && p.getSidechainSource (*comp) == nullptr, "sidechain desligado");
+            if (comp != nullptr) p.setSidechainSource (*comp, kick);
+
+            // Survives save and load
+            auto f = tmp.getChildFile ("sidechain");
+            check (p.saveAs (f).wasOk(), "salvar com sidechain");
+            imp::Project loaded (engine);
+            check (loaded.load (p.getFile()).wasOk(), "abrir com sidechain");
+            auto lt = loaded.getTracks();
+            te::Plugin* lcomp = nullptr;
+            if (lt.size() == 2)
+                for (auto pl : loaded.getUserPlugins (*lt[0]))
+                    if (dynamic_cast<te::CompressorPlugin*> (pl)) lcomp = pl;
+            check (lcomp != nullptr && lt.size() == 2 && loaded.getSidechainSource (*lcomp) == lt[1], "sidechain preservado");
+            check (loaded.getMasterLimiter() != nullptr && loaded.getMasterLimiter()->isEnabled(), "limiter preservado");
         }
 
         std::cout << "Presets do sintetizador" << std::endl;
@@ -624,6 +730,7 @@ int main()
         auto behaviour = std::make_unique<imp::EngineBehaviour>();
         behaviour->headless = true;
         te::Engine engine ("ImpTests", std::move (behaviour), nullptr);
+        imp::registerImpPlugins (engine);
         // With IMP_TEST_AUDIO=JACK (and a running `jackd -d dummy`) the engine gets a real
         // audio thread, so live playback such as the Session View can be checked too.
         if (auto type = juce::SystemStats::getEnvironmentVariable ("IMP_TEST_AUDIO", {}); type.isNotEmpty())

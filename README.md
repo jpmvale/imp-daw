@@ -19,6 +19,8 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Importar MIDI** (.mid): arraste para uma faixa de instrumento ou use Arquivo > Importar.
 - **Faixas de retorno** (reverb, delay ou chorus compartilhados): botão "+ Retorno" no mixer; cada faixa ganha um knob de envio (A, B...). O projeto de exemplo já vem com um retorno de reverb.
 - **Mixer** com volume, pan, mute, solo e medidores por faixa e no master.
+- **Sidechain**: "+ Efeito > Compressor com sidechain" faz uma faixa abaixar quando outra toca (o bumbo abaixando o baixo); qualquer compressor tem a escolha "Sidechain".
+- **Limiter no master** (botão Limiter no mixer, ligado em projetos novos): segura os picos em -0,3 dB para a música soar alta sem distorcer. Também dá para pôr um Limiter em qualquer faixa.
 - **Teclado MIDI**: qualquer teclado USB/MIDI toca a faixa selecionada; também há um teclado na tela (dá para tocar com o teclado do computador).
 - **Gravação** de MIDI e áudio nas faixas armadas (botão R da faixa + Gravar).
 - **Transporte**: play, stop, gravar, loop (arraste na régua), metrônomo, BPM.
