@@ -3,6 +3,7 @@
 #include "model/Project.h"
 #include "model/EngineBehaviour.h"
 #include "model/SynthPresets.h"
+#include "model/Automation.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -114,6 +115,36 @@ namespace
             tracks[0]->setMute (false);
         }
 
+        std::cout << "Automacao" << std::endl;
+        {
+            auto synth = tracks[1];
+            auto params = imp::Automation::getParameters (*synth);
+            check (params.size() > 10, "parametros automatizaveis do synth");
+            auto vol = imp::Automation::find (*synth, imp::Automation::getID (*params[0]));
+            check (vol == params[0] && imp::Automation::getDisplayName (*vol) == "Volume", "achar parametro pelo id");
+
+            const float full = vol->getCurrentValue();
+            imp::Automation::addPoint (*vol, 0.0, full, nullptr);
+            imp::Automation::addPoint (*vol, 7.9, full, nullptr);
+            imp::Automation::addPoint (*vol, 8.0, 0.0f, nullptr);
+            check (vol->getCurve().getNumPoints() == 3, "3 pontos");
+            check (std::abs (imp::Automation::getPointBeat (*vol, 2) - 8.0) < 1e-6, "posicao do ponto em beats");
+            check (imp::Automation::getValueAtBeat (*vol, 12.0) < 0.01f, "valor depois do ponto");
+
+            tracks[0]->setMute (true);
+            auto f = tmp.getChildFile ("auto.wav");
+            check (project.exportWav (f).wasOk(), "render com automacao");
+            auto loud = analyse (engine, f, 0.5, 3.5).rms, quiet = analyse (engine, f, 5.5, 7.5).rms;
+            check (loud > 0.01f && quiet < loud * 0.05f, "automacao de volume funciona (" + juce::String (loud) + " -> " + juce::String (quiet) + ")");
+            tracks[0]->setMute (false);
+
+            auto idx = imp::Automation::movePoint (*vol, 2, 10.0, 0.0f, nullptr);
+            check (std::abs (imp::Automation::getPointBeat (*vol, idx) - 10.0) < 1e-6, "mover ponto");
+            imp::Automation::removePoint (*vol, idx, nullptr);
+            check (vol->getCurve().getNumPoints() == 2, "apagar ponto");
+            imp::Automation::addPoint (*vol, 8.0, 0.0f, nullptr);
+        }
+
         std::cout << "Efeitos" << std::endl;
         {
             auto synth = tracks[1];
@@ -166,6 +197,8 @@ namespace
                 check (project.getUserPlugins (*lt[1]).size() == loaded.getUserPlugins (*lt[1]).size(), "plugins preservados");
             }
             check (juce::approximatelyEqual (loaded.getBpm(), 98.0), "BPM preservado");
+            if (lt.size() == 2)
+                check (imp::Automation::getParameters (*lt[1])[0]->getCurve().getNumPoints() == 3, "automacao preservada");
         }
 
         std::cout << "Faixas" << std::endl;

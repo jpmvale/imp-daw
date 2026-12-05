@@ -22,8 +22,13 @@ namespace imp
     private:
         AppState& state;
         juce::Label name;
-        juce::TextButton muteButton { "M" }, soloButton { "S" }, armButton { "R" };
+        juce::TextButton muteButton { "M" }, soloButton { "S" }, armButton { "R" }, autoButton { "A" };
         juce::Slider volume;
+        juce::ComboBox paramBox;
+        juce::TextButton clearAutoButton { "Limpar" };
+        juce::Array<te::AutomatableParameter*> paramList;
+        juce::String paramSignature;
+        void fillParamBox();
 
         void showMenu();
     };
@@ -45,7 +50,16 @@ namespace imp
 
     private:
         ArrangementView& view;
-        enum class DragMode { none, move, resizeEnd, resizeStart } dragMode = DragMode::none;
+        enum class DragMode { none, move, resizeEnd, resizeStart, automationPoint } dragMode = DragMode::none;
+        te::AutomatableParameter::Ptr dragParam;
+        int dragPointIndex = -1;
+
+        /** If the point is in a visible automation lane, returns that track's parameter. */
+        te::AutomatableParameter* automationAt (juce::Point<int>, juce::Rectangle<int>* laneBounds = nullptr) const;
+        int automationPointAt (te::AutomatableParameter&, juce::Rectangle<int> lane, juce::Point<int>) const;
+        float valueToY (te::AutomatableParameter&, float v, juce::Rectangle<int> lane) const;
+        float yToValue (te::AutomatableParameter&, float y, juce::Rectangle<int> lane) const;
+        void drawAutomation (juce::Graphics&, te::AudioTrack&, juce::Rectangle<int> lane);
         te::Clip::Ptr dragClip;
         te::ClipPosition dragStartPos;
         double dragStartBeat = 0.0, dragStartLenBeats = 0.0;
@@ -93,11 +107,13 @@ namespace imp
         AppState& state;
 
         // Geometry helpers (lane coordinates)
-        static constexpr int headerWidth = 210, rulerHeight = 28, trackHeight = 68;
+        static constexpr int headerWidth = 210, rulerHeight = 28, trackHeight = 68, laneHeight = 72;
         double xToBeat (float x) const       { return scrollBeats + x / state.arrangePixelsPerBeat; }
         float beatToX (double beat) const    { return (float) ((beat - scrollBeats) * state.arrangePixelsPerBeat); }
         int trackIndexAtY (int y) const;
-        int trackY (int index) const         { return index * trackHeight - scrollY; }
+        int trackY (int index) const;
+        int rowHeight (int index) const;
+        int totalHeight() const;
         double getVisibleBeats() const;
         double getTotalBeats() const;
         juce::Array<te::AudioTrack*> getTracks() const { return state.project.getTracks(); }

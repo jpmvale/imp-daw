@@ -62,6 +62,12 @@ namespace imp
         /** Called by the arrangement when the user double-clicks a clip (to open its editor). */
         std::function<void (te::Clip*)> onClipSelected, onClipOpened;
 
+        /** Per-track automation lane: shown or not, and which parameter. */
+        struct LaneInfo { bool visible = false; juce::String paramID; };
+        std::map<te::EditItemID, LaneInfo> automationLanes;
+
+        LaneInfo& lane (te::Track& t)       { return automationLanes[t.itemID]; }
+
         double arrangePixelsPerBeat = 24.0;
         double arrangeGridBeats = 1.0;
 

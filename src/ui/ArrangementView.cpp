@@ -1,6 +1,7 @@
 #include "ui/ArrangementView.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
+#include "model/Automation.h"
 
 namespace imp
 {
@@ -45,8 +46,44 @@ TrackHeader::TrackHeader (AppState& s, te::AudioTrack& t) : track (&t), state (s
         refresh();
     };
 
-    for (auto* b : { &muteButton, &soloButton, &armButton })
+    autoButton.setTooltip ("Mostrar automação"_u);
+    autoButton.setColour (juce::TextButton::buttonOnColourId, Colours::accentBlue);
+    autoButton.onClick = [this]
+    {
+        auto& lane = state.lane (*track);
+        lane.visible = ! lane.visible;
+        if (lane.paramID.isEmpty())
+            if (auto vol = track->getVolumePlugin())
+                lane.paramID = Automation::getID (*vol->volParam);
+        refresh();
+        if (auto v = findParentComponentOfClass<ArrangementView>())
+            v->rebuild();
+    };
+
+    for (auto* b : { &muteButton, &soloButton, &armButton, &autoButton })
         addAndMakeVisible (b);
+
+    paramBox.onChange = [this]
+    {
+        auto i = paramBox.getSelectedId() - 1;
+        if (juce::isPositiveAndBelow (i, paramList.size()))
+        {
+            state.lane (*track).paramID = Automation::getID (*paramList[i]);
+            if (auto v = findParentComponentOfClass<ArrangementView>())
+                v->repaint();
+        }
+    };
+    addChildComponent (paramBox);
+    clearAutoButton.setTooltip ("Apagar os pontos deste parâmetro"_u);
+    clearAutoButton.onClick = [this]
+    {
+        if (auto p = Automation::find (*track, state.lane (*track).paramID))
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            Automation::clear (*p, &state.edit().getUndoManager());
+        }
+    };
+    addChildComponent (clearAutoButton);
 
     volume.setSliderStyle (juce::Slider::LinearHorizontal);
     volume.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -77,7 +114,76 @@ void TrackHeader::refresh()
         if (! volume.isMouseButtonDown())
             volume.setValue (v->getVolumeDb(), juce::dontSendNotification);
 
+    const bool laneVisible = state.lane (*track).visible;
+    autoButton.setToggleState (laneVisible, juce::dontSendNotification);
+    paramBox.setVisible (laneVisible);
+    clearAutoButton.setVisible (laneVisible);
+    if (laneVisible)
+        fillParamBox();
+
     repaint();
+}
+
+void TrackHeader::fillParamBox()
+{
+    auto params = Automation::getParameters (*track);
+    auto current = state.lane (*track).paramID;
+
+    // Rebuild only when the parameter list or the "has points" markers change.
+    juce::String signature;
+    for (auto* p : params)
+        signature << Automation::getID (*p) << (p->hasAutomationPoints() ? "*" : "") << "|";
+
+    if (signature != paramSignature)
+    {
+        paramSignature = signature;
+        paramList = params;
+        paramBox.clear (juce::dontSendNotification);
+
+        auto* root = paramBox.getRootMenu();
+        const auto marker = juce::String::fromUTF8 (" \xe2\x97\x8f"); // bullet: has points
+        std::unique_ptr<juce::PopupMenu> sub;
+        te::Plugin* subOwner = nullptr;
+
+        auto flush = [&]
+        {
+            if (sub != nullptr && subOwner != nullptr)
+                root->addSubMenu (subOwner->getName(), *sub);
+            sub.reset();
+            subOwner = nullptr;
+        };
+
+        for (int i = 0; i < params.size(); ++i)
+        {
+            auto* p = params[i];
+            auto label = p->getParameterName();
+            if (p->hasAutomationPoints()) label << marker;
+
+            auto* owner = p->getPlugin();
+            if (owner == nullptr || dynamic_cast<te::VolumeAndPanPlugin*> (owner) != nullptr)
+            {
+                flush();
+                root->addItem (i + 1, Automation::getDisplayName (*p) + (p->hasAutomationPoints() ? marker : juce::String()));
+                continue;
+            }
+
+            if (owner != subOwner)
+            {
+                flush();
+                sub = std::make_unique<juce::PopupMenu>();
+                subOwner = owner;
+            }
+            sub->addItem (i + 1, label);
+        }
+        flush();
+    }
+
+    for (int i = 0; i < paramList.size(); ++i)
+        if (Automation::getID (*paramList[i]) == current)
+        {
+            paramBox.setSelectedId (i + 1, juce::dontSendNotification);
+            paramBox.setText (Automation::getDisplayName (*paramList[i]), juce::dontSendNotification);
+        }
 }
 
 void TrackHeader::paint (juce::Graphics& g)
@@ -88,6 +194,14 @@ void TrackHeader::paint (juce::Graphics& g)
     g.fillRect (0, 0, 5, getHeight());
     g.setColour (Colours::outline);
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
+    if (getHeight() > ArrangementView::trackHeight)
+    {
+        g.setColour (Colours::background.withAlpha (0.5f));
+        g.fillRect (5, ArrangementView::trackHeight, getWidth() - 5, getHeight() - ArrangementView::trackHeight);
+        g.setColour (Colours::textDim);
+        g.setFont (juce::FontOptions (10.0f));
+        g.drawText ("Automação"_u, 14, ArrangementView::trackHeight + 4, 100, 12, juce::Justification::left);
+    }
 
     g.setColour (Colours::textDim);
     g.setFont (juce::FontOptions (11.0f));
@@ -99,18 +213,27 @@ void TrackHeader::paint (juce::Graphics& g)
 
 void TrackHeader::resized()
 {
-    auto r = getLocalBounds().reduced (8, 4);
+    auto all = getLocalBounds();
+    auto r = all.removeFromTop (ArrangementView::trackHeight).reduced (8, 4);
     r.removeFromLeft (4);
     auto top = r.removeFromTop (20);
-    auto buttons = top.removeFromRight (78);
+    auto buttons = top.removeFromRight (104);
     name.setBounds (top);
-    for (auto* b : { &muteButton, &soloButton, &armButton })
+    for (auto* b : { &muteButton, &soloButton, &armButton, &autoButton })
     {
-        b->setBounds (buttons.removeFromLeft (24));
+        b->setBounds (buttons.removeFromLeft (23));
         buttons.removeFromLeft (3);
     }
     r.removeFromTop (16);
     volume.setBounds (r.removeFromTop (18).withTrimmedRight (2));
+
+    if (! all.isEmpty())
+    {
+        auto lane = all.reduced (8, 4).withTrimmedLeft (4).withTrimmedTop (14);
+        clearAutoButton.setBounds (lane.removeFromRight (52).withHeight (22));
+        lane.removeFromRight (4);
+        paramBox.setBounds (lane.withHeight (22));
+    }
 }
 
 void TrackHeader::mouseDown (const juce::MouseEvent& e)
@@ -197,8 +320,13 @@ void TrackLanes::paint (juce::Graphics& g)
             g.setColour (Colours::panel.withAlpha (0.6f));
             g.fillRect (0, y, getWidth(), ArrangementView::trackHeight);
         }
+        if (view.rowHeight (i) > ArrangementView::trackHeight)
+        {
+            g.setColour (Colours::background.darker (0.3f));
+            g.fillRect (0, y + ArrangementView::trackHeight, getWidth(), ArrangementView::laneHeight);
+        }
         g.setColour (Colours::gridWeak);
-        g.drawHorizontalLine (y + ArrangementView::trackHeight - 1, 0.0f, (float) getWidth());
+        g.drawHorizontalLine (y + view.rowHeight (i) - 1, 0.0f, (float) getWidth());
     }
 
     // Grid
@@ -216,7 +344,7 @@ void TrackLanes::paint (juce::Graphics& g)
     for (int i = 0; i < tracks.size(); ++i)
     {
         auto y = view.trackY (i);
-        if (y + ArrangementView::trackHeight < 0 || y > getHeight()) continue;
+        if (y + view.rowHeight (i) < 0 || y > getHeight()) continue;
 
         for (auto clip : tracks[i]->getClips())
         {
@@ -228,6 +356,9 @@ void TrackLanes::paint (juce::Graphics& g)
             juce::Rectangle<float> r (x1, (float) y + 2.0f, std::max (4.0f, x2 - x1), (float) ArrangementView::trackHeight - 5.0f);
             drawClip (g, *clip, r, tracks[i]->getColour(), clip == selected);
         }
+
+        if (view.rowHeight (i) > ArrangementView::trackHeight)
+            drawAutomation (g, *tracks[i], { 0, y + ArrangementView::trackHeight, getWidth(), ArrangementView::laneHeight });
     }
 
     if (tracks.isEmpty())
@@ -312,11 +443,105 @@ void TrackLanes::drawClip (juce::Graphics& g, te::Clip& clip, juce::Rectangle<fl
     g.drawRoundedRectangle (r.withTop (r.getY() - 15.0f), 4.0f, selected ? 2.0f : 1.0f);
 }
 
+float TrackLanes::valueToY (te::AutomatableParameter& p, float v, juce::Rectangle<int> lane) const
+{
+    auto range = p.getValueRange();
+    auto norm = range.getLength() > 0 ? (v - range.getStart()) / range.getLength() : 0.0f;
+    return (float) lane.getBottom() - 6.0f - norm * ((float) lane.getHeight() - 12.0f);
+}
+
+float TrackLanes::yToValue (te::AutomatableParameter& p, float y, juce::Rectangle<int> lane) const
+{
+    auto range = p.getValueRange();
+    auto norm = juce::jlimit (0.0f, 1.0f, ((float) lane.getBottom() - 6.0f - y) / ((float) lane.getHeight() - 12.0f));
+    return range.getStart() + norm * range.getLength();
+}
+
+te::AutomatableParameter* TrackLanes::automationAt (juce::Point<int> p, juce::Rectangle<int>* laneBounds) const
+{
+    auto tracks = view.getTracks();
+    auto index = view.trackIndexAtY (p.y);
+    if (! juce::isPositiveAndBelow (index, tracks.size()) || view.rowHeight (index) <= ArrangementView::trackHeight)
+        return nullptr;
+
+    juce::Rectangle<int> lane (0, view.trackY (index) + ArrangementView::trackHeight, getWidth(), ArrangementView::laneHeight);
+    if (! lane.contains (p))
+        return nullptr;
+
+    if (laneBounds != nullptr) *laneBounds = lane;
+    return Automation::find (*tracks[index], view.state.lane (*tracks[index]).paramID);
+}
+
+int TrackLanes::automationPointAt (te::AutomatableParameter& param, juce::Rectangle<int> lane, juce::Point<int> p) const
+{
+    auto& curve = param.getCurve();
+    for (int i = 0; i < curve.getNumPoints(); ++i)
+    {
+        juce::Point<float> pt (view.beatToX (Automation::getPointBeat (param, i)), valueToY (param, curve.getPointValue (i), lane));
+        if (pt.getDistanceFrom (p.toFloat()) < 7.0f)
+            return i;
+    }
+    return -1;
+}
+
+void TrackLanes::drawAutomation (juce::Graphics& g, te::AudioTrack& track, juce::Rectangle<int> lane)
+{
+    auto param = Automation::find (track, view.state.lane (track).paramID);
+    if (param == nullptr) return;
+
+    auto colour = track.getColour().brighter (0.3f);
+    auto& curve = param->getCurve();
+
+    g.setColour (Colours::gridWeak);
+    g.drawHorizontalLine ((int) valueToY (*param, param->getValueRange().getStart(), lane), 0.0f, (float) getWidth());
+    g.drawHorizontalLine ((int) valueToY (*param, param->getValueRange().getEnd(), lane), 0.0f, (float) getWidth());
+
+    if (curve.getNumPoints() == 0)
+    {
+        auto y = valueToY (*param, param->getCurrentBaseValue(), lane);
+        g.setColour (colour.withAlpha (0.4f));
+        g.drawHorizontalLine ((int) y, 0.0f, (float) getWidth());
+        g.setColour (Colours::textDim);
+        g.setFont (juce::FontOptions (11.0f));
+        g.drawText ("Clique para adicionar pontos de automação ("_u + Automation::getDisplayName (*param) + ")",
+                    lane.reduced (8, 2), juce::Justification::topLeft);
+        return;
+    }
+
+    juce::Path path;
+    for (int x = 0; x <= getWidth(); x += 2)
+    {
+        auto y = valueToY (*param, Automation::getValueAtBeat (*param, view.xToBeat ((float) x)), lane);
+        if (x == 0) path.startNewSubPath ((float) x, y);
+        else        path.lineTo ((float) x, y);
+    }
+
+    juce::Path fill (path);
+    fill.lineTo ((float) getWidth(), (float) lane.getBottom());
+    fill.lineTo (0.0f, (float) lane.getBottom());
+    fill.closeSubPath();
+    g.setColour (colour.withAlpha (0.12f));
+    g.fillPath (fill);
+    g.setColour (colour);
+    g.strokePath (path, juce::PathStrokeType (1.5f));
+
+    for (int i = 0; i < curve.getNumPoints(); ++i)
+    {
+        auto x = view.beatToX (Automation::getPointBeat (*param, i));
+        if (x < -6 || x > getWidth() + 6) continue;
+        auto y = valueToY (*param, curve.getPointValue (i), lane);
+        g.setColour (Colours::background);
+        g.fillEllipse (x - 4.5f, y - 4.5f, 9.0f, 9.0f);
+        g.setColour (i == dragPointIndex && dragParam == param ? Colours::text : colour);
+        g.drawEllipse (x - 4.0f, y - 4.0f, 8.0f, 8.0f, 2.0f);
+    }
+}
+
 te::Clip* TrackLanes::clipAt (juce::Point<int> p, DragMode* mode) const
 {
     auto tracks = view.getTracks();
     auto index = view.trackIndexAtY (p.y);
-    if (! juce::isPositiveAndBelow (index, tracks.size()))
+    if (! juce::isPositiveAndBelow (index, tracks.size()) || p.y >= view.trackY (index) + ArrangementView::trackHeight)
         return nullptr;
 
     // Search last-drawn first so the topmost clip wins
@@ -340,6 +565,11 @@ te::Clip* TrackLanes::clipAt (juce::Point<int> p, DragMode* mode) const
 
 void TrackLanes::mouseMove (const juce::MouseEvent& e)
 {
+    if (automationAt (e.getPosition()) != nullptr)
+    {
+        setMouseCursor (juce::MouseCursor::CrosshairCursor);
+        return;
+    }
     DragMode mode = DragMode::none;
     clipAt (e.getPosition(), &mode);
     setMouseCursor (mode == DragMode::resizeEnd ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
@@ -348,6 +578,41 @@ void TrackLanes::mouseMove (const juce::MouseEvent& e)
 void TrackLanes::mouseDown (const juce::MouseEvent& e)
 {
     auto& state = view.state;
+    dragParam = nullptr;
+    dragPointIndex = -1;
+
+    juce::Rectangle<int> lane;
+    if (auto param = automationAt (e.getPosition(), &lane))
+    {
+        auto* um = &state.edit().getUndoManager();
+        um->beginNewTransaction();
+        int index = automationPointAt (*param, lane, e.getPosition());
+
+        if (e.mods.isPopupMenu())
+        {
+            te::AutomatableParameter::Ptr keep = param;
+            juce::PopupMenu m;
+            if (index >= 0)
+                m.addItem ("Apagar ponto", [keep, index, um] { Automation::removePoint (*keep, index, um); });
+            m.addItem ("Limpar automação"_u, [keep, um] { Automation::clear (*keep, um); });
+            m.showMenuAsync ({});
+            return;
+        }
+
+        if (index < 0)
+        {
+            const double grid = e.mods.isAltDown() ? 0.0 : state.arrangeGridBeats / 4.0;
+            auto beat = std::max (0.0, state.project.snapBeat (te::BeatPosition::fromBeats (view.xToBeat ((float) e.x)), grid).inBeats());
+            index = Automation::addPoint (*param, beat, yToValue (*param, (float) e.y, lane), um);
+        }
+
+        dragParam = param;
+        dragPointIndex = index;
+        dragMode = DragMode::automationPoint;
+        repaint();
+        return;
+    }
+
     DragMode mode = DragMode::none;
     auto clip = clipAt (e.getPosition(), &mode);
     dragMode = DragMode::none;
@@ -387,6 +652,21 @@ void TrackLanes::mouseDown (const juce::MouseEvent& e)
 
 void TrackLanes::mouseDrag (const juce::MouseEvent& e)
 {
+    if (dragMode == DragMode::automationPoint && dragParam != nullptr && dragPointIndex >= 0)
+    {
+        juce::Rectangle<int> lane;
+        auto tracks = view.getTracks();
+        for (int i = 0; i < tracks.size(); ++i)
+            if (Automation::find (*tracks[i], view.state.lane (*tracks[i]).paramID) == dragParam.get())
+                lane = { 0, view.trackY (i) + ArrangementView::trackHeight, getWidth(), ArrangementView::laneHeight };
+
+        const double grid = e.mods.isAltDown() ? 0.0 : view.state.arrangeGridBeats / 4.0;
+        auto beat = std::max (0.0, view.state.project.snapBeat (te::BeatPosition::fromBeats (view.xToBeat ((float) e.x)), grid).inBeats());
+        dragPointIndex = Automation::movePoint (*dragParam, dragPointIndex, beat, yToValue (*dragParam, (float) e.y, lane), &view.state.edit().getUndoManager());
+        repaint();
+        return;
+    }
+
     if (dragClip == nullptr || dragMode == DragMode::none)
         return;
 
@@ -436,11 +716,25 @@ void TrackLanes::mouseUp (const juce::MouseEvent&)
 {
     dragMode = DragMode::none;
     dragClip = nullptr;
+    dragParam = nullptr;
+    dragPointIndex = -1;
+    repaint();
 }
 
 void TrackLanes::mouseDoubleClick (const juce::MouseEvent& e)
 {
     auto& state = view.state;
+
+    juce::Rectangle<int> lane;
+    if (auto param = automationAt (e.getPosition(), &lane))
+    {
+        auto index = automationPointAt (*param, lane, e.getPosition());
+        if (index >= 0)
+            Automation::removePoint (*param, index, &state.edit().getUndoManager());
+        repaint();
+        return;
+    }
+
     if (auto clip = clipAt (e.getPosition()))
     {
         if (state.onClipOpened) state.onClipOpened (clip);
@@ -669,13 +963,45 @@ void ArrangementView::rebuild()
             h->refresh();
     }
 
+    layoutHeaders();
     updateScrollBars();
+}
+
+int ArrangementView::rowHeight (int index) const
+{
+    auto tracks = getTracks();
+    if (! juce::isPositiveAndBelow (index, tracks.size())) return trackHeight;
+    auto it = state.automationLanes.find (tracks[index]->itemID);
+    return trackHeight + (it != state.automationLanes.end() && it->second.visible ? laneHeight : 0);
+}
+
+int ArrangementView::trackY (int index) const
+{
+    int y = 0;
+    for (int i = 0; i < index; ++i)
+        y += rowHeight (i);
+    return y - scrollY;
+}
+
+int ArrangementView::totalHeight() const
+{
+    int h = 0;
+    for (int i = 0; i < getTracks().size(); ++i)
+        h += rowHeight (i);
+    return h;
 }
 
 int ArrangementView::trackIndexAtY (int y) const
 {
-    if (y + scrollY < 0) return -1;
-    return (y + scrollY) / trackHeight;
+    int top = -scrollY;
+    const int n = getTracks().size();
+    for (int i = 0; i < n; ++i)
+    {
+        const int h = rowHeight (i);
+        if (y >= top && y < top + h) return i;
+        top += h;
+    }
+    return y < -scrollY ? -1 : n + (y - top) / trackHeight;
 }
 
 double ArrangementView::getVisibleBeats() const
@@ -706,7 +1032,7 @@ void ArrangementView::updateScrollBars()
 {
     hScroll.setRangeLimits (0.0, getTotalBeats(), juce::dontSendNotification);
     hScroll.setCurrentRange (scrollBeats, getVisibleBeats(), juce::dontSendNotification);
-    vScroll.setRangeLimits (0.0, (double) (headers.size() + 1) * trackHeight, juce::dontSendNotification);
+    vScroll.setRangeLimits (0.0, (double) totalHeight() + trackHeight, juce::dontSendNotification);
     vScroll.setCurrentRange (scrollY, lanes.getHeight(), juce::dontSendNotification);
 }
 
@@ -720,7 +1046,7 @@ void ArrangementView::scrollBarMoved (juce::ScrollBar* bar, double start)
 void ArrangementView::layoutHeaders()
 {
     for (int i = 0; i < headers.size(); ++i)
-        headers[i]->setBounds (0, rulerHeight + trackY (i), headerWidth, trackHeight);
+        headers[i]->setBounds (0, rulerHeight + trackY (i), headerWidth, rowHeight (i));
 }
 
 void ArrangementView::resized()
@@ -784,7 +1110,7 @@ void ArrangementView::mouseWheelMove (const juce::MouseEvent& e, const juce::Mou
     }
     else
     {
-        auto maxY = std::max (0, (headers.size() + 1) * trackHeight - lanes.getHeight());
+        auto maxY = std::max (0, totalHeight() + trackHeight - lanes.getHeight());
         scrollY = juce::jlimit (0, maxY, scrollY - (int) (w.deltaY * 300.0f));
         layoutHeaders();
     }
