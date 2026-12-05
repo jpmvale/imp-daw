@@ -18,6 +18,7 @@ MainComponent::MainComponent (te::Engine& e, Project& p) : engine (e), project (
     divider = std::make_unique<juce::StretchableLayoutResizerBar> (&layout, 1, false);
     addAndMakeVisible (*divider);
 
+    browserVisible = engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("browser-hidden.txt").loadFileAsString().trim() != "1";
     buildViews();
     setSize (1400, 880);
 }
@@ -28,6 +29,7 @@ MainComponent::~MainComponent()
     project.onEditChanged = nullptr;
     keyboard = nullptr;
     tabs = nullptr;
+    browser = nullptr;
     session = nullptr;
     arrangement = nullptr;
     transport = nullptr;
@@ -38,6 +40,7 @@ void MainComponent::buildViews()
 {
     keyboard = nullptr;
     tabs = nullptr;
+    browser = nullptr;
     session = nullptr;
     arrangement = nullptr;
     transport = nullptr;
@@ -53,6 +56,11 @@ void MainComponent::buildViews()
     arrangement = std::make_unique<ArrangementView> (*state);
     arrangement->onAddTrackRequested = [this] { addTrackMenu(); };
     addAndMakeVisible (*arrangement);
+
+    browser = std::make_unique<BrowserPanel> (*state);
+    browser->onFileChosen = [this] (const juce::File& f) { addFileFromBrowser (f); };
+    addChildComponent (*browser);
+    browser->setVisible (browserVisible);
 
     session = std::make_unique<SessionView> (*state);
     addChildComponent (*session);
@@ -136,6 +144,9 @@ void MainComponent::resized()
     // Fill the width with the playable range (C1..C8 = 50 white keys)
     keyboard->setKeyWidth (std::max (14.0f, keyboard->getWidth() / 50.0f));
 
+    if (browserVisible)
+        browser->setBounds (r.removeFromLeft (230));
+
     juce::Component* mainView = state->isSessionShowing() ? (juce::Component*) session.get() : arrangement.get();
     juce::Component* comps[] = { mainView, divider.get(), tabs.get() };
     layout.layOutComponents (comps, 3, r.getX(), r.getY(), r.getWidth(), r.getHeight(), true, true);
@@ -150,6 +161,47 @@ void MainComponent::updateMainView()
 }
 
 //==============================================================================
+void MainComponent::toggleBrowser()
+{
+    browserVisible = ! browserVisible;
+    browser->setVisible (browserVisible);
+    engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("browser-hidden.txt").replaceWithText (browserVisible ? "0" : "1");
+    resized();
+    menuItemsChanged();
+}
+
+void MainComponent::addFileFromBrowser (const juce::File& f)
+{
+    project.getUndoManager().beginNewTransaction();
+    const bool midi = BrowserPanel::isMidiFile (f);
+    auto track = state->getSelectedTrack();
+
+    if (track == nullptr || (getTrackKind (*track) == TrackKind::audio) == midi)
+        track = midi ? project.addInstrumentTrack (f.getFileNameWithoutExtension())
+                     : project.addAudioTrack (f.getFileNameWithoutExtension());
+    if (track == nullptr)
+        return;
+
+    te::Clip* clip = nullptr;
+    if (state->isSessionShowing())
+    {
+        Session::ensureSlots (project.getEdit());
+        int scene = 0;
+        while (Session::getClip (*track, scene) != nullptr) ++scene;
+        clip = Session::importFileToSlot (project, *track, scene, f);
+    }
+    else
+    {
+        auto& ts = project.getEdit().tempoSequence;
+        auto pos = project.getTransport().getPosition();
+        clip = midi ? (te::Clip*) project.importMidi (*track, f, project.snapBeat (ts.toBeats (pos), 4.0))
+                    : (te::Clip*) project.importAudio (*track, f, pos);
+    }
+
+    if (clip != nullptr)
+        state->selectClip (clip);
+}
+
 void MainComponent::duplicateSelection()
 {
     if (auto c = state->getSelectedClip())
@@ -182,6 +234,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
         else               t.play (false);
         return true;
     }
+    if ((code == 'B' || code == 'b') && ! mods.isCommandDown()) { toggleBrowser(); return true; }
     if (code == juce::KeyPress::tabKey && ! mods.isAnyModifierKeyDown())
     {
         state->showSession (! state->isSessionShowing());
@@ -250,7 +303,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         m.addSeparator();
         item ("Exportar música em WAV..."_u, mod + "E", [this] { exportAudio (false); });
         item ("Exportar só o trecho do loop..."_u, {}, [this] { exportAudio (true); });
-        item ("Importar áudio..."_u, {}, [this] { importAudio(); });
+        item ("Importar áudio ou MIDI..."_u, {}, [this] { importAudio(); });
         m.addSeparator();
         item ("Configurações de áudio e MIDI..."_u, {}, [this] { showAudioSettings(); });
        #if ! JUCE_MAC
@@ -279,6 +332,11 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         sv.setTicked (sessionShowing); sv.shortcutKeyDescription = "Tab";
         sv.setAction ([this] { state->showSession (true); });
         m.addItem (sv);
+        m.addSeparator();
+        juce::PopupMenu::Item b ("Navegador de sons");
+        b.setTicked (browserVisible); b.shortcutKeyDescription = "B";
+        b.setAction ([this] { toggleBrowser(); });
+        m.addItem (b);
         m.addSeparator();
         item ("Voltar ao arranjo (parar clipes da sessão)"_u, {}, [this] { Session::backToArrangement (project.getEdit()); },
               Session::isAnyTrackInSession (project.getEdit()));
@@ -312,6 +370,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
                 + juce::String::fromUTF8 ("Linha do tempo: clique duplo numa faixa cria um clipe; arraste para mover, a borda direita para mudar o tamanho; Alt desliga o ímã.\n"
                   "Piano roll: clique cria nota, arraste move, borda direita muda a duração, clique direito ou duplo apaga.\n"
                   "Régua: clique move o cursor; arraste na faixa de cima marca o loop.\n"
+                  "B: mostra/esconde o navegador de sons (clique ouve, arraste para uma faixa ou slot).\n"
                   "Tab: alterna entre o arranjo e a Session View. Na Session View, o triângulo toca o clipe, "
                   "clique duplo num slot vazio cria um clipe, arrastar move (Alt copia) e o botão da cena toca a linha inteira."));
         });
@@ -453,26 +512,13 @@ void MainComponent::exportAudio (bool loopOnly)
 
 void MainComponent::importAudio()
 {
-    chooser = std::make_shared<juce::FileChooser> ("Importar áudio"_u, juce::File::getSpecialLocation (juce::File::userMusicDirectory),
-                                                   "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+    chooser = std::make_shared<juce::FileChooser> ("Importar áudio ou MIDI"_u, juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                   "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.mid;*.midi");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
                           [this] (const juce::FileChooser& fc)
     {
-        auto files = fc.getResults();
-        if (files.isEmpty()) return;
-        project.getUndoManager().beginNewTransaction();
-
-        auto track = state->getSelectedTrack();
-        if (track == nullptr || getTrackKind (*track) != TrackKind::audio)
-            track = project.addAudioTrack (files[0].getFileNameWithoutExtension());
-
-        auto time = project.getTransport().getPosition();
-        for (auto& f : files)
-            if (auto c = project.importAudio (*track, f, time))
-            {
-                time = c->getPosition().getEnd();
-                state->selectClip (c);
-            }
+        for (auto& f : fc.getResults())
+            addFileFromBrowser (f);
     });
 }
 

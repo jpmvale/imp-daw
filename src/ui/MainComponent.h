@@ -7,6 +7,7 @@
 #include "ui/PianoRoll.h"
 #include "ui/StepSequencerView.h"
 #include "ui/AudioClipEditor.h"
+#include "ui/BrowserPanel.h"
 #include "ui/MixerView.h"
 #include "ui/DeviceChainView.h"
 
@@ -14,6 +15,7 @@ namespace imp
 {
     class MainComponent : public juce::Component,
                           public juce::MenuBarModel,
+                          public juce::DragAndDropContainer,
                           private juce::ChangeListener
     {
     public:
@@ -51,6 +53,8 @@ namespace imp
         std::unique_ptr<TransportBar> transport;
         std::unique_ptr<ArrangementView> arrangement;
         std::unique_ptr<SessionView> session;
+        std::unique_ptr<BrowserPanel> browser;
+        bool browserVisible = true;
         std::unique_ptr<juce::TabbedComponent> tabs;
         std::unique_ptr<juce::MidiKeyboardComponent> keyboard;
         juce::MidiKeyboardState fallbackKeyboardState;
@@ -67,6 +71,8 @@ namespace imp
         void deleteSelection();
         void duplicateSelection();
         void updateMainView();
+        void toggleBrowser();
+        void addFileFromBrowser (const juce::File&);
         void changeListenerCallback (juce::ChangeBroadcaster*) override;
         juce::File getDefaultProjectFolder() const;
         void addRecentFile (const juce::File&);

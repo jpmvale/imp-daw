@@ -71,6 +71,7 @@ set(UI_SOURCES
     src/ui/ArrangementView.cpp
     src/ui/SessionView.cpp
     src/ui/AudioClipEditor.cpp
+    src/ui/BrowserPanel.cpp
     src/ui/PianoRoll.cpp
     src/ui/StepSequencerView.cpp
     src/ui/MixerView.cpp

@@ -61,6 +61,8 @@ namespace imp
         te::MidiClip* addMidiClip (te::AudioTrack&, te::BeatPosition start, te::BeatDuration length);
         te::StepClip* addStepClip (te::AudioTrack&, te::BeatPosition start, te::BeatDuration length);
         te::WaveAudioClip* importAudio (te::AudioTrack&, const juce::File&, te::TimePosition start);
+        /** Reads a standard MIDI file (all its tracks merged) into a new MIDI clip. */
+        te::MidiClip* importMidi (te::AudioTrack&, const juce::File&, te::BeatPosition start);
         te::Clip* addDefaultClip (te::AudioTrack&, te::BeatPosition start);
         te::Clip* duplicateClip (te::Clip&);
         void deleteClip (te::Clip&);
