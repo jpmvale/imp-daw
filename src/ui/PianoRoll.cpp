@@ -1,4 +1,5 @@
 #include "ui/PianoRoll.h"
+#include "model/Patterns.h"
 #include "model/Session.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
@@ -382,6 +383,9 @@ PianoRoll::PianoRoll (AppState& s) : state (s)
 
     lengthButton.onClick = [this] { showLengthMenu(); };
     addAndMakeVisible (lengthButton);
+    chordsButton.setTooltip (juce::String::fromUTF8 ("Progressões de acordes prontas: escolha o estilo e o tom (substitui as notas do clipe)"));
+    chordsButton.onClick = [this] { showChordsMenu(); };
+    addAndMakeVisible (chordsButton);
 
     clipLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     addAndMakeVisible (clipLabel);
@@ -428,6 +432,7 @@ void PianoRoll::setClip (te::MidiClip* c)
     keys.setVisible (has);
     quantiseButton.setEnabled (has);
     lengthButton.setEnabled (has);
+    chordsButton.setEnabled (has);
     clipLabel.setText (has ? c->getName() : juce::String(), juce::dontSendNotification);
 
     if (has)
@@ -591,6 +596,8 @@ void PianoRoll::resized()
     quantiseButton.setBounds (bar.removeFromLeft (90));
     bar.removeFromLeft (6);
     lengthButton.setBounds (bar.removeFromLeft (130));
+    bar.removeFromLeft (6);
+    chordsButton.setBounds (bar.removeFromLeft (90));
 
     emptyLabel.setBounds (r);
     hScroll.setBounds (r.removeFromBottom (12).withTrimmedLeft (keysWidth).withTrimmedRight (12));
@@ -598,5 +605,29 @@ void PianoRoll::resized()
     keys.setBounds (r.removeFromLeft (keysWidth));
     grid.setBounds (r);
     updateScrollBars();
+}
+
+void PianoRoll::showChordsMenu()
+{
+    if (clip == nullptr) return;
+    juce::PopupMenu m;
+    auto& progs = Patterns::getProgressions();
+    auto keys = Patterns::getKeyNames();
+
+    for (int p = 0; p < (int) progs.size(); ++p)
+    {
+        juce::PopupMenu keyMenu;
+        for (int k = 0; k < 12; ++k)
+            keyMenu.addItem (progs[(size_t) p].minor ? keys[k] + "m" : keys[k], [this, p, k, c = clip]
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                Patterns::writeProgression (*c, p, k);
+                repaint();
+            });
+        m.addSubMenu (progs[(size_t) p].name, keyMenu);
+    }
+    m.addSeparator();
+    m.addItem (juce::String::fromUTF8 ("Dica: o efeito MIDI \"Acordes\" transforma cada nota tocada num acorde"), false, false, nullptr);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (chordsButton));
 }
 }

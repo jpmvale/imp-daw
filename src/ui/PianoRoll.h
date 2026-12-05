@@ -88,7 +88,7 @@ namespace imp
         PianoKeys keys { *this };
         juce::ScrollBar hScroll { false }, vScroll { true };
         juce::ComboBox gridBox;
-        juce::TextButton quantiseButton { "Quantizar" }, lengthButton { "Tamanho do clipe" };
+        juce::TextButton quantiseButton { "Quantizar" }, lengthButton { "Tamanho do clipe" }, chordsButton { "Acordes" };
         juce::Label clipLabel, emptyLabel;
         TreeWatcher watcher;
 
@@ -98,6 +98,7 @@ namespace imp
         void updateScrollBars();
         void quantise();
         void showLengthMenu();
+        void showChordsMenu();
         friend class NoteGrid;
     };
 }

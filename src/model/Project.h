@@ -108,6 +108,7 @@ namespace imp
         //==============================================================================
         // Effects / instruments
         te::Plugin* addEffect (te::Track&, const juce::String& xmlTypeName);
+        static bool isMidiEffect (te::Plugin&);       // arpeggiator / chords: placed before the instrument
         juce::Array<te::Plugin*> getUserPlugins (te::Track&) const;   // instrument + effects (not volume/meter)
 
         /** Sidechain: the compressor reacts to another track (e.g. the kick ducks the bass).

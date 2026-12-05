@@ -24,6 +24,11 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Sidechain**: "+ Efeito > Compressor com sidechain" faz uma faixa abaixar quando outra toca (o bumbo abaixando o baixo); qualquer compressor tem a escolha "Sidechain".
 - **Grupos de faixas**: botão direito no nome da faixa > "Agrupar com a faixa de baixo" (ou "Mover para o grupo"). O grupo soma as faixas num bus com volume, pan, mudo/solo e efeitos próprios (clique no canal do grupo no mixer e use "+ Efeito").
 - **MIDI learn**: botão direito em qualquer knob de efeito/instrumento, fader ou pan > "Aprender MIDI" e mova um knob do controlador. O mapeamento fica salvo no projeto.
+- **Arpejador e Acordes** (+ Efeito > Efeitos MIDI): o arpejador toca as notas de um acorde segurado no tempo da música (sobe, desce, sobe e desce, aleatório; 1/4 a 1/32; até 4 oitavas); o gerador de acordes transforma cada nota num acorde, no tom escolhido ou num formato fixo, com dedilhado.
+- **Progressões prontas** (Piano roll > Acordes): Pop, Emotivo, Anos 50, Jazz, Sombrio, Reggaeton e outras, em qualquer tom, com condução de vozes suave e baixo.
+- **Grooves de bateria** (Step sequencer > Grooves): Pop/Rock, House, Trap, Boom bap, Reggaeton, Breakbeat, Drum and bass e Lo-fi.
+- **Loops do Imp** no navegador: loops de bateria em WAV e MIDI e progressões em MIDI, gerados pelo app, prontos para arrastar.
+- **14 presets** no sintetizador 4OSC (piano elétrico, sino, cordas, sub grave, acid, metais, pads...).
 - **Limiter no master** (botão Limiter no mixer, ligado em projetos novos): segura os picos em -0,3 dB para a música soar alta sem distorcer. Também dá para pôr um Limiter em qualquer faixa.
 - **Teclado MIDI**: qualquer teclado USB/MIDI toca a faixa selecionada; também há um teclado na tela (dá para tocar com o teclado do computador).
 - **Gravação** de MIDI e áudio nas faixas armadas (botão R da faixa + Gravar).

@@ -3,6 +3,7 @@
 #include "model/AudioClips.h"
 #include "model/Exporter.h"
 #include "model/LimiterPlugin.h"
+#include "model/MidiEffects.h"
 #include "model/SynthPresets.h"
 
 namespace imp
@@ -828,13 +829,26 @@ te::Plugin* Project::addEffect (te::Track& track, const juce::String& xmlTypeNam
     if (plugin == nullptr)
         return nullptr;
 
-    // Effects go after the instrument and before the volume/meter plugins
+    // Effects go after the instrument and before the volume/meter plugins;
+    // MIDI effects (arpeggiator, chords) go first, so the instrument plays what they make
     int index = track.pluginList.size();
     if (auto vol = getVolumePlugin (track))
         index = track.pluginList.indexOf (vol);
+    if (isMidiEffect (*plugin))
+    {
+        index = 0;
+        for (auto p : track.pluginList.getPlugins())
+            if (isMidiEffect (*p)) ++index;   // after the MIDI effects already there
+            else break;
+    }
 
     track.pluginList.insertPlugin (plugin, index, nullptr);
     return plugin.get();
+}
+
+bool Project::isMidiEffect (te::Plugin& p)
+{
+    return dynamic_cast<ArpeggiatorPlugin*> (&p) != nullptr || dynamic_cast<ChordPlugin*> (&p) != nullptr;
 }
 
 juce::Array<te::Plugin*> Project::getUserPlugins (te::Track& track) const

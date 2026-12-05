@@ -1,4 +1,5 @@
 #include "ui/BrowserPanel.h"
+#include "model/Patterns.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/DrumKit.h"
@@ -82,6 +83,7 @@ void BrowserPanel::fillPlaces()
 
     auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
     add ("Sons do Imp", DrumKit::getDefaultDirectory());
+    add ("Loops do Imp", Patterns::getOrCreateLoopLibrary (DrumKit::getDefaultDirectory()));
     add ("Música"_u, juce::File::getSpecialLocation (juce::File::userMusicDirectory));
     add ("Downloads", home.getChildFile ("Downloads"));
     add ("Mesa", juce::File::getSpecialLocation (juce::File::userDesktopDirectory));

@@ -1,4 +1,5 @@
 #include "ui/DeviceChainView.h"
+#include "model/MidiEffects.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/SynthPresets.h"
@@ -12,7 +13,7 @@ ParamKnob::ParamKnob (te::AutomatableParameter& p, MidiLearn& ml) : param (&p), 
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     auto range = p.getValueRange();
-    slider.setRange (range.getStart(), range.getEnd(), 0.0);
+    slider.setRange (range.getStart(), range.getEnd(), (double) p.valueRange.interval);
     if (auto def = p.getDefaultValue())
         slider.setDoubleClickReturnValue (true, *def);
     slider.onValueChange = [this]
@@ -133,7 +134,7 @@ int PluginCard::getPreferredWidth() const
 {
     const int cols = (knobs.size() + rows - 1) / std::max (1, rows);
     const int extra = waveform != nullptr ? 110 + 280 : 0;
-    return std::max (combos.isEmpty() ? 200 : std::max (combos.size(), 2) * 118 + 16 + extra, cols * knobW + 16);
+    return std::max (combos.isEmpty() ? 250 : std::max (combos.size(), 2) * 118 + 16 + extra, cols * knobW + 16);
 }
 
 namespace
@@ -555,7 +556,19 @@ void DeviceChainView::showAddMenu()
     });
     if (isAudioTrack)
     {
+        juce::PopupMenu midiFx;
+        midiFx.addItem (juce::String::fromUTF8 ("Arpejador (segure um acorde, ele toca nota a nota)"), [this, t]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            state.project.addEffect (*t, ArpeggiatorPlugin::xmlTypeName);
+        });
+        midiFx.addItem (juce::String::fromUTF8 ("Acordes (cada nota vira um acorde)"), [this, t]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            state.project.addEffect (*t, ChordPlugin::xmlTypeName);
+        });
         m.addSeparator();
+        m.addSubMenu ("Efeitos MIDI", midiFx);
         m.addSubMenu ("Instrumentos internos", instruments);
     }
 

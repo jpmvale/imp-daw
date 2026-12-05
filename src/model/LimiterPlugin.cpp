@@ -1,5 +1,6 @@
 #include "model/LimiterPlugin.h"
 #include "model/SamplerInstrument.h"
+#include "model/MidiEffects.h"
 
 namespace imp
 {
@@ -132,5 +133,7 @@ void registerImpPlugins (te::Engine& engine)
 {
     engine.getPluginManager().createBuiltInType<LimiterPlugin>();
     engine.getPluginManager().createBuiltInType<SamplerInstrument>();
+    engine.getPluginManager().createBuiltInType<ArpeggiatorPlugin>();
+    engine.getPluginManager().createBuiltInType<ChordPlugin>();
 }
 }

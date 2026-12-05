@@ -67,6 +67,8 @@ set(CORE_SOURCES
     src/model/LimiterPlugin.cpp
     src/model/SamplerInstrument.cpp
     src/model/MidiLearn.cpp
+    src/model/MidiEffects.cpp
+    src/model/Patterns.cpp
 )
 
 set(UI_SOURCES

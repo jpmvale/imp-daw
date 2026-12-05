@@ -2,6 +2,7 @@
 #include "model/Session.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
+#include "model/Patterns.h"
 
 namespace imp
 {
@@ -41,7 +42,36 @@ StepSequencerView::StepSequencerView (AppState& s) : state (s)
         }
     };
 
-    for (auto* b : { &clearButton, &randomButton, &newPatternButton })
+    grooveButton.setTooltip ("Batidas prontas: troca os passos deste clipe por um groove"_u);
+    grooveButton.onClick = [this]
+    {
+        if (clip == nullptr) return;
+        juce::PopupMenu m;
+        auto names = Patterns::getDrumPatternNames();
+        for (int i = 0; i < names.size(); ++i)
+            m.addItem (names[i] + " (" + juce::String (Patterns::getDrumPatternBpm (i)) + " BPM)", [this, i, c = te::StepClip::Ptr (clip)]
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                Patterns::applyDrumPattern (*c, i);
+                stepsBox.setSelectedId (16, juce::dontSendNotification);
+                repaint();
+            });
+        m.addSeparator();
+        juce::PopupMenu withTempo;
+        for (int i = 0; i < names.size(); ++i)
+            withTempo.addItem (names[i] + " (" + juce::String (Patterns::getDrumPatternBpm (i)) + " BPM)", [this, i, c = te::StepClip::Ptr (clip)]
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                Patterns::applyDrumPattern (*c, i);
+                state.project.setBpm (Patterns::getDrumPatternBpm (i));
+                stepsBox.setSelectedId (16, juce::dontSendNotification);
+                repaint();
+            });
+        m.addSubMenu ("Groove e o BPM dele"_u, withTempo);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (grooveButton));
+    };
+
+    for (auto* b : { &clearButton, &randomButton, &newPatternButton, &grooveButton })
         addAndMakeVisible (b);
 
     titleLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
@@ -74,7 +104,7 @@ void StepSequencerView::setClip (te::StepClip* c)
     clip = c;
     const bool has = c != nullptr;
     emptyLabel.setVisible (! has);
-    for (auto* comp : std::initializer_list<juce::Component*> { &stepsBox, &clearButton, &randomButton, &newPatternButton })
+    for (auto* comp : std::initializer_list<juce::Component*> { &stepsBox, &clearButton, &randomButton, &newPatternButton, &grooveButton })
         comp->setEnabled (has);
 
     if (has)
@@ -216,6 +246,8 @@ void StepSequencerView::resized()
     randomButton.setBounds (bar.removeFromLeft (80));
     bar.removeFromLeft (6);
     newPatternButton.setBounds (bar.removeFromLeft (110));
+    bar.removeFromLeft (6);
+    grooveButton.setBounds (bar.removeFromLeft (90));
     emptyLabel.setBounds (getLocalBounds());
 }
 

@@ -8,6 +8,8 @@
 #include "model/AudioClips.h"
 #include "model/Exporter.h"
 #include "model/LimiterPlugin.h"
+#include "model/MidiEffects.h"
+#include "model/Patterns.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -596,6 +598,207 @@ namespace
             order = p.getTracks();
             check (p.getGroups().isEmpty() && order.size() == 3 && order[0] == a && order[1] == b && order[2] == c, "desfazer grupo devolve as faixas");
             check (imp::Project::getGroup (*a) == nullptr && std::abs (rmsNow() - before) < 0.01f * before + 0.001f, "som igual depois de desfazer");
+        }
+
+        std::cout << "Arpejador e acordes" << std::endl;
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setBpm (120.0);
+            auto t = p.addInstrumentTrack();
+            auto chordFx = p.addEffect (*t, imp::ChordPlugin::xmlTypeName);
+            auto arpFx = p.addEffect (*t, imp::ArpeggiatorPlugin::xmlTypeName);
+            auto plugins = t->pluginList.getPlugins();
+            check (plugins[0] == chordFx && plugins[1] == arpFx && dynamic_cast<te::FourOscPlugin*> (plugins[2].get()) != nullptr,
+                   "efeitos MIDI entram antes do instrumento (acordes, arpejador, synth)");
+
+            using CP = imp::ChordPlugin;
+            check (CP::getChordNotes (60, CP::inKeyTriad, 0, false) == juce::Array<int> { 60, 64, 67 }, "C na escala de C = C maior");
+            check (CP::getChordNotes (62, CP::inKeyTriad, 0, false) == juce::Array<int> { 62, 65, 69 }, "D na escala de C = Dm");
+            check (CP::getChordNotes (71, CP::inKeyTriad, 0, false) == juce::Array<int> { 71, 74, 77 }, "B na escala de C = Bdim");
+            check (CP::getChordNotes (61, CP::inKeyTriad, 0, false) == juce::Array<int> { 60, 64, 67 }, "nota fora da escala vai para a de baixo");
+            check (CP::getChordNotes (57, CP::inKeyTriad, 9, true) == juce::Array<int> { 57, 60, 64 }, "A em La menor = Am");
+            check (CP::getChordNotes (67, CP::inKeySeventh, 0, false) == juce::Array<int> { 67, 71, 74, 77 }, "G com 7a na escala = G7");
+            check (CP::getChordNotes (60, CP::minor7, 0, false) == juce::Array<int> { 60, 63, 67, 70 }, "Cm7");
+            check (CP::getChordNotes (40, CP::power, 0, false) == juce::Array<int> { 40, 47, 52 }, "power chord");
+
+            // Feed the effects directly (standalone instances, outside the playing graph)
+            static constexpr double rate = 44100.0;
+            static constexpr int block = 512;
+            struct Out { double time; juce::MidiMessage m; };
+            auto run = [&] (te::Plugin& fx, double seconds, std::function<void (te::MidiMessageArray&, double)> input, bool playing)
+            {
+                std::vector<Out> out;
+                fx.initialise ({ te::TimePosition(), rate, block });
+                const int blocks = (int) std::ceil (seconds * rate / block);
+                for (int b = 0; b < blocks; ++b)
+                {
+                    const double start = b * block / rate;
+                    te::MidiMessageArray midi;
+                    input (midi, start);
+                    te::PluginRenderContext fc (nullptr, 0, block, &midi, 0.0,
+                                                te::TimeRange (te::TimePosition::fromSeconds (start), te::TimeDuration::fromSeconds (block / rate)),
+                                                playing, false, false, false);
+                    fx.applyToBuffer (fc);
+                    for (auto& m : midi)
+                        out.push_back ({ start + m.getTimeStamp(), m });
+                }
+                return out;
+            };
+
+            // Arpeggiator: C E G held for 1 s at 1/16 (0.125 s at 120 BPM)
+            auto arp = dynamic_cast<imp::ArpeggiatorPlugin*> (p.getEdit().getPluginCache().createNewPlugin (imp::ArpeggiatorPlugin::xmlTypeName, {}).get());
+            check (arp != nullptr, "criar arpejador");
+            if (arp != nullptr)
+            {
+                te::Plugin::Ptr keep (arp);
+                auto chordInput = [] (te::MidiMessageArray& midi, double start)
+                {
+                    if (start == 0.0)
+                        for (int n : { 67, 60, 64 })
+                            midi.addMidiMessage (juce::MidiMessage::noteOn (1, n, 0.8f), 0.001, te::MPESourceID {});
+                    if (start <= 1.0 && start + block / rate > 1.0)
+                        for (int n : { 60, 64, 67 })
+                            midi.addMidiMessage (juce::MidiMessage::noteOff (1, n), 1.0 - start, te::MPESourceID {});
+                };
+                auto out = run (*arp, 1.5, chordInput, false);
+                juce::Array<int> notes; juce::Array<double> times; int ons = 0, offs = 0;
+                notes.resize (0);
+                for (auto& o : out)
+                {
+                    if (o.m.isNoteOn()) { notes.add (o.m.getNoteNumber()); times.add (o.time); ++ons; }
+                    if (o.m.isNoteOff()) ++offs;
+                }
+                check (ons >= 8 && ons <= 9, "arpejador toca 1/16 por 1 s (" + juce::String (ons) + " notas)");
+                check (notes.size() >= 6 && notes[0] == 60 && notes[1] == 64 && notes[2] == 67 && notes[3] == 60, "sobe C E G C (" + juce::String (notes[0]) + " " + juce::String (notes[1]) + " " + juce::String (notes[2]) + ")");
+                bool spacing = times.size() > 3;
+                for (int i = 2; i < times.size(); ++i)
+                    spacing = spacing && std::abs ((times[i] - times[i - 1]) - 0.125) < 0.002;
+                check (spacing, "passos de 0,125 s na grade");
+                check (ons == offs, "toda nota do arpejo termina (" + juce::String (ons) + "/" + juce::String (offs) + ")");
+                check (out.empty() || out.back().time < 1.01, "soltar o acorde para o arpejo");
+
+                arp->modeParam->setParameter ((float) imp::ArpeggiatorPlugin::down, juce::sendNotification);
+                arp->octavesParam->setParameter (2.0f, juce::sendNotification);
+                arp->rateParam->setParameter (1.0f, juce::sendNotification);   // 1/8
+                out = run (*arp, 1.5, chordInput, false);
+                notes.clear();
+                for (auto& o : out) if (o.m.isNoteOn()) notes.add (o.m.getNoteNumber());
+                check (notes.size() >= 4 && notes.size() <= 5 && notes[0] == 79 && notes[1] == 76 && notes[2] == 72 && notes[3] == 67,
+                       "desce em 2 oitavas a 1/8 (" + juce::String (notes.size()) + " notas)");
+
+                // While the song plays, steps land on the beat grid of the song
+                arp->rateParam->setParameter (3.0f, juce::sendNotification);
+                arp->modeParam->setParameter (0.0f, juce::sendNotification);
+                auto lateInput = [] (te::MidiMessageArray& midi, double start)
+                {
+                    if (start <= 0.05 && start + block / rate > 0.05)
+                        midi.addMidiMessage (juce::MidiMessage::noteOn (1, 60, 0.8f), 0.05 - start, te::MPESourceID {});
+                };
+                out = run (*arp, 0.6, lateInput, true);
+                times.clear();
+                for (auto& o : out) if (o.m.isNoteOn()) times.add (o.time);
+                check (times.size() >= 4 && std::abs (times[0] - 0.062) < 0.002 && std::abs (times[1] - 0.125) < 0.002 && std::abs (times[2] - 0.25) < 0.002,
+                       "tocando: comeca na hora e segue a grade da musica");
+            }
+
+            auto chords = dynamic_cast<imp::ChordPlugin*> (p.getEdit().getPluginCache().createNewPlugin (imp::ChordPlugin::xmlTypeName, {}).get());
+            check (chords != nullptr, "criar gerador de acordes");
+            if (chords != nullptr)
+            {
+                te::Plugin::Ptr keep (chords);
+                chords->strumParam->setParameter (20.0f, juce::sendNotification);
+                auto out = run (*chords, 0.5, [] (te::MidiMessageArray& midi, double start)
+                {
+                    if (start == 0.0)  midi.addMidiMessage (juce::MidiMessage::noteOn (1, 62, 0.7f), 0.0, te::MPESourceID {});
+                    if (start <= 0.3 && start + block / rate > 0.3) midi.addMidiMessage (juce::MidiMessage::noteOff (1, 62), 0.3 - start, te::MPESourceID {});
+                }, false);
+                juce::Array<int> on; juce::Array<double> onTimes; int offs = 0;
+                for (auto& o : out)
+                {
+                    if (o.m.isNoteOn()) { on.add (o.m.getNoteNumber()); onTimes.add (o.time); }
+                    if (o.m.isNoteOff()) ++offs;
+                }
+                check (on == juce::Array<int> { 62, 65, 69 } && offs == 3, "D vira Dm (3 notas, 3 note-offs)");
+                check (onTimes.size() == 3 && std::abs (onTimes[1] - 0.02) < 0.001 && std::abs (onTimes[2] - 0.04) < 0.001, "dedilhado de 20 ms entre as notas");
+            }
+
+            // In a song: chords + arpeggiator + synth render to sound
+            if (auto clip = p.addMidiClip (*t, te::BeatPosition(), te::BeatDuration::fromBeats (4.0)))
+            {
+                clip->getSequence().addNote (60, te::BeatPosition(), te::BeatDuration::fromBeats (4.0), 100, 0, nullptr);
+                auto f = tmp.getChildFile ("arpejo.wav");
+                check (p.exportWav (f).wasOk() && analyse (engine, f, 0.0, 2.0).rms > 0.01f, "musica com acordes + arpejador faz som");
+            }
+        }
+
+        std::cout << "Grooves, progressoes e loops" << std::endl;
+        {
+            namespace P = imp::Patterns;
+            imp::Project p (engine);
+            p.createNew (false);
+            check (P::getDrumPatternNames().size() == 8, "8 grooves de bateria");
+
+            auto drums = p.addDrumTrack();
+            auto sc = drums != nullptr ? p.addStepClip (*drums, te::BeatPosition(), te::BeatDuration::fromBeats (4.0)) : nullptr;
+            check (sc != nullptr, "clipe de bateria para o groove");
+            if (sc != nullptr)
+            {
+                P::applyDrumPattern (*sc, 1);   // House
+                auto pat = sc->getPattern (0);
+                bool fourOnFloor = pat.getNumNotes() == 16;
+                for (int st = 0; st < 16; ++st)
+                    fourOnFloor = fourOnFloor && pat.getNote (0, st) == (st % 4 == 0);
+                check (fourOnFloor, "House: bumbo em todo tempo");
+                check (pat.getNote (4, 2) && ! pat.getNote (4, 0), "House: chimbal aberto no contratempo");
+                check (pat.getVelocities (3)[0] < 100, "chimbal fechado mais suave (velocity " + juce::String (pat.getVelocities (3)[0]) + ")");
+            }
+
+            auto pcs = [] (const std::vector<int>& chord)
+            {
+                juce::Array<int> r;
+                for (size_t i = 1; i < chord.size(); ++i) r.addIfNotAlreadyThere (chord[i] % 12);
+                r.sort();
+                return r;
+            };
+            auto pop = P::getProgressionChords (0, 0, true);
+            check (pop.size() == 4 && pcs (pop[0]) == juce::Array<int> { 0, 4, 7 } && pcs (pop[1]) == juce::Array<int> { 2, 7, 11 }
+                   && pcs (pop[2]) == juce::Array<int> { 0, 4, 9 } && pcs (pop[3]) == juce::Array<int> { 0, 5, 9 }, "Pop em C: C G Am F");
+            check (pop[0][0] == 36 && pop[1][0] == 43 && pop[2][0] == 45 && pop[3][0] == 41, "baixo na fundamental");
+            int maxMove = 0;
+            for (size_t c = 1; c < pop.size(); ++c)
+                for (size_t k = 1; k < 4; ++k)
+                    maxMove = std::max (maxMove, std::abs (pop[c][k] - pop[c - 1][k]));
+            check (maxMove <= 5, "vozes andam pouco entre acordes (max " + juce::String (maxMove) + " semitons)");
+            auto dark = P::getProgressionChords (5, 9, false);   // i-VI-III-VII in A minor: Am F C G
+            check (pcs ({ 0, dark[0][0], dark[0][1], dark[0][2] }) == juce::Array<int> { 0, 4, 9 } && pcs ({ 0, dark[1][0], dark[1][1], dark[1][2] }) == juce::Array<int> { 0, 5, 9 },
+                   "Sombrio em Am: Am F ...");
+
+            auto synth = p.addInstrumentTrack();
+            if (auto clip = p.addMidiClip (*synth, te::BeatPosition(), te::BeatDuration::fromBeats (4.0)))
+            {
+                clip->getSequence().addNote (90, te::BeatPosition(), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+                P::writeProgression (*clip, 0, 7);   // Pop in G
+                check (clip->getSequence().getNumNotes() == 16, "progressao escreve 4 acordes de 4 notas (" + juce::String (clip->getSequence().getNumNotes()) + ")");
+                check (std::abs (clip->getLengthInBeats().inBeats() - 16.0) < 0.01, "clipe ajustado a 4 compassos");
+                check (clip->getSequence().getNotes()[0]->getNoteNumber() % 12 == 7, "comeca em G");
+            }
+
+            auto lib = P::getOrCreateLoopLibrary (tmp.getChildFile ("sons"));
+            auto drumLoops = lib.getChildFile ("Bateria").findChildFiles (juce::File::findFiles, false, "*.wav");
+            auto drumMidi = lib.getChildFile ("Bateria").findChildFiles (juce::File::findFiles, false, "*.mid");
+            auto chordMidi = lib.getChildFile ("Acordes").findChildFiles (juce::File::findFiles, false, "*.mid");
+            check (drumLoops.size() == 8 && drumMidi.size() == 8 && chordMidi.size() == 8, "biblioteca de loops: 8 WAV + 8 MIDI de bateria, 8 de acordes");
+            auto house = lib.getChildFile ("Bateria").getChildFile ("House 124 BPM.wav");
+            auto stats = analyse (engine, house);
+            check (std::abs (stats.seconds - 8 * 60.0 / 124.0) < 0.01 && stats.peak > 0.8f && stats.peak < 0.95f,
+                   "loop House: 2 compassos a 124 BPM, normalizado (" + juce::String (stats.seconds, 3) + " s)");
+            if (chordMidi.size() > 0)
+                if (auto mc = p.importMidi (*synth, chordMidi[0], te::BeatPosition::fromBeats (32.0)))
+                    check (mc->getSequence().getNumNotes() == 16, "loop de acordes importa");
+            const auto modified = house.getLastModificationTime();
+            P::getOrCreateLoopLibrary (tmp.getChildFile ("sons"));
+            check (house.getLastModificationTime() == modified, "biblioteca nao e regravada toda vez");
         }
 
         std::cout << "Presets do sintetizador" << std::endl;
