@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "model/Project.h"
+#include "model/LimiterPlugin.h"
 #include "ui/MainComponent.h"
 #include "ui/PluginWindow.h"
 #include "ui/Theme.h"
@@ -60,6 +61,7 @@ public:
         juce::LookAndFeel::setDefaultLookAndFeel (&theme);
 
         engine = std::make_unique<te::Engine> ("Imp", std::make_unique<AppBehaviour>(), nullptr);
+        imp::registerImpPlugins (*engine);
 
         // The on-screen keyboard is a virtual MIDI input like any hardware keyboard
         auto& dm = engine->getDeviceManager();

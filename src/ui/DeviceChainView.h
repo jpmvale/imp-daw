@@ -37,6 +37,14 @@ namespace imp
         juce::OwnedArray<juce::ComboBox> combos;   // 4OSC: preset, waves, filter, voices
         juce::OwnedArray<juce::Label> comboLabels;
         void addFourOscControls (te::FourOscPlugin&);
+        juce::ComboBox* sidechainBox = nullptr;           // compressors: which track drives it
+        juce::Array<te::AudioTrack::Ptr> sidechainTracks;
+        void addSidechainControl();
+        void refreshSidechainBox();
+        std::unique_ptr<juce::TextButton> loadSoundButton;   // sampler: pick a sound file
+        std::unique_ptr<juce::Component> waveform;
+        std::shared_ptr<juce::FileChooser> chooser;
+        void addSamplerControls (SamplerInstrument&);
         static constexpr int knobW = 66, knobH = 78;
         int rows = 2;
     };

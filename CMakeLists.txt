@@ -31,6 +31,7 @@ function(imp_configure target)
         JUCE_MODAL_LOOPS_PERMITTED=1
         JUCE_STRICT_REFCOUNTEDPOINTER=1
         JUCE_USE_CURL=0
+        JUCE_USE_LAME_AUDIO_FORMAT=1
         JUCE_WEB_BROWSER=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1
@@ -62,6 +63,9 @@ set(CORE_SOURCES
     src/model/Automation.cpp
     src/model/Session.cpp
     src/model/AudioClips.cpp
+    src/model/Exporter.cpp
+    src/model/LimiterPlugin.cpp
+    src/model/SamplerInstrument.cpp
 )
 
 set(UI_SOURCES

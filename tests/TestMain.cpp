@@ -6,6 +6,8 @@
 #include "model/Automation.h"
 #include "model/Session.h"
 #include "model/AudioClips.h"
+#include "model/Exporter.h"
+#include "model/LimiterPlugin.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -149,6 +151,320 @@ namespace
             if (delay != nullptr) project.deleteTrack (*delay);
             check (project.getSend (*tracks[0], 1) == nullptr, "apagar retorno remove os envios");
             tracks = project.getTracks();
+        }
+
+        std::cout << "Exportar: formatos, stems e MIDI" << std::endl;
+        {
+            namespace ex = imp::Export;
+            auto formats = ex::getAvailableFormats (engine);
+            check (formats.contains (ex::Format::flac) && formats.contains (ex::Format::ogg) && formats.contains (ex::Format::midi), "FLAC, OGG e MIDI disponiveis");
+
+            for (auto fmt : { ex::Format::flac, ex::Format::ogg, ex::Format::mp3 })
+            {
+                if (! formats.contains (fmt))
+                {
+                    std::cout << "  (" << ex::getFileExtension (fmt) << " indisponivel neste computador)" << std::endl;
+                    continue;
+                }
+                ex::Settings s;
+                s.format = fmt;
+                juce::Array<juce::File> written;
+                auto r = ex::render (project, tmp.getChildFile ("mix.xyz"), s, &written);
+                check (r.wasOk(), "exportar " + ex::getFileExtension (fmt) + ": " + r.getErrorMessage());
+                check (written.size() == 1 && written[0].hasFileExtension (ex::getFileExtension (fmt)), "extensao " + ex::getFileExtension (fmt));
+                auto st = written.isEmpty() ? AudioStats() : analyse (engine, written[0]);
+                check (st.seconds >= 7.9 && st.rms > 0.01f, ex::getFileExtension (fmt) + " tem som (" + juce::String (st.seconds, 2) + " s, rms " + juce::String (st.rms, 4) + ")");
+            }
+
+            {
+                ex::Settings s;
+                s.normalise = true;
+                juce::Array<juce::File> written;
+                check (ex::render (project, tmp.getChildFile ("normal.wav"), s, &written).wasOk(), "exportar normalizado");
+                auto peak = written.isEmpty() ? 0.0f : analyse (engine, written[0]).peak;
+                check (std::abs (juce::Decibels::gainToDecibels (peak) + 0.3f) < 0.1f, "normalizado a -0.3 dB (pico " + juce::String (juce::Decibels::gainToDecibels (peak), 2) + " dB)");
+            }
+
+            // Stems: one file per track plus the reverb return
+            {
+                auto stemTracks = ex::getStemTracks (project);
+                check (stemTracks.size() == 3, "3 stems no demo (bateria, synth, reverb): " + juce::String (stemTracks.size()));
+
+                ex::Settings s;
+                s.stems = true;
+                auto dir = tmp.getChildFile ("stems");
+                juce::Array<juce::File> written;
+                auto r = ex::render (project, dir, s, &written);
+                check (r.wasOk(), "exportar stems: " + r.getErrorMessage());
+                check (written.size() == 3, "3 arquivos de stem");
+                check (dir.getChildFile ("01 Bateria.wav").existsAsFile(), "stem 01 Bateria.wav");
+                check (! tracks[0]->isMuted (false) && ! tracks[1]->isMuted (false) && ! tracks[2]->isMuted (false), "mutes restaurados depois dos stems");
+
+                if (written.size() == 3)
+                {
+                    auto drums = analyse (engine, written[0], 0.0, 7.9);
+                    auto synth = analyse (engine, written[1], 0.0, 7.0);
+                    auto synthTail = analyse (engine, written[1], 8.4, 9.9);
+                    auto reverb = analyse (engine, written[2], 0.0, 9.9);
+                    check (drums.rms > 0.01f, "stem da bateria tem som");
+                    check (synth.rms > 0.005f, "stem do synth tem som");
+                    check (reverb.rms > 0.0005f, "stem do reverb tem som (rms " + juce::String (reverb.rms, 5) + ")");
+                    check (reverb.rms < synth.rms, "stem do reverb so tem o efeito (rms " + juce::String (reverb.rms, 5) + " vs synth " + juce::String (synth.rms, 5) + ")");
+                    // the synth stem is dry: about the same with or without its reverb send
+                    // (the oscillators' free phases make every render a little different)
+                    project.setSendDb (*tracks[1], 0, imp::Project::sendOffDb);
+                    juce::Array<juce::File> dry;
+                    ex::render (project, tmp.getChildFile ("stems-seco"), s, &dry);
+                    project.setSendDb (*tracks[1], 0, -12.0f);
+                    check (dry.size() == 2, "sem envio, sem stem do reverb");
+                    auto dryTail = dry.size() == 2 ? analyse (engine, dry[1], 8.4, 9.9).rms : -1.0f;
+                    check (synthTail.rms < dryTail * 1.3f, "stem do synth e seco (cauda " + juce::String (synthTail.rms, 5) + " vs " + juce::String (dryTail, 5) + ")");
+                    check (analyse (engine, written[2], 8.4, 9.9).rms > 0.0005f, "stem do reverb tem a cauda");
+                }
+
+                // A muted track is left out
+                tracks[0]->setMute (true);
+                check (ex::getStemTracks (project).size() == 2, "faixa muda nao vira stem");
+                tracks[0]->setMute (false);
+
+                // Without any send the return has nothing to export
+                project.setSendDb (*tracks[1], 0, imp::Project::sendOffDb);
+                check (ex::getStemTracks (project).size() == 2, "retorno sem envio nao vira stem");
+                project.setSendDb (*tracks[1], 0, -12.0f);
+            }
+
+            // MIDI: one MIDI track per instrument/drum track
+            {
+                ex::Settings s;
+                s.format = ex::Format::midi;
+                juce::Array<juce::File> written;
+                auto r = ex::render (project, tmp.getChildFile ("notas"), s, &written);
+                check (r.wasOk(), "exportar MIDI: " + r.getErrorMessage());
+                check (written.size() == 1 && written[0].hasFileExtension (".mid"), "arquivo .mid");
+
+                juce::MidiFile mf;
+                if (written.size() == 1)
+                {
+                    juce::FileInputStream in (written[0]);
+                    mf.readFrom (in);
+                }
+                check (mf.getNumTracks() == 3, "MIDI com faixa de tempo + 2 faixas: " + juce::String (mf.getNumTracks()));
+
+                if (mf.getNumTracks() == 3)
+                {
+                    auto countNotes = [] (const juce::MidiMessageSequence& seq, int& channel, juce::String& name, double& first)
+                    {
+                        int n = 0; first = -1;
+                        for (auto e : seq)
+                        {
+                            if (e->message.isNoteOn()) { ++n; channel = e->message.getChannel(); if (first < 0) first = e->message.getTimeStamp(); }
+                            if (e->message.isTrackNameEvent()) name = e->message.getTextFromTextMetaEvent();
+                        }
+                        return n;
+                    };
+                    int drumCh = 0, synthCh = 0; juce::String drumName, synthName; double drumFirst, synthFirst;
+                    auto drumNotes = countNotes (*mf.getTrack (1), drumCh, drumName, drumFirst);
+                    auto synthNotes = countNotes (*mf.getTrack (2), synthCh, synthName, synthFirst);
+                    check (drumName == "Bateria" && synthName == tracks[1]->getName(), "nomes das faixas MIDI (" + drumName + ", " + synthName + ")");
+                    check (drumNotes > 16 && drumCh == 10, "bateria no canal 10 (" + juce::String (drumNotes) + " notas, canal " + juce::String (drumCh) + ")");
+                    check (synthNotes == 12 && synthCh == 1, "12 notas do synth no canal 1 (" + juce::String (synthNotes) + ", canal " + juce::String (synthCh) + ")");
+                    check (std::abs (drumFirst) < 1.0, "primeira batida no tick 0 (" + juce::String (drumFirst) + ")");
+                    check (mf.getTimeFormat() == 960, "960 ticks por seminima");
+
+                    juce::MidiMessageSequence tempo;
+                    mf.findAllTempoEvents (tempo);
+                    check (tempo.getNumEvents() >= 1 && std::abs (tempo.getEventPointer (0)->message.getTempoSecondsPerQuarterNote() - 0.5) < 1e-6, "tempo 120 BPM no MIDI");
+                }
+            }
+        }
+
+        std::cout << "Sidechain e limiter" << std::endl;
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setBpm (120.0);
+            check (p.getMasterLimiter() != nullptr && p.getMasterLimiter()->isEnabled(), "projeto novo tem limiter ligado no master");
+
+            // A loud sine (0 dBFS, +6 dB on the fader) and a click at 1.0 s
+            auto loud = tmp.getChildFile ("alto.wav");
+            writeWav (loud, 3.0, [] (double t) { return std::abs (t - 1.0) < 0.0002 ? 1.0f : (float) (0.9 * std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * t)); });
+            auto a = p.addAudioTrack ("Alto");
+            auto clip = p.importAudio (*a, loud, te::TimePosition());
+            check (clip != nullptr, "importar o seno alto");
+            a->getVolumePlugin()->setVolumeDb (6.0f);
+
+            auto out = tmp.getChildFile ("limitado.wav");
+            check (p.exportWav (out).wasOk(), "exportar com limiter");
+            auto limited = analyse (engine, out);
+            check (limited.peak <= juce::Decibels::decibelsToGain (-0.3f) + 0.002f, "limiter segura o pico em -0,3 dB (" + juce::String (juce::Decibels::gainToDecibels (limited.peak), 2) + " dB)");
+            check (limited.rms > 0.3f, "som continua alto (rms " + juce::String (limited.rms, 3) + ")");
+
+            p.setMasterLimiterEnabled (false);
+            check (p.exportWav (out).wasOk(), "exportar sem limiter");
+            check (analyse (engine, out).peak > 0.99f, "sem limiter o pico bate em 0 dB");
+            p.setMasterLimiterEnabled (true);
+
+            if (auto lim = dynamic_cast<imp::LimiterPlugin*> (p.getMasterLimiter()))
+                check (juce::approximatelyEqual (lim->ceilingParam->getCurrentValue(), -0.3f), "teto padrao -0,3 dB");
+
+            // The look-ahead delay is compensated: a lone click stays at 1.0 s
+            p.deleteTrack (*a);
+            auto clickFile = tmp.getChildFile ("clique.wav");
+            writeWav (clickFile, 2.0, [] (double t) { return std::abs (t - 1.0) < 0.00002 ? 0.5f : 0.0f; });
+            auto c = p.addAudioTrack ("Clique");
+            p.importAudio (*c, clickFile, te::TimePosition());
+            check (p.exportWav (out).wasOk(), "exportar clique");
+            {
+                std::unique_ptr<juce::AudioFormatReader> r (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (out));
+                double clickAt = -1;
+                if (r != nullptr)
+                {
+                    juce::AudioBuffer<float> buf ((int) r->numChannels, (int) r->lengthInSamples);
+                    r->read (&buf, 0, buf.getNumSamples(), 0, true, true);
+                    float best = 0;
+                    for (int i = 0; i < buf.getNumSamples(); ++i)
+                        if (std::abs (buf.getSample (0, i)) > best) { best = std::abs (buf.getSample (0, i)); clickAt = i / r->sampleRate; }
+                }
+                check (std::abs (clickAt - 1.0) < 0.0005, "atraso do limiter compensado (clique em " + juce::String (clickAt, 4) + " s)");
+            }
+            p.deleteTrack (*c);
+
+            // Sidechain: bursts on "Bumbo" duck a steady tone on "Baixo"
+            auto tone = tmp.getChildFile ("tom.wav");
+            writeWav (tone, 4.0, [] (double t) { return (float) (0.3 * std::sin (2.0 * juce::MathConstants<double>::pi * 110.0 * t)); });
+            auto bursts = tmp.getChildFile ("bumbo.wav");
+            juce::Random rnd (1);
+            writeWav (bursts, 4.0, [&rnd] (double t) { return std::fmod (t, 0.5) < 0.1 ? rnd.nextFloat() * 1.6f - 0.8f : 0.0f; });
+
+            auto bass = p.addAudioTrack ("Baixo");
+            auto kick = p.addAudioTrack ("Bumbo");
+            p.importAudio (*bass, tone, te::TimePosition());
+            p.importAudio (*kick, bursts, te::TimePosition());
+
+            auto comp = p.addSidechainCompressor (*bass, *kick);
+            check (comp != nullptr && p.getSidechainSource (*comp) == kick, "compressor com sidechain do bumbo");
+
+            auto duckRatio = [&] (const juce::String& name)
+            {
+                imp::Export::Settings st;
+                st.stems = true;
+                juce::Array<juce::File> files;
+                imp::Export::render (p, tmp.getChildFile (name), st, &files);
+                if (files.isEmpty()) return -1.0f;
+                float during = 0, between = 0;
+                for (int k = 1; k < 6; ++k)
+                {
+                    during += analyse (engine, files[0], k * 0.5 + 0.02, k * 0.5 + 0.09).rms;
+                    between += analyse (engine, files[0], k * 0.5 + 0.38, k * 0.5 + 0.48).rms;
+                }
+                return between > 0 ? during / between : -1.0f;
+            };
+
+            const float ducked = duckRatio ("sc1");
+            check (ducked > 0 && ducked < 0.6f, "bumbo abaixa o baixo (" + juce::String (ducked, 3) + ")");
+
+            if (comp != nullptr) p.setSidechainSource (*comp, nullptr);
+            const float plain = duckRatio ("sc2");
+            check (plain > 0.9f, "sem sidechain o baixo fica constante (" + juce::String (plain, 3) + ")");
+            check (comp != nullptr && p.getSidechainSource (*comp) == nullptr, "sidechain desligado");
+            if (comp != nullptr) p.setSidechainSource (*comp, kick);
+
+            // Survives save and load
+            auto f = tmp.getChildFile ("sidechain");
+            check (p.saveAs (f).wasOk(), "salvar com sidechain");
+            imp::Project loaded (engine);
+            check (loaded.load (p.getFile()).wasOk(), "abrir com sidechain");
+            auto lt = loaded.getTracks();
+            te::Plugin* lcomp = nullptr;
+            if (lt.size() == 2)
+                for (auto pl : loaded.getUserPlugins (*lt[0]))
+                    if (dynamic_cast<te::CompressorPlugin*> (pl)) lcomp = pl;
+            check (lcomp != nullptr && lt.size() == 2 && loaded.getSidechainSource (*lcomp) == lt[1], "sidechain preservado");
+            check (loaded.getMasterLimiter() != nullptr && loaded.getMasterLimiter()->isEnabled(), "limiter preservado");
+        }
+
+        std::cout << "Sampler de instrumento" << std::endl;
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setBpm (120.0);
+            p.setMasterLimiterEnabled (false);
+            auto& um = p.getUndoManager();
+
+            auto a4 = tmp.getChildFile ("la440.wav");
+            writeWav (a4, 1.0, [] (double t) { return (float) (0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * t)); });
+
+            auto t = p.addSamplerTrack (a4, 69);
+            auto sampler = t != nullptr ? imp::Project::getSampler (*t) : nullptr;
+            check (sampler != nullptr && sampler->hasSound(), "faixa de sampler com o som carregado");
+            check (t != nullptr && t->getName() == "la440", "faixa leva o nome do som");
+            check (t != nullptr && imp::isMidiTrack (*t), "sampler toca pelo teclado (faixa MIDI)");
+
+            // A4 at beat 0, A5 at beat 2 (1.0 s), E5 at beat 4 (2.0 s)
+            auto clip = t != nullptr ? p.addMidiClip (*t, te::BeatPosition(), te::BeatDuration::fromBeats (8.0)) : nullptr;
+            if (clip != nullptr)
+            {
+                clip->getSequence().addNote (69, te::BeatPosition::fromBeats (0.0), te::BeatDuration::fromBeats (1.0), 100, 0, &um);
+                clip->getSequence().addNote (81, te::BeatPosition::fromBeats (2.0), te::BeatDuration::fromBeats (1.0), 100, 0, &um);
+                clip->getSequence().addNote (76, te::BeatPosition::fromBeats (4.0), te::BeatDuration::fromBeats (1.0), 100, 0, &um);
+            }
+
+            auto out = tmp.getChildFile ("sampler.wav");
+            check (p.exportWav (out).wasOk(), "exportar sampler");
+            const auto f1 = zeroCrossingHz (engine, out, 0.1, 0.4);
+            const auto f2 = zeroCrossingHz (engine, out, 1.1, 1.4);
+            const auto f3 = zeroCrossingHz (engine, out, 2.1, 2.4);
+            check (std::abs (f1 - 440.0) < 5.0, "nota raiz toca na altura original (" + juce::String (f1, 1) + " Hz)");
+            check (std::abs (f2 - 880.0) < 8.0, "uma oitava acima dobra (" + juce::String (f2, 1) + " Hz)");
+            check (std::abs (f3 - 659.3) < 7.0, "quinta acima (" + juce::String (f3, 1) + " Hz)");
+            check (analyse (engine, out, 0.7, 0.95).rms < 0.01f, "solta a tecla e o som para (release curto)");
+
+            // Release: a long one keeps sounding after the key goes up
+            sampler->releaseParam->setParameter (800.0f, juce::sendNotification);
+            p.exportWav (out);
+            check (analyse (engine, out, 0.55, 0.7).rms > 0.02f, "release longo continua soando");
+            sampler->releaseParam->setParameter (150.0f, juce::sendNotification);
+
+            // Loop: a 0.2 s sound held for 0.5 s only keeps going when looped
+            auto shortSound = tmp.getChildFile ("curto.wav");
+            writeWav (shortSound, 0.2, [] (double t) { return (float) (0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * t)); });
+            sampler->loadSound (shortSound, 69);
+            p.exportWav (out);
+            check (analyse (engine, out, 0.3, 0.45).rms < 0.005f, "sem loop o som curto acaba");
+            sampler->loopOn = true;
+            p.exportWav (out);
+            check (analyse (engine, out, 0.3, 0.45).rms > 0.1f, "com loop o som curto continua");
+            sampler->loopOn = false;
+            sampler->loadSound (a4, 69);
+
+            // 808: mono with glide, the second (overlapping) note slides instead of restarting
+            auto bass = p.add808Track();
+            auto s808 = bass != nullptr ? imp::Project::getSampler (*bass) : nullptr;
+            check (s808 != nullptr && s808->hasSound() && s808->voiceMode.get() == (int) imp::SamplerInstrument::VoiceMode::mono, "faixa 808 mono com som");
+            t->setMute (true);
+            if (auto c808 = bass != nullptr ? p.addMidiClip (*bass, te::BeatPosition(), te::BeatDuration::fromBeats (8.0)) : nullptr)
+            {
+                c808->getSequence().addNote (36, te::BeatPosition::fromBeats (0.0), te::BeatDuration::fromBeats (2.5), 110, 0, &um);   // C2 (65.4 Hz)
+                c808->getSequence().addNote (43, te::BeatPosition::fromBeats (2.0), te::BeatDuration::fromBeats (2.0), 110, 0, &um);   // G2 (98 Hz)
+            }
+            auto out808 = tmp.getChildFile ("808.wav");
+            check (p.exportWav (out808).wasOk(), "exportar 808");
+            const auto low = zeroCrossingHz (engine, out808, 0.3, 0.9);
+            const auto high = zeroCrossingHz (engine, out808, 1.4, 1.9);
+            check (std::abs (low - 65.4) < 3.0, "808 em C2 (" + juce::String (low, 1) + " Hz)");
+            check (std::abs (high - 98.0) < 4.0, "glide leva a G2 (" + juce::String (high, 1) + " Hz)");
+            check (analyse (engine, out808, 1.0, 1.05).rms > 0.05f, "legato: o som nao recomeca do zero na troca");
+
+            // Survives save and load
+            auto f = tmp.getChildFile ("sampler-projeto");
+            check (p.saveAs (f).wasOk(), "salvar com sampler");
+            imp::Project loaded (engine);
+            check (loaded.load (p.getFile()).wasOk(), "abrir com sampler");
+            auto lt = loaded.getTracks();
+            auto ls = lt.size() == 2 ? imp::Project::getSampler (*lt[0]) : nullptr;
+            check (ls != nullptr && ls->hasSound() && ls->rootNote.get() == 69 && ls->getSoundFile() == a4, "som e nota raiz preservados");
+            auto l808 = lt.size() == 2 ? imp::Project::getSampler (*lt[1]) : nullptr;
+            check (l808 != nullptr && l808->voiceMode.get() == 1 && std::abs (l808->glideParam->getCurrentValue() - 60.0f) < 0.5f, "modo mono e glide preservados");
         }
 
         std::cout << "Presets do sintetizador" << std::endl;
@@ -498,6 +814,7 @@ int main()
         auto behaviour = std::make_unique<imp::EngineBehaviour>();
         behaviour->headless = true;
         te::Engine engine ("ImpTests", std::move (behaviour), nullptr);
+        imp::registerImpPlugins (engine);
         // With IMP_TEST_AUDIO=JACK (and a running `jackd -d dummy`) the engine gets a real
         // audio thread, so live playback such as the Session View can be checked too.
         if (auto type = juce::SystemStats::getEnvironmentVariable ("IMP_TEST_AUDIO", {}); type.isNotEmpty())

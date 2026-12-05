@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "model/DrumKit.h"
+#include "model/SamplerInstrument.h"
 
 namespace imp
 {
@@ -56,6 +57,11 @@ namespace imp
         te::AudioTrack* addInstrumentTrack (const juce::String& name = {});
         te::AudioTrack* addDrumTrack (const juce::String& name = {});
         te::AudioTrack* addAudioTrack (const juce::String& name = {});
+        /** An instrument track that plays a sound across the keyboard (empty until a sound is loaded). */
+        te::AudioTrack* addSamplerTrack (const juce::File& sound = {}, int rootNote = 60, const juce::String& name = {});
+        /** A sampler track with the built-in 808 bass, mono with glide. */
+        te::AudioTrack* add808Track (const juce::String& name = {});
+        static SamplerInstrument* getSampler (te::AudioTrack&);
         void deleteTrack (te::AudioTrack&);
 
         /** A return (aux) track: every other track gets a send to it, starting silent.
@@ -87,6 +93,17 @@ namespace imp
         // Effects / instruments
         te::Plugin* addEffect (te::AudioTrack&, const juce::String& xmlTypeName);
         juce::Array<te::Plugin*> getUserPlugins (te::AudioTrack&) const;   // instrument + effects (not volume/meter)
+
+        /** Sidechain: the compressor reacts to another track (e.g. the kick ducks the bass).
+            nullptr turns it back into a normal compressor. */
+        void setSidechainSource (te::Plugin& compressor, te::AudioTrack* source);
+        te::AudioTrack* getSidechainSource (te::Plugin&) const;
+        /** Adds a compressor set up for ducking (fast attack, high ratio) fed by source. */
+        te::Plugin* addSidechainCompressor (te::AudioTrack& target, te::AudioTrack& source);
+
+        /** The limiter on the master bus (new projects start with it on). */
+        te::Plugin* getMasterLimiter() const;
+        void setMasterLimiterEnabled (bool);
 
         //==============================================================================
         // Transport / tempo

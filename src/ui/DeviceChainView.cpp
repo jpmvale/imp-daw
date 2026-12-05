@@ -2,6 +2,7 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/SynthPresets.h"
+#include "ui/BrowserPanel.h"
 
 namespace imp
 {
@@ -94,6 +95,12 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     if (auto fourOsc = dynamic_cast<te::FourOscPlugin*> (&p))
         addFourOscControls (*fourOsc);
 
+    if (dynamic_cast<te::CompressorPlugin*> (&p) != nullptr)
+        addSidechainControl();
+
+    if (auto sampler = dynamic_cast<SamplerInstrument*> (&p))
+        addSamplerControls (*sampler);
+
     // Built-in plugins get knobs for their parameters; external plugins show their own UI
     auto params = p.getAutomatableParameters();
     const int maxKnobs = dynamic_cast<te::ExternalPlugin*> (&p) != nullptr ? 16 : 200;
@@ -107,7 +114,192 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
 int PluginCard::getPreferredWidth() const
 {
     const int cols = (knobs.size() + rows - 1) / std::max (1, rows);
-    return std::max (combos.isEmpty() ? 200 : 8 * 118 + 16, cols * knobW + 16);
+    const int extra = waveform != nullptr ? 110 + 280 : 0;
+    return std::max (combos.isEmpty() ? 200 : std::max (combos.size(), 2) * 118 + 16 + extra, cols * knobW + 16);
+}
+
+namespace
+{
+    /** The sampler's sound: peaks, the start/end range and the loop, and a drop target for files. */
+    class SamplerWaveform : public juce::Component, public juce::FileDragAndDropTarget, public juce::DragAndDropTarget
+    {
+    public:
+        explicit SamplerWaveform (SamplerInstrument& s) : sampler (&s) {}
+
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat();
+            g.setColour (Colours::background);
+            g.fillRoundedRectangle (r, 4.0f);
+
+            auto s = dynamic_cast<SamplerInstrument*> (sampler.get());
+            if (s == nullptr) return;
+
+            if (! s->hasSound())
+            {
+                g.setColour (Colours::textDim);
+                g.setFont (juce::FontOptions (11.5f));
+                g.drawFittedText ("Arraste um som do navegador ou do computador para cá"_u, getLocalBounds().reduced (6), juce::Justification::centred, 2);
+                return;
+            }
+
+            const int w = std::max (1, getWidth());
+            if (cachedPath != s->soundPath.get() || peaks.getNumSamples() != w)
+            {
+                peaks = s->getWaveformForDisplay (w);
+                cachedPath = s->soundPath.get();
+            }
+
+            const float mid = r.getCentreY(), half = r.getHeight() * 0.45f;
+            g.setColour (Colours::accentBlue);
+            for (int x = 0; x < w; ++x)
+            {
+                const float v = std::min (1.0f, peaks.getSample (0, x)) * half;
+                g.drawVerticalLine (x, mid - v, mid + v);
+            }
+
+            // Shade what is outside start..end
+            const float x0 = s->startParam->getCurrentValue() * r.getWidth();
+            const float x1 = s->endParam->getCurrentValue() * r.getWidth();
+            g.setColour (juce::Colours::black.withAlpha (0.55f));
+            g.fillRect (r.withRight (x0));
+            g.fillRect (r.withLeft (x1));
+            g.setColour (s->loopOn.get() ? Colours::accent : Colours::text);
+            g.drawVerticalLine ((int) x0, r.getY(), r.getBottom());
+            g.drawVerticalLine ((int) std::min (x1, r.getRight() - 1.0f), r.getY(), r.getBottom());
+
+            g.setColour (Colours::text);
+            g.setFont (juce::FontOptions (10.5f));
+            g.drawText (s->getSoundFile().getFileName() + (s->loopOn.get() ? "  (loop)" : ""), getLocalBounds().reduced (5, 2), juce::Justification::topLeft);
+        }
+
+        bool isInterestedInFileDrag (const juce::StringArray& files) override   { return BrowserPanel::isAudioFile (juce::File (files[0])); }
+        void filesDropped (const juce::StringArray& files, int, int) override   { load (juce::File (files[0])); }
+        bool isInterestedInDragSource (const SourceDetails& d) override         { return BrowserPanel::isAudioFile (BrowserPanel::getDraggedFile (d)); }
+        void itemDropped (const SourceDetails& d) override                     { load (BrowserPanel::getDraggedFile (d)); }
+
+        void load (const juce::File& f)
+        {
+            if (auto s = dynamic_cast<SamplerInstrument*> (sampler.get()))
+            {
+                s->edit.getUndoManager().beginNewTransaction();
+                s->loadSound (f, s->rootNote.get());
+                repaint();
+            }
+        }
+
+    private:
+        te::Plugin::Ptr sampler;
+        juce::AudioBuffer<float> peaks;
+        juce::String cachedPath;
+    };
+
+    juce::StringArray noteNames()
+    {
+        juce::StringArray names;
+        for (int n = 0; n < 128; ++n)
+            names.add (juce::MidiMessage::getMidiNoteName (n, true, true, 4));
+        return names;
+    }
+}
+
+void PluginCard::addSamplerControls (SamplerInstrument& sampler)
+{
+    te::Plugin::Ptr keep = &sampler;
+    auto addCombo = [this] (const juce::String& label, const juce::StringArray& items, int selected, std::function<void (int)> onChange)
+    {
+        auto c = combos.add (new juce::ComboBox());
+        c->addItemList (items, 1);
+        c->setSelectedItemIndex (selected, juce::dontSendNotification);
+        c->onChange = [c, onChange] { onChange (c->getSelectedItemIndex()); };
+        addAndMakeVisible (c);
+        auto l = comboLabels.add (new juce::Label ({}, label));
+        l->setFont (juce::FontOptions (10.5f));
+        l->setColour (juce::Label::textColourId, Colours::textDim);
+        addAndMakeVisible (l);
+    };
+
+    addCombo ("Vozes", { "Poli", "Mono (glide)" }, sampler.voiceMode.get(), [keep] (int i)
+    {
+        if (auto s = dynamic_cast<SamplerInstrument*> (keep.get())) s->voiceMode = i;
+    });
+    addCombo ("Loop", { "Desligado", "Ligado (entre início e fim)"_u }, sampler.loopOn.get() ? 1 : 0, [keep] (int i)
+    {
+        if (auto s = dynamic_cast<SamplerInstrument*> (keep.get())) s->loopOn = i == 1;
+    });
+    addCombo ("Nota raiz", noteNames(), sampler.rootNote.get(), [keep] (int i)
+    {
+        if (auto s = dynamic_cast<SamplerInstrument*> (keep.get()); s != nullptr && i >= 0) s->rootNote = i;
+    });
+    combos.getLast()->setTooltip ("A nota em que o som toca na altura original");
+
+    loadSoundButton = std::make_unique<juce::TextButton> ("Carregar som...");
+    loadSoundButton->onClick = [this, keep]
+    {
+        chooser = std::make_shared<juce::FileChooser> ("Som para o sampler", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                       "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this, keep] (const juce::FileChooser& fc)
+        {
+            if (auto s = dynamic_cast<SamplerInstrument*> (keep.get()); s != nullptr && fc.getResult().existsAsFile())
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                s->loadSound (fc.getResult(), s->rootNote.get());
+                if (waveform != nullptr) waveform->repaint();
+            }
+        });
+    };
+    addAndMakeVisible (*loadSoundButton);
+
+    waveform = std::make_unique<SamplerWaveform> (sampler);
+    addAndMakeVisible (*waveform);
+}
+
+void PluginCard::addSidechainControl()
+{
+    sidechainBox = combos.add (new juce::ComboBox());
+    sidechainBox->setTooltip ("Faixa que comanda o compressor: quando ela toca, esta faixa abaixa (ex.: o bumbo abaixando o baixo)");
+    sidechainBox->onChange = [this]
+    {
+        const int i = sidechainBox->getSelectedItemIndex();
+        state.edit().getUndoManager().beginNewTransaction();
+        state.project.setSidechainSource (*plugin, i > 0 ? sidechainTracks[i - 1].get() : nullptr);
+    };
+    addAndMakeVisible (sidechainBox);
+
+    auto l = comboLabels.add (new juce::Label ({}, "Sidechain"));
+    l->setFont (juce::FontOptions (10.5f));
+    l->setColour (juce::Label::textColourId, Colours::textDim);
+    addAndMakeVisible (l);
+    refreshSidechainBox();
+}
+
+void PluginCard::refreshSidechainBox()
+{
+    if (sidechainBox == nullptr || sidechainBox->isPopupActive())
+        return;
+
+    juce::Array<te::AudioTrack::Ptr> candidates;
+    for (auto t : state.project.getTracks())
+        if (t != plugin->getOwnerTrack() && getTrackKind (*t) != TrackKind::returnBus)
+            candidates.add (t);
+
+    bool same = candidates.size() == sidechainTracks.size() && sidechainBox->getNumItems() == candidates.size() + 1;
+    for (int i = 0; same && i < candidates.size(); ++i)
+        same = candidates[i] == sidechainTracks[i] && sidechainBox->getItemText (i + 1) == candidates[i]->getName();
+
+    if (! same)
+    {
+        sidechainTracks = candidates;
+        sidechainBox->clear (juce::dontSendNotification);
+        sidechainBox->addItem ("Nenhum (normal)", 1);
+        for (int i = 0; i < candidates.size(); ++i)
+            sidechainBox->addItem (candidates[i]->getName(), i + 2);
+    }
+
+    auto source = state.project.getSidechainSource (*plugin);
+    const int index = source != nullptr ? sidechainTracks.indexOf (te::AudioTrack::Ptr (source)) + 1 : 0;
+    sidechainBox->setSelectedItemIndex (juce::jmax (0, index), juce::dontSendNotification);
 }
 
 void PluginCard::addFourOscControls (te::FourOscPlugin& synth)
@@ -205,6 +397,13 @@ void PluginCard::resized()
             comboLabels[i]->setBounds (cell.removeFromTop (14));
             combos[i]->setBounds (cell.withHeight (24));
         }
+        if (loadSoundButton != nullptr)
+        {
+            loadSoundButton->setBounds (row.removeFromLeft (104).withTrimmedTop (14).withHeight (24));
+            row.removeFromLeft (6);
+        }
+        if (waveform != nullptr)
+            waveform->setBounds (row.withHeight (40));
         r.removeFromTop (6);
     }
 
@@ -216,6 +415,8 @@ void PluginCard::resized()
 void PluginCard::update()
 {
     for (auto k : knobs) k->update();
+    refreshSidechainBox();
+    if (waveform != nullptr) waveform->repaint();
 
     if (auto s = dynamic_cast<te::FourOscPlugin*> (plugin.get()); s != nullptr && combos.size() >= 7)
     {
@@ -306,6 +507,19 @@ void DeviceChainView::showAddMenu()
             state.project.addEffect (*t, type);
         });
 
+    // Ducking: a compressor already wired to another track
+    juce::PopupMenu sidechain;
+    for (auto source : state.project.getTracks())
+        if (source != t.get() && getTrackKind (*source) != TrackKind::returnBus)
+            sidechain.addItem ("Abaixar quando " + source->getName() + " tocar", [this, t, src = te::AudioTrack::Ptr (source)]
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                state.project.addSidechainCompressor (*t, *src);
+            });
+    if (sidechain.getNumItems() == 0)
+        sidechain.addItem ("Crie outra faixa primeiro (ex.: a bateria)", false, false, nullptr);
+    m.addSubMenu ("Compressor com sidechain", sidechain);
+
     m.addSeparator();
     juce::PopupMenu instruments;
     instruments.addItem ("Sintetizador 4OSC", [this, t]
@@ -314,10 +528,10 @@ void DeviceChainView::showAddMenu()
         if (auto p = state.edit().getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}))
             t->pluginList.insertPlugin (p, 0, nullptr);
     });
-    instruments.addItem ("Sampler", [this, t]
+    instruments.addItem ("Sampler (um som no teclado)", [this, t]
     {
         state.edit().getUndoManager().beginNewTransaction();
-        if (auto p = state.edit().getPluginCache().createNewPlugin (te::SamplerPlugin::xmlTypeName, {}))
+        if (auto p = state.edit().getPluginCache().createNewPlugin (SamplerInstrument::xmlTypeName, {}))
             t->pluginList.insertPlugin (p, 0, nullptr);
     });
     m.addSubMenu ("Instrumentos internos", instruments);

@@ -9,6 +9,8 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Piano roll**: criar, mover, esticar e apagar notas; grade de 1/4 a 1/32 e tercinas; quantizar; linha de velocidade; preview do som ao editar.
 - **Step sequencer** estilo FL Studio: 8, 16 ou 32 passos, pintar arrastando, intensidade com a roda do mouse, trocar o som de cada linha por qualquer sample.
 - **Sintetizador 4OSC** com 7 presets (Pad, Baixo, Lead, Pluck, Órgão, Supersaw...), forma de onda por oscilador, filtro, modo de vozes e todos os parâmetros em knobs.
+- **Sampler**: qualquer som tocado no teclado (Faixa > Nova faixa de sampler, ou arraste um som para uma faixa de sampler), com nota raiz, início/fim, loop, ADSR, afinação e modo mono com glide.
+- **Baixo 808** pronto (Faixa > Nova faixa de baixo 808): sampler mono com glide e um 808 gerado pelo app.
 - **Kit de bateria** gerado pelo próprio app (bumbo, caixa, palmas, chimbal, tom, aro, prato), sem samples de terceiros.
 - **Efeitos**: equalizador, compressor, reverb, delay, chorus, phaser, filtro e pitch shift, com knobs e ordem ajustável.
 - **Plugins VST3 e AU** de terceiros (menu Plugins > Procurar plugins), com janela própria do plugin.
@@ -19,11 +21,13 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Importar MIDI** (.mid): arraste para uma faixa de instrumento ou use Arquivo > Importar.
 - **Faixas de retorno** (reverb, delay ou chorus compartilhados): botão "+ Retorno" no mixer; cada faixa ganha um knob de envio (A, B...). O projeto de exemplo já vem com um retorno de reverb.
 - **Mixer** com volume, pan, mute, solo e medidores por faixa e no master.
+- **Sidechain**: "+ Efeito > Compressor com sidechain" faz uma faixa abaixar quando outra toca (o bumbo abaixando o baixo); qualquer compressor tem a escolha "Sidechain".
+- **Limiter no master** (botão Limiter no mixer, ligado em projetos novos): segura os picos em -0,3 dB para a música soar alta sem distorcer. Também dá para pôr um Limiter em qualquer faixa.
 - **Teclado MIDI**: qualquer teclado USB/MIDI toca a faixa selecionada; também há um teclado na tela (dá para tocar com o teclado do computador).
 - **Gravação** de MIDI e áudio nas faixas armadas (botão R da faixa + Gravar).
 - **Transporte**: play, stop, gravar, loop (arraste na régua), metrônomo, BPM.
 - **Salvar e abrir** projetos (`.impdaw`), desfazer/refazer, arquivos recentes.
-- **Exportar** a música inteira ou só o loop em WAV 24 bits.
+- **Exportar** a música inteira ou só o loop (Arquivo > Exportar): WAV ou FLAC 24 bits, OGG, MP3 (se o [LAME](https://lame.sourceforge.io) estiver instalado, ex.: `brew install lame`), normalizar o volume, **stems** (uma faixa por arquivo, com os retornos em arquivos próprios) e **MIDI** (uma faixa MIDI por instrumento, bateria no canal 10).
 
 ## Baixar
 

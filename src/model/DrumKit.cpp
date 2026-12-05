@@ -138,6 +138,25 @@ namespace
     }
 }
 
+juce::File DrumKit::getOrCreate808 (const juce::File& directory)
+{
+    directory.createDirectory();
+    auto f = directory.getChildFile ("bass808.wav");
+    if (! f.existsAsFile())
+    {
+        double phase = 0.0;
+        writeWav (f, render (2.5, [phase] (double t, Rng&) mutable
+        {
+            // C2 with a short drop from above for the punch, a soft saturation and a long decay
+            const double freq = 65.406 * (1.0 + 0.6 * std::exp (-t * 40.0));
+            phase += juce::MathConstants<double>::twoPi * freq / sampleRate;
+            const double env = std::exp (-t * 1.1) * std::min (1.0, t * 400.0);
+            return (float) std::tanh (std::sin (phase) * env * 1.8);
+        }));
+    }
+    return f;
+}
+
 juce::File DrumKit::getDefaultDirectory()
 {
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)

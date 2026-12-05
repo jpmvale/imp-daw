@@ -1,6 +1,8 @@
 #include "model/Project.h"
 #include "model/Session.h"
 #include "model/AudioClips.h"
+#include "model/Exporter.h"
+#include "model/LimiterPlugin.h"
 #include "model/SynthPresets.h"
 
 namespace imp
@@ -48,6 +50,7 @@ const std::vector<EffectType>& getBuiltInEffects()
         { "Phaser",          te::PhaserPlugin::xmlTypeName },
         { "Filtro",          te::LowPassPlugin::xmlTypeName },
         { "Pitch shift",     te::PitchShiftPlugin::xmlTypeName },
+        { "Limiter",         LimiterPlugin::xmlTypeName },
     };
     return effects;
 }
@@ -120,6 +123,8 @@ void Project::createNew (bool withDemoContent)
 
     if (withDemoContent)
         addDemoContent();
+
+    setMasterLimiterEnabled (true);
 
     edit->getUndoManager().clearUndoHistory();
     edit->resetChangedStatus();
@@ -245,42 +250,9 @@ te::TimeDuration Project::getSongLength() const
 
 juce::Result Project::exportWav (const juce::File& f, bool loopOnly)
 {
-    auto& transport = edit->getTransport();
-    transport.stop (false, true);
-
-    te::TimeRange range;
-    if (loopOnly && ! transport.getLoopRange().isEmpty())
-        range = transport.getLoopRange();
-    else
-        range = { te::TimePosition(), getSongLength() };
-
-    if (range.isEmpty())
-        return juce::Result::fail (juce::String::fromUTF8 ("O projeto está vazio."));
-
-    juce::WavAudioFormat wav;
-    te::Renderer::Parameters params (*edit);
-    params.destFile = f.withFileExtension (".wav");
-    params.audioFormat = &wav;
-    params.bitDepth = 24;
-    params.time = range;
-    params.endAllowance = 2s;
-    params.usePlugins = true;
-    params.useMasterPlugins = true;
-    params.canRenderInMono = false;
-    params.checkNodesForAudio = false;
-
-    // Render every track
-    juce::BigInteger tracks;
-    tracks.setRange (0, te::getAllTracks (*edit).size(), true);
-    params.tracksToDo = tracks;
-
-    params.destFile.deleteFile();
-    auto result = te::Renderer::renderToFile ("Exportar", params);
-
-    if (! result.existsAsFile())
-        return juce::Result::fail (juce::String::fromUTF8 ("A exportação falhou."));
-
-    return juce::Result::ok();
+    Export::Settings settings;
+    settings.loopOnly = loopOnly;
+    return Export::render (*this, f, settings);
 }
 
 //==============================================================================
@@ -323,6 +295,44 @@ te::AudioTrack* Project::addInstrumentTrack (const juce::String& name)
     }
 
     return track;
+}
+
+te::AudioTrack* Project::addSamplerTrack (const juce::File& sound, int rootNote, const juce::String& name)
+{
+    auto trackName = name.isNotEmpty() ? name
+                   : sound.existsAsFile() ? sound.getFileNameWithoutExtension()
+                   : nextTrackName ("Sampler");
+    auto track = insertTrack (trackName, TrackKind::instrument);
+    if (track == nullptr)
+        return nullptr;
+
+    if (auto p = edit->getPluginCache().createNewPlugin (SamplerInstrument::xmlTypeName, {}))
+    {
+        track->pluginList.insertPlugin (p, 0, nullptr);
+        if (auto sampler = dynamic_cast<SamplerInstrument*> (p.get()); sampler != nullptr && sound.existsAsFile())
+            sampler->loadSound (sound, rootNote);
+    }
+
+    return track;
+}
+
+te::AudioTrack* Project::add808Track (const juce::String& name)
+{
+    auto track = addSamplerTrack (DrumKit::getOrCreate808 (DrumKit::getDefaultDirectory()), DrumKit::bass808RootNote,
+                                  name.isNotEmpty() ? name : juce::String ("Baixo 808"));
+    if (track != nullptr)
+        if (auto s = getSampler (*track))
+        {
+            s->voiceMode = (int) SamplerInstrument::VoiceMode::mono;
+            s->glideParam->setParameter (60.0f, juce::sendNotification);
+            s->releaseParam->setParameter (80.0f, juce::sendNotification);
+        }
+    return track;
+}
+
+SamplerInstrument* Project::getSampler (te::AudioTrack& t)
+{
+    return t.pluginList.findFirstPluginOfType<SamplerInstrument>();
 }
 
 te::AudioTrack* Project::addDrumTrack (const juce::String& name)
@@ -614,6 +624,81 @@ void Project::ensureSends()
                     send->setGainDb (sendOffDb);
                 }
     }
+}
+
+//==============================================================================
+void Project::setSidechainSource (te::Plugin& plugin, te::AudioTrack* source)
+{
+    auto comp = dynamic_cast<te::CompressorPlugin*> (&plugin);
+
+    if (source == nullptr || source == plugin.getOwnerTrack())
+    {
+        plugin.setSidechainSourceID ({});
+        if (comp != nullptr) comp->useSidechainTrigger = false;
+        return;
+    }
+
+    plugin.setSidechainSourceID (source->itemID);
+    if (plugin.getNumWires() == 0)
+        plugin.guessSidechainRouting();   // main L/R through, source L+R into the trigger input
+    if (comp != nullptr) comp->useSidechainTrigger = true;
+}
+
+te::AudioTrack* Project::getSidechainSource (te::Plugin& plugin) const
+{
+    if (auto comp = dynamic_cast<te::CompressorPlugin*> (&plugin); comp != nullptr && ! comp->useSidechainTrigger.get())
+        return nullptr;
+
+    auto id = plugin.getSidechainSourceID();
+    if (! id.isValid())
+        return nullptr;
+
+    for (auto t : te::getAudioTracks (*edit))
+        if (t->itemID == id)
+            return t;
+    return nullptr;
+}
+
+te::Plugin* Project::addSidechainCompressor (te::AudioTrack& target, te::AudioTrack& source)
+{
+    auto plugin = addEffect (target, te::CompressorPlugin::xmlTypeName);
+    if (auto comp = dynamic_cast<te::CompressorPlugin*> (plugin))
+    {
+        comp->thresholdGain.setParameter (juce::Decibels::decibelsToGain (-30.0f), juce::sendNotification);
+        comp->ratio.setParameter (0.1f, juce::sendNotification);          // stored as 1/ratio: 10:1
+        comp->attackMs.setParameter (1.0f, juce::sendNotification);
+        comp->releaseMs.setParameter (150.0f, juce::sendNotification);
+        setSidechainSource (*comp, &source);
+    }
+    return plugin;
+}
+
+te::Plugin* Project::getMasterLimiter() const
+{
+    return edit != nullptr ? edit->getMasterPluginList().findFirstPluginOfType<LimiterPlugin>() : nullptr;
+}
+
+void Project::setMasterLimiterEnabled (bool shouldBeOn)
+{
+    auto limiter = getMasterLimiter();
+
+    if (limiter == nullptr && shouldBeOn)
+    {
+        auto p = edit->getPluginCache().createNewPlugin (LimiterPlugin::xmlTypeName, {});
+        if (p == nullptr)
+            return;
+
+        // Before the master meter, so the meter shows what comes out
+        auto& list = edit->getMasterPluginList();
+        int index = list.size();
+        if (auto meter = getMasterMeter())
+            index = list.indexOf (meter);
+        list.insertPlugin (p, index, nullptr);
+        limiter = p.get();
+    }
+
+    if (limiter != nullptr)
+        limiter->setEnabled (shouldBeOn);
 }
 
 //==============================================================================
