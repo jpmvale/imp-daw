@@ -4,6 +4,7 @@
 #include "model/Timeline.h"
 #include "model/AudioToMidi.h"
 #include "model/LoopSlicer.h"
+#include "model/AudioQuantize.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Automation.h"
@@ -930,7 +931,13 @@ void TrackLanes::mouseDrag (const juce::MouseEvent& e)
         auto newEnd = state.project.snapBeat (te::BeatPosition::fromBeats (dragStartBeat + dragStartLenBeats + delta), grid).inBeats();
         newEnd = std::max (dragStartBeat + minLen, newEnd);
 
-        if (auto wave = dynamic_cast<te::WaveAudioClip*> (dragClip.get()))
+        auto wave = dynamic_cast<te::WaveAudioClip*> (dragClip.get());
+        if (wave != nullptr && e.mods.isCommandDown() && ! wave->isLooping())
+        {
+            // Cmd/Ctrl: stretch the audio to the new length (same pitch)
+            AudioClips::stretchTo (*wave, view.beatToTime (newEnd) - wave->getPosition().getStart());
+        }
+        else if (wave != nullptr)
         {
             // Audio can't grow beyond its source file
             auto maxEnd = dragStartPos.getStart() + (te::TimeDuration::fromSeconds (wave->getSourceLength().inSeconds()) - dragStartPos.getOffset());
@@ -1106,6 +1113,18 @@ void TrackLanes::showClipMenu (te::Clip& clip)
         slices.addItem ("A cada 1/8", [toPads] { toPads (LoopSlicer::Mode::eighths); });
         slices.addItem ("A cada 1/16", [toPads] { toPads (LoopSlicer::Mode::sixteenths); });
         m.addSubMenu ("Fatiar em pads", slices);
+
+        juce::PopupMenu quantize;
+        for (auto [label, grid] : { std::pair<const char*, double> { "1/4", 1.0 }, { "1/8", 0.5 }, { "1/16", 0.25 } })
+            quantize.addItem (juce::String ("Nas batidas de ") + label, [&state, w, grid = grid]
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                auto pieces = AudioQuantize::quantize (*w, grid);
+                if (pieces.size() <= 1)
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, juce::String::fromUTF8 ("Quantizar áudio"),
+                                                            juce::String::fromUTF8 ("Não achei batidas para alinhar neste clipe."));
+            });
+        m.addSubMenu (juce::String::fromUTF8 ("Quantizar áudio"), quantize, ! w->isLooping() && ! w->getIsReversed());
     }
     m.addSeparator();
     m.addItem ("Apagar", [&state, c]

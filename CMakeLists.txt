@@ -78,6 +78,7 @@ set(CORE_SOURCES
     src/model/VocalTuner.cpp
     src/model/AudioToMidi.cpp
     src/model/LoopSlicer.cpp
+    src/model/AudioQuantize.cpp
     src/model/InstrumentLibrary.cpp
     src/model/ImpEffects.cpp
 )

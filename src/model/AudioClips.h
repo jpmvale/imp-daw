@@ -58,5 +58,14 @@ namespace imp
 
         /** Length of the source file in seconds. */
         double getSourceSeconds (te::WaveAudioClip&);
+
+        /** Stretches (or squeezes) the clip to a new length without changing the pitch: the same audio
+            plays faster or slower. The clip then follows the project tempo. Not for looping clips. */
+        bool stretchTo (te::WaveAudioClip&, te::TimeDuration newLength);
+
+        /** Waits (pumping messages) until every audio clip of the edit can be read: a reversed clip
+            plays from a file Tracktion renders in the background, and rendering the edit before it
+            exists crashes the stretcher. Returns false on timeout. */
+        bool waitUntilPlayable (te::Edit&, int timeoutMs = 30000);
     }
 }

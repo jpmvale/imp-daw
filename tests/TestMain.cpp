@@ -10,6 +10,7 @@
 #include "model/LimiterPlugin.h"
 #include "model/ImpEffects.h"
 #include "model/LoopSlicer.h"
+#include "model/AudioQuantize.h"
 #include "model/MidiEffects.h"
 #include "model/Patterns.h"
 #include "model/ClipEdit.h"
@@ -1550,6 +1551,287 @@ namespace
                 const auto before = p.getTracks().size();
                 juce::String why;
                 check (AM::convert (p, *s, AM::Mode::melody, &why) == nullptr && why.isNotEmpty() && p.getTracks().size() == before, "silencio: nada criado");
+            }
+        }
+
+        std::cout << "Edicao de audio por trecho" << std::endl;
+        {
+            namespace CE = imp::ClipEdit;
+            // Tone (amplitude rising 0.2 -> 0.6) for 1 s, 1 s of silence, then a tone at 0.3
+            auto src = tmp.getChildFile ("trechos.wav");
+            writeWav (src, 3.0, [] (double t)
+            {
+                const double s = std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * t);
+                if (t < 1.0) return (float) ((0.2 + 0.4 * t) * s);
+                if (t < 2.0) return 0.0f;
+                return (float) (0.3 * s);
+            });
+            struct Setup { std::unique_ptr<imp::Project> p; te::AudioTrack* track = nullptr; te::WaveAudioClip* clip = nullptr; };
+            auto setup = [&]
+            {
+                Setup s;
+                s.p = std::make_unique<imp::Project> (engine);
+                s.p->createNew (false);
+                s.p->setMasterLimiterEnabled (false);
+                s.track = s.p->addAudioTrack ("Edicao");
+                s.clip = s.p->importAudio (*s.track, src, te::TimePosition());
+                if (s.clip != nullptr && imp::AudioClips::isFollowingTempo (*s.clip))
+                    imp::AudioClips::setFollowTempo (*s.clip, false);
+                return s;
+            };
+            auto clipsOf = [] (te::AudioTrack& t)
+            {
+                juce::Array<std::pair<double, double>> r;
+                for (auto c : t.getClips()) r.add ({ c->getPosition().getStart().inSeconds(), c->getPosition().getEnd().inSeconds() });
+                std::sort (r.begin(), r.end());
+                return r;
+            };
+            auto near = [] (double a, double b) { return std::abs (a - b) < 0.002; };
+            auto render = [&] (Setup& s)
+            {
+                juce::AudioBuffer<float> b;
+                auto f = tmp.getChildFile ("trechos-render.wav");
+                s.p->exportWav (f);
+                if (std::unique_ptr<juce::AudioFormatReader> rd (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f)); rd != nullptr)
+                {
+                    b.setSize (1, (int) rd->lengthInSamples);
+                    rd->read (&b, 0, b.getNumSamples(), 0, true, false);
+                }
+                return b;
+            };
+            auto rms = [] (const juce::AudioBuffer<float>& b, double from, double to)
+            {
+                const int a = (int) (from * 44100), n = (int) ((to - from) * 44100);
+                return a + n <= b.getNumSamples() ? b.getRMSLevel (0, a, n) : -1.0f;
+            };
+            auto range = [] (double a, double b) { return te::TimeRange (te::TimePosition::fromSeconds (a), te::TimePosition::fromSeconds (b)); };
+
+            {
+                auto s = setup();
+                auto middle = s.clip != nullptr ? CE::isolate (*s.clip, range (0.5, 1.5)) : nullptr;
+                auto c = clipsOf (*s.track);
+                check (middle != nullptr && c.size() == 3 && near (c[1].first, 0.5) && near (c[1].second, 1.5)
+                       && near (middle->getPosition().getStart().inSeconds(), 0.5), "isolar um trecho divide o clipe em 3");
+            }
+            {
+                auto s = setup();
+                auto after = s.clip != nullptr ? CE::removeRange (*s.clip, range (1.0, 2.0), true) : nullptr;
+                auto c = clipsOf (*s.track);
+                check (after != nullptr && c.size() == 2 && near (c[0].second, 1.0) && near (c[1].first, 1.0) && near (c[1].second, 2.0),
+                       "cortar fecha o buraco");
+                auto b = render (s);
+                check (rms (b, 1.2, 1.8) > 0.15f && rms (b, 0.2, 0.8) > 0.1f, "depois do corte o som continua sem pausa");
+            }
+            {
+                auto s = setup();
+                if (s.clip != nullptr) CE::removeRange (*s.clip, range (0.25, 0.75), false);
+                auto c = clipsOf (*s.track);
+                check (c.size() == 2 && near (c[0].second, 0.25) && near (c[1].first, 0.75) && near (c[1].second, 3.0), "silenciar deixa o buraco");
+                auto b = render (s);
+                check (rms (b, 0.3, 0.7) < 0.001f && rms (b, 0.8, 0.95) > 0.2f, "o trecho silenciado fica mudo");
+            }
+            {
+                auto s = setup();
+                auto kept = s.clip != nullptr ? CE::keepRange (*s.clip, range (2.0, 3.0)) : nullptr;
+                auto c = clipsOf (*s.track);
+                check (kept != nullptr && c.size() == 1 && near (c[0].first, 2.0) && near (c[0].second, 3.0), "manter so a selecao");
+            }
+            {
+                auto s = setup();
+                auto piece = s.clip != nullptr ? CE::changeGainInRange (*s.clip, range (2.0, 3.0), -6.0f) : nullptr;
+                auto b = render (s);
+                // Tone at 0.3 vs the first tone at 0.4 (t = 0.5 s): -2.5 dB, plus the -6 dB
+                const float relDb = juce::Decibels::gainToDecibels (rms (b, 2.2, 2.8) / rms (b, 0.45, 0.55));
+                check (piece != nullptr && std::abs (piece->getGainDB() + 6.0f) < 0.01f
+                       && std::abs (relDb - (juce::Decibels::gainToDecibels (0.3f / 0.4f) - 6.0f)) < 0.5f,
+                       "ganho so no trecho");
+            }
+            {
+                auto s = setup();
+                auto piece = s.clip != nullptr ? CE::normaliseRange (*s.clip, range (2.0, 3.0)) : nullptr;
+                juce::AudioBuffer<float> b;
+                double sr = 0.0;
+                if (piece != nullptr) imp::AudioToMidi::renderClip (*piece, b, sr, false);
+                const float peak = b.getNumSamples() > 0 ? b.getMagnitude (0, b.getNumSamples()) : 0.0f;
+                check (piece != nullptr && std::abs (juce::Decibels::gainToDecibels (peak) + 0.3f) < 0.3f, "normalizar o trecho (" + juce::String (juce::Decibels::gainToDecibels (peak), 2) + " dB)");
+            }
+            {
+                auto s = setup();
+                auto piece = s.clip != nullptr ? CE::reverseRange (*s.clip, range (0.0, 1.0)) : nullptr;
+                auto b = render (s);
+                check (piece != nullptr && piece->getIsReversed() && rms (b, 0.02, 0.12) > rms (b, 0.85, 0.95) * 1.5f
+                       && rms (b, 2.2, 2.8) > 0.15f, "inverter so o trecho (comeca forte e enfraquece)");
+            }
+            {
+                auto s = setup();
+                juce::AudioBuffer<float> mono (1, 3 * 44100);
+                for (int i = 0; i < mono.getNumSamples(); ++i)
+                    mono.setSample (0, i, (i < 44100 || i >= 2 * 44100) ? 0.3f * (float) std::sin (i * 0.06) : 0.0f);
+                auto sil = CE::findSilences (mono, 44100.0);
+                check (sil.size() == 1 && std::abs (sil[0].getStart() - 1.0) < 0.02 && std::abs (sil[0].getEnd() - 2.0) < 0.02, "acha o silencio");
+                const int removed = s.clip != nullptr ? CE::removeSilences (*s.clip) : 0;
+                auto c = clipsOf (*s.track);
+                check (removed == 1 && c.size() == 2 && c[0].second > 1.0 && c[0].second < 1.05 && c[1].first > 1.95 && c[1].first < 2.0,
+                       "remover silencios corta so a parte quieta (" + juce::String (removed) + ")");
+            }
+            {
+                auto s = setup();
+                if (s.clip != nullptr)
+                {
+                    imp::AudioClips::setFollowTempo (*s.clip, true, 100.0);   // stretched: the source peak alone is not enough
+                    imp::ClipEdit::normalise (*s.clip);
+                    juce::AudioBuffer<float> b;
+                    double sr = 0.0;
+                    imp::AudioToMidi::renderClip (*s.clip, b, sr, false);
+                    const float peak = b.getMagnitude (0, b.getNumSamples());
+                    check (std::abs (juce::Decibels::gainToDecibels (peak) + 0.3f) < 0.5f, "normalizar clipe esticado (" + juce::String (juce::Decibels::gainToDecibels (peak), 2) + " dB)");
+                }
+            }
+        }
+
+        std::cout << "Esticar clipe" << std::endl;
+        {
+            auto src = tmp.getChildFile ("esticar.wav");
+            writeWav (src, 2.0, [] (double t) { return (float) (0.4 * std::sin (2.0 * juce::MathConstants<double>::pi * (t < 1.0 ? 440.0 : 660.0) * t)); });
+            auto hzIn = [] (const juce::AudioBuffer<float>& b, double sr, double from, double to)
+            {
+                const int a = (int) (from * sr), e = std::min (b.getNumSamples(), (int) (to * sr));
+                int crossings = 0;
+                for (int i = a + 1; i < e; ++i)
+                    if ((b.getSample (0, i - 1) < 0.0f) != (b.getSample (0, i) < 0.0f)) ++crossings;
+                return e > a ? crossings / 2.0 / ((e - a) / sr) : 0.0;
+            };
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setBpm (120.0);
+            auto t = p.addAudioTrack ("Esticar");
+            auto clip = p.importAudio (*t, src, te::TimePosition());
+            if (clip != nullptr && imp::AudioClips::isFollowingTempo (*clip))
+                imp::AudioClips::setFollowTempo (*clip, false);
+            check (clip != nullptr, "clipe para esticar");
+            if (clip != nullptr)
+            {
+                juce::AudioBuffer<float> b;
+                double sr = 0.0;
+                check (imp::AudioClips::stretchTo (*clip, te::TimeDuration::fromSeconds (3.0)) && std::abs (clip->getPosition().getLength().inSeconds() - 3.0) < 0.01,
+                       "esticar para 3 s");
+                imp::AudioToMidi::renderClip (*clip, b, sr);
+                check (std::abs (b.getNumSamples() / sr - 3.0) < 0.05, "o som dura 3 s");
+                const double a = hzIn (b, sr, 0.3, 1.2), c = hzIn (b, sr, 1.8, 2.7);
+                check (std::abs (a - 440.0) < 8.0 && std::abs (c - 660.0) < 10.0, "esticado sem mudar a altura (" + juce::String (a, 0) + " / " + juce::String (c, 0) + " Hz)");
+
+                check (imp::AudioClips::stretchTo (*clip, te::TimeDuration::fromSeconds (1.0)), "encolher para 1 s");
+                imp::AudioToMidi::renderClip (*clip, b, sr);
+                check (std::abs (b.getNumSamples() / sr - 1.0) < 0.05 && std::abs (hzIn (b, sr, 0.1, 0.4) - 440.0) < 10.0 && std::abs (hzIn (b, sr, 0.6, 0.9) - 660.0) < 12.0,
+                       "encolhido sem mudar a altura");
+
+                // A piece that starts in the middle of the file keeps playing from there
+                imp::AudioClips::stretchTo (*clip, te::TimeDuration::fromSeconds (2.0));
+                auto right = dynamic_cast<te::WaveAudioClip*> (imp::ClipEdit::split (*clip, te::TimePosition::fromSeconds (1.0)));
+                check (right != nullptr && imp::AudioClips::stretchTo (*right, te::TimeDuration::fromSeconds (2.0)), "esticar um pedaco");
+                if (right != nullptr)
+                {
+                    imp::AudioToMidi::renderClip (*right, b, sr);
+                    const double hz = hzIn (b, sr, 0.2, 1.8);
+                    check (std::abs (b.getNumSamples() / sr - 2.0) < 0.05 && std::abs (hz - 660.0) < 12.0, "pedaco esticado toca a parte certa (" + juce::String (hz, 0) + " Hz)");
+                }
+                auto loopClip = p.importAudio (*t, src, te::TimePosition::fromSeconds (10.0));
+                if (loopClip != nullptr)
+                {
+                    imp::AudioClips::setLooping (*loopClip, true);
+                    check (! imp::AudioClips::stretchTo (*loopClip, te::TimeDuration::fromSeconds (4.0)), "clipe em loop nao estica");
+                }
+            }
+        }
+
+        std::cout << "Quantizar audio" << std::endl;
+        {
+            namespace AQ = imp::AudioQuantize;
+            // Hits a little off the beat (120 BPM: a beat every 0.5 s)
+            const double hits[] = { 0.0, 0.53, 0.96, 1.56, 2.0, 2.47, 3.05, 3.5 };
+            auto src = tmp.getChildFile ("fora-do-tempo.wav");
+            writeWav (src, 4.0, [&hits] (double t)
+            {
+                float v = 0.0f;
+                for (auto h : hits)
+                    if (t >= h && t < h + 0.12)
+                        v += (float) (0.7 * std::exp (-(t - h) * 40.0) * std::sin (2.0 * juce::MathConstants<double>::pi * 180.0 * (t - h)));
+                return v;
+            });
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setBpm (120.0);
+            p.setMasterLimiterEnabled (false);
+            auto t = p.addAudioTrack ("Quantizar");
+            auto clip = p.importAudio (*t, src, te::TimePosition::fromSeconds (2.0));
+            if (clip != nullptr && imp::AudioClips::isFollowingTempo (*clip))
+                imp::AudioClips::setFollowTempo (*clip, false);
+            check (clip != nullptr, "clipe fora do tempo");
+            auto onsets = [&]
+            {
+                juce::Array<double> r;
+                auto f = tmp.getChildFile ("quantizado.wav");
+                p.exportWav (f);
+                std::unique_ptr<juce::AudioFormatReader> rd (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f));
+                if (rd == nullptr) return r;
+                juce::AudioBuffer<float> b (1, (int) rd->lengthInSamples);
+                rd->read (&b, 0, b.getNumSamples(), 0, true, false);
+                const double sr = rd->sampleRate;
+                double last = -1.0;
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                    if (std::abs (b.getSample (0, i)) > 0.05f && i / sr - last > 0.2)
+                        r.add ((last = i / sr) - 2.0);   // relative to where the clip starts
+                return r;
+            };
+            auto describe = [] (const juce::Array<double>& a) { juce::String s; for (auto x : a) s << juce::String (x, 3) << " "; return s.trim(); };
+            if (clip != nullptr)
+            {
+                const auto found = AQ::findOnsets (*clip);
+                bool foundAll = found.size() == 8;
+                for (int i = 0; foundAll && i < 8; ++i) foundAll = std::abs (found[i] - hits[i]) < 0.005;
+                check (foundAll, "acha o ataque das 8 batidas (" + describe (found) + ")");
+
+                const auto before = onsets();
+                p.getUndoManager().beginNewTransaction();
+                auto pieces = AQ::quantize (*clip, 1.0);
+                check (pieces.size() == 8 && t->getClips().size() == 8, "um pedaco por batida (" + juce::String (pieces.size()) + ")");
+                auto on = onsets();
+                int onGrid = 0;
+                for (auto o : on) if (std::abs (o - std::round (o * 2.0) / 2.0) < 0.003) ++onGrid;
+                check (on.size() == 8 && onGrid == 8, "batidas exatamente no tempo (" + describe (on) + ")");
+                check (pieces.size() == 8 && std::abs (pieces.getLast()->getPosition().getEnd().inSeconds() - 6.0) < 0.06, "o fim continua no lugar");
+
+                p.getUndoManager().beginNewTransaction();
+                p.getUndoManager().undo();
+                const auto back = onsets();
+                check (t->getClips().size() == 1 && back.size() == 8 && std::abs (back[3] - before[3]) < 0.002, "desfazer volta ao clipe inteiro");
+
+                auto whole = dynamic_cast<te::WaveAudioClip*> (t->getClips().getFirst());
+                if (whole != nullptr)
+                {
+                    AQ::quantize (*whole, 1.0, 0.5f);
+                    on = onsets();
+                    check (on.size() == 8 && std::abs (on[3] - 1.53) < 0.003 && std::abs (on[6] - 3.025) < 0.003, "forca 50% leva metade do caminho (" + describe (on) + ")");
+                }
+            }
+
+            // A clip that follows the project tempo: hits go to the grid of the song
+            imp::Project p2 (engine);
+            p2.createNew (false);
+            p2.setBpm (100.0);
+            auto t2 = p2.addAudioTrack ("Esticado");
+            auto c2 = p2.importAudio (*t2, src, te::TimePosition());
+            if (c2 != nullptr)
+            {
+                imp::AudioClips::setFollowTempo (*c2, true, 120.0);
+                auto pieces = AQ::quantize (*c2, 1.0);
+                int onGrid = 0;
+                for (auto piece : pieces)
+                {
+                    const double beat = p2.getEdit().tempoSequence.toBeats (piece->getPosition().getStart()).inBeats();
+                    if (std::abs (beat - std::round (beat)) < 0.01) ++onGrid;
+                }
+                check (pieces.size() == 8 && onGrid == 8, "clipe que segue o andamento: pedacos nas batidas do projeto (" + juce::String (onGrid) + ")");
             }
         }
 

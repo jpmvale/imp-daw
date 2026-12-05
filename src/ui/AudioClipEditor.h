@@ -31,6 +31,23 @@ namespace imp
         juce::TextButton detectButton, halfButton { "/2" }, doubleButton { "x2" };
         juce::ComboBox qualityBox;
 
+        // Selection in the waveform (source seconds) and what can be done with it
+        juce::Range<double> selection;
+        double dragAnchor = -1.0;
+        juce::Label selectionLabel;
+        juce::TextButton cutButton { "Cortar" }, silenceButton { "Silenciar" }, keepButton { juce::String::fromUTF8 ("Só a seleção") },
+                         quieterButton { "-3 dB" }, louderButton { "+3 dB" }, normaliseButton { "Normalizar" },
+                         reverseRangeButton { "Inverter" }, stripButton { juce::String::fromUTF8 ("Remover silêncios") },
+                         quantizeButton { juce::String::fromUTF8 ("Quantizar áudio...") };
+        juce::Array<juce::Component*> selectionControls();
+        void applyToSelection (std::function<te::WaveAudioClip* (te::WaveAudioClip&, te::TimeRange)>);
+        bool canSelect() const;
+        double sourceTimeAt (float x) const;
+        te::TimeRange selectionInEditTime() const;
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+
         void setClip (te::WaveAudioClip*);
         void refresh();
         void changeListenerCallback (juce::ChangeBroadcaster*) override;

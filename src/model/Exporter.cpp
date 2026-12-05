@@ -1,4 +1,5 @@
 #include "model/Exporter.h"
+#include "model/AudioClips.h"
 
 namespace imp::Export
 {
@@ -332,6 +333,9 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
                 c->disabled.setValue (false, nullptr);
         }
     } disableMuted { edit };
+
+    if (! AudioClips::waitUntilPlayable (edit))
+        return juce::Result::fail (tr ("Algum clipe de áudio ainda está sendo preparado. Tente de novo em instantes."));
 
     if (s.format == Format::midi)
         return renderMidi (project, dest, range, written);

@@ -1,4 +1,5 @@
 #include "model/ClipEdit.h"
+#include "model/AudioToMidi.h"
 
 namespace imp::ClipEdit
 {
@@ -197,7 +198,19 @@ float getSourcePeak (te::WaveAudioClip& clip)
 
 float normalise (te::WaveAudioClip& clip, float targetDb)
 {
-    const float peak = getSourcePeak (clip);
+    float peak = 0.0f;
+    if (clip.getAutoTempo() || clip.isLooping() || clip.getIsReversed())
+    {
+        // Warped, looped or reversed: measure what is actually heard (the render includes the clip gain)
+        juce::AudioBuffer<float> audio;
+        double sr = 44100.0;
+        if (AudioToMidi::renderClip (clip, audio, sr, false))
+            peak = audio.getMagnitude (0, audio.getNumSamples()) / juce::Decibels::decibelsToGain (clip.getGainDB());
+    }
+    else
+    {
+        peak = getSourcePeak (clip);
+    }
     if (peak <= 0.0f)
         return clip.getGainDB();
     const float db = juce::jlimit (-60.0f, 24.0f, targetDb - juce::Decibels::gainToDecibels (peak));
@@ -209,5 +222,163 @@ void enableAutoCrossfade (te::AudioClipBase& clip)
 {
     clip.setAutoCrossfade (true);
     clip.updateAutoCrossfadesAsync (true);
+}
+
+//==============================================================================
+static te::TimeRange clamp (te::Clip& c, te::TimeRange r)
+{
+    return r.getIntersectionWith (c.getPosition().time);
+}
+
+te::WaveAudioClip* isolate (te::WaveAudioClip& clip, te::TimeRange range)
+{
+    range = clamp (clip, range);
+    if (range.getLength().inSeconds() < 0.001)
+        return nullptr;
+
+    te::WaveAudioClip* middle = &clip;
+    if (auto right = ClipEdit::split (clip, range.getStart()))
+        middle = dynamic_cast<te::WaveAudioClip*> (right);
+    if (middle == nullptr)
+        return nullptr;
+    ClipEdit::split (*middle, range.getEnd());
+    return middle;
+}
+
+te::WaveAudioClip* removeRange (te::WaveAudioClip& clip, te::TimeRange range, bool closeGap)
+{
+    range = clamp (clip, range);
+    if (range.getLength().inSeconds() < 0.001)
+        return nullptr;
+
+    const auto end = range.getEnd();
+    te::WaveAudioClip* before = range.getStart() > clip.getPosition().getStart() ? &clip : nullptr;
+    auto middle = isolate (clip, range);
+    if (middle == nullptr)
+        return nullptr;
+
+    te::WaveAudioClip* after = nullptr;
+    if (auto track = dynamic_cast<te::ClipTrack*> (middle->getTrack()))
+        for (auto c : track->getClips())
+            if (c != middle && std::abs ((c->getPosition().getStart() - end).inSeconds()) < 1.0e-6)
+                after = dynamic_cast<te::WaveAudioClip*> (c);
+
+    middle->removeFromParent();
+    if (after != nullptr && closeGap)
+        after->setStart (range.getStart(), false, true);
+    return after != nullptr ? after : before;
+}
+
+te::WaveAudioClip* keepRange (te::WaveAudioClip& clip, te::TimeRange range)
+{
+    auto middle = isolate (clip, range);
+    if (middle == nullptr)
+        return nullptr;
+    if (auto track = dynamic_cast<te::ClipTrack*> (middle->getTrack()))
+    {
+        const auto mr = middle->getPosition().time;
+        for (auto c : track->getClips())
+        {
+            auto w = dynamic_cast<te::WaveAudioClip*> (c);
+            if (w != nullptr && w != middle && w->getOriginalFile() == middle->getOriginalFile()
+                && (std::abs ((c->getPosition().getEnd() - mr.getStart()).inSeconds()) < 1.0e-6
+                    || std::abs ((c->getPosition().getStart() - mr.getEnd()).inSeconds()) < 1.0e-6))
+                c->removeFromParent();
+        }
+    }
+    return middle;
+}
+
+te::WaveAudioClip* changeGainInRange (te::WaveAudioClip& clip, te::TimeRange range, float deltaDb)
+{
+    auto middle = isolate (clip, range);
+    if (middle != nullptr)
+        middle->setGainDB (juce::jlimit (-60.0f, 24.0f, middle->getGainDB() + deltaDb));
+    return middle;
+}
+
+te::WaveAudioClip* normaliseRange (te::WaveAudioClip& clip, te::TimeRange range, float targetDb)
+{
+    auto middle = isolate (clip, range);
+    if (middle != nullptr)
+        normalise (*middle, targetDb);
+    return middle;
+}
+
+te::WaveAudioClip* reverseRange (te::WaveAudioClip& clip, te::TimeRange range)
+{
+    auto middle = isolate (clip, range);
+    if (middle != nullptr)
+        middle->setIsReversed (! middle->getIsReversed());
+    return middle;
+}
+
+juce::Array<juce::Range<double>> findSilences (const juce::AudioBuffer<float>& b, double sr, float thresholdDb, double minLength)
+{
+    juce::Array<juce::Range<double>> result;
+    const int win = std::max (1, (int) (0.01 * sr));
+    const float threshold = juce::Decibels::decibelsToGain (thresholdDb);
+    double quietSince = -1.0;
+    const int n = b.getNumSamples();
+    for (int i = 0; i < n; i += win)
+    {
+        const int len = std::min (win, n - i);
+        float rms = 0.0f;
+        for (int c = 0; c < b.getNumChannels(); ++c)
+            rms = std::max (rms, b.getRMSLevel (c, i, len));
+        const double t = i / sr;
+        if (rms < threshold)
+        {
+            if (quietSince < 0.0) quietSince = t;
+        }
+        else if (quietSince >= 0.0)
+        {
+            if (t - quietSince >= minLength) result.add ({ quietSince, t });
+            quietSince = -1.0;
+        }
+    }
+    if (quietSince >= 0.0 && n / sr - quietSince >= minLength)
+        result.add ({ quietSince, n / sr });
+    return result;
+}
+
+int removeSilences (te::WaveAudioClip& clip, float thresholdDb, double minLength)
+{
+    juce::AudioBuffer<float> audio;
+    double sr = 44100.0;
+    if (! AudioToMidi::renderClip (clip, audio, sr))
+        return 0;
+
+    const auto start = clip.getPosition().getStart();
+    const auto end = clip.getPosition().getEnd();
+    auto silences = findSilences (audio, sr, thresholdDb, minLength);
+
+    // Right to left, so earlier times stay valid; the last piece found holds each range
+    int removed = 0;
+    te::WaveAudioClip* current = &clip;
+    for (int i = silences.size(); --i >= 0;)
+    {
+        auto s = silences[i];
+        auto from = start + te::TimeDuration::fromSeconds (s.getStart() > 0.0 ? s.getStart() + 0.02 : 0.0);
+        auto to = start + te::TimeDuration::fromSeconds (s.getEnd() < audio.getNumSamples() / sr - 1.0e-6 ? s.getEnd() - 0.02 : s.getEnd());
+        to = std::min (to, end);
+        if (to - from < te::TimeDuration::fromSeconds (0.01) || current == nullptr)
+            continue;
+
+        // The piece that holds this range (the clip may have been split already)
+        te::WaveAudioClip* holder = nullptr;
+        if (auto track = dynamic_cast<te::ClipTrack*> (current->getTrack()))
+            for (auto c : track->getClips())
+                if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && w->getOriginalFile() == clip.getOriginalFile()
+                        && w->getPosition().getStart() <= from && w->getPosition().getEnd() >= to)
+                    holder = w;
+        if (holder == nullptr)
+            continue;
+
+        removeRange (*holder, { from, to }, false);
+        current = holder;
+        ++removed;
+    }
+    return removed;
 }
 }

@@ -30,5 +30,34 @@ namespace imp
 
         /** New audio clips crossfade automatically where they overlap another clip. */
         void enableAutoCrossfade (te::AudioClipBase&);
+
+        //==============================================================================
+        // Editing a stretch of time inside an audio clip (non-destructive: the clip is split)
+
+        /** Splits the clip where the range starts and ends (when inside it) and returns the piece
+            that covers the range, or nullptr if the range doesn't overlap the clip. */
+        te::WaveAudioClip* isolate (te::WaveAudioClip&, te::TimeRange);
+
+        /** Removes the range from the clip. With closeGap the audio after it moves left to fill the hole.
+            Returns the piece after the range (or before it, when nothing is left after), or nullptr. */
+        te::WaveAudioClip* removeRange (te::WaveAudioClip&, te::TimeRange, bool closeGap);
+
+        /** Keeps only the range of the clip. Returns what is left. */
+        te::WaveAudioClip* keepRange (te::WaveAudioClip&, te::TimeRange);
+
+        /** Changes the gain (dB, added to the current gain), normalises or reverses only the range.
+            Return the edited piece. */
+        te::WaveAudioClip* changeGainInRange (te::WaveAudioClip&, te::TimeRange, float deltaDb);
+        te::WaveAudioClip* normaliseRange (te::WaveAudioClip&, te::TimeRange, float targetDb = -0.3f);
+        te::WaveAudioClip* reverseRange (te::WaveAudioClip&, te::TimeRange);
+
+        /** Quiet stretches of a mono buffer: at least minLength seconds below thresholdDb (RMS over
+            10 ms windows). Ranges are in seconds from the start of the buffer. */
+        juce::Array<juce::Range<double>> findSilences (const juce::AudioBuffer<float>&, double sampleRate,
+                                                       float thresholdDb = -45.0f, double minLength = 0.3);
+
+        /** Cuts the quiet stretches out of the clip (leaving 20 ms around the sound so nothing is
+            chopped). Returns how many were removed. */
+        int removeSilences (te::WaveAudioClip&, float thresholdDb = -45.0f, double minLength = 0.3);
     }
 }

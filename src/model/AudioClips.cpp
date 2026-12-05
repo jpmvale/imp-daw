@@ -273,4 +273,62 @@ double getSourceSecondsPerEditSecond (te::WaveAudioClip& clip)
 
     return clip.getSpeedRatio();
 }
+
+bool stretchTo (te::WaveAudioClip& clip, te::TimeDuration newLength)
+{
+    const auto pos = clip.getPosition();
+    if (clip.isLooping() || newLength.inSeconds() < 0.02 || pos.getLength().inSeconds() < 0.001)
+        return false;
+
+    const double k = newLength.inSeconds() / pos.getLength().inSeconds();
+    if (clip.getAutoTempo())
+    {
+        // More source beats for the same audio: the offset (in edit time) scales too
+        const double bpm = getSourceBpm (clip);
+        if (bpm <= 0.0) return false;
+        clip.getLoopInfo().setBpm (bpm * k, clip.getAudioFile().getInfo());
+        clip.setOffset (pos.getOffset() * k);
+        clip.setLength (newLength, true);
+        clip.changed();
+        return true;
+    }
+
+    // Plain clip: turn on following the tempo with the BPM that makes it this long
+    const double ratio = std::max (0.01, clip.getSpeedRatio());
+    const double sourceStart = pos.getOffset().inSeconds();               // source seconds
+    const double sourcePlayed = pos.getLength().inSeconds() * ratio;
+    const double editBpm = clip.edit.tempoSequence.getBpmAt (pos.getStart());
+    const double sourceBpm = editBpm * newLength.inSeconds() / sourcePlayed;
+    clip.setSpeedRatio (1.0);
+    setFollowTempo (clip, true, sourceBpm);
+    if (! clip.getAutoTempo()) return false;
+    clip.setOffset (te::TimeDuration::fromSeconds (sourceStart * editBpm / sourceBpm));   // now in edit time
+    clip.setLength (newLength, true);
+    return true;
+}
+
+bool waitUntilPlayable (te::Edit& edit, int timeoutMs)
+{
+    const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
+    for (;;)
+    {
+        bool pending = false;
+        for (auto t : te::getAudioTracks (edit))
+            for (auto c : t->getClips())
+                if (auto a = dynamic_cast<te::AudioClipBase*> (c); a != nullptr && ! a->disabled.get())
+                {
+                    a->beginRenderingNewProxyIfNeeded();
+                    if (a->isGeneratingPlaybackFile() && ! a->getPlaybackFile().getFile().existsAsFile())
+                        pending = true;
+                }
+        if (! pending)
+            return true;
+        if (juce::Time::getMillisecondCounter() > deadline)
+            return false;
+        if (juce::MessageManager::existsAndIsCurrentThread())
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        else
+            juce::Thread::sleep (20);
+    }
+}
 }

@@ -1,4 +1,5 @@
 #include "model/AudioToMidi.h"
+#include "model/AudioClips.h"
 #include "model/PitchDetect.h"
 #include "model/Project.h"
 
@@ -11,6 +12,7 @@ bool renderClip (te::WaveAudioClip& clip, juce::AudioBuffer<float>& dest, double
     if (track == nullptr)
         return false;
 
+    AudioClips::waitUntilPlayable (edit);
     auto file = juce::File::createTempFile (".wav");
     te::Renderer::Parameters params (edit);
     params.destFile = file;

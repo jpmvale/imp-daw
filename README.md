@@ -31,6 +31,10 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Congelar faixa**: botão direito no nome da faixa. O instrumento e os efeitos viram áudio e param de gastar CPU; editar um clipe da faixa descongela sozinho.
 - **Atalhos configuráveis**: Ajuda > Atalhos do teclado. Clique no atalho e aperte a tecla nova; se ela já era de outro comando, ele fica sem atalho. Os padrões estão na tabela abaixo.
 - **Edição de áudio no arranjo**: dividir na agulha (tecla S), juntar com o próximo clipe (Cmd/Ctrl+J; áudios diferentes viram um arquivo só), alças de fade nos cantos dos clipes, crossfade automático onde dois clipes se sobrepõem, normalizar e fades curtos pelo botão direito.
+- **Edição de trechos no editor de áudio** (aba Áudio): arraste na forma de onda para selecionar um trecho e use Cortar (junta o resto), Silenciar (deixa o espaço vazio), Só a seleção, -3/+3 dB, Normalizar ou Inverter. Tudo sem estragar o arquivo original e com desfazer.
+- **Remover silêncios**: corta as partes quietas de um clipe (voz, podcast, tomadas longas).
+- **Esticar clipe**: segure Ctrl (Cmd no Mac) e arraste a borda direita de um clipe de áudio para esticar ou encolher o som sem mudar a altura.
+- **Quantizar áudio**: botão direito no clipe (ou "Quantizar áudio..." na aba Áudio) > Nas batidas de 1/4, 1/8 ou 1/16. O clipe é cortado em cada batida e cada pedaço vai para a grade, sem esticar nada, então os ataques caem exatamente no tempo.
 - **Recuperação após travar**: enquanto houver alterações não salvas, o Imp guarda uma cópia a cada minuto; se ele fechar sem salvar, na próxima abertura oferece recuperar o trabalho.
 - **Grupos de faixas**: botão direito no nome da faixa > "Agrupar com a faixa de baixo" (ou "Mover para o grupo"). O grupo soma as faixas num bus com volume, pan, mudo/solo e efeitos próprios (clique no canal do grupo no mixer e use "+ Efeito").
 - **MIDI learn**: botão direito em qualquer knob de efeito/instrumento, fader ou pan > "Aprender MIDI" e mova um knob do controlador. O mapeamento fica salvo no projeto.

@@ -2,6 +2,8 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/AudioClips.h"
+#include "model/ClipEdit.h"
+#include "model/AudioQuantize.h"
 
 namespace imp
 {
@@ -96,6 +98,57 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
     fadeOutSlider.onValueChange = [this, edit] { edit ([this] (auto& c) { A::setFadeOut (c, fadeOutSlider.getValue()); }); };
     qualityBox.onChange = [this, edit] { edit ([this] (auto& c) { A::setQuality (c, qualityBox.getSelectedId() == 2 ? A::Quality::light : A::Quality::high); }); };
 
+    setupLabel (selectionLabel, {});
+    cutButton.setTooltip (juce::String::fromUTF8 ("Tira o trecho selecionado e junta o resto"));
+    silenceButton.setTooltip (juce::String::fromUTF8 ("Tira o trecho selecionado e deixa o espaço vazio"));
+    keepButton.setTooltip (juce::String::fromUTF8 ("Fica só com o trecho selecionado"));
+    normaliseButton.setTooltip (juce::String::fromUTF8 ("Leva o pico do trecho a -0,3 dB"));
+    reverseRangeButton.setTooltip (juce::String::fromUTF8 ("Toca o trecho de trás para frente"));
+    stripButton.setTooltip (juce::String::fromUTF8 ("Corta as partes quietas do clipe inteiro (abaixo de -45 dB por mais de 0,3 s)"));
+    for (auto c : selectionControls())
+        addChildComponent (c);
+
+    cutButton.onClick       = [this] { applyToSelection ([] (auto& c, auto r) { return ClipEdit::removeRange (c, r, true); }); };
+    silenceButton.onClick   = [this] { applyToSelection ([] (auto& c, auto r) { return ClipEdit::removeRange (c, r, false); }); };
+    keepButton.onClick      = [this] { applyToSelection ([] (auto& c, auto r) { return ClipEdit::keepRange (c, r); }); };
+    quieterButton.onClick   = [this] { applyToSelection ([] (auto& c, auto r) { return ClipEdit::changeGainInRange (c, r, -3.0f); }); };
+    louderButton.onClick    = [this] { applyToSelection ([] (auto& c, auto r) { return ClipEdit::changeGainInRange (c, r, 3.0f); }); };
+    normaliseButton.onClick = [this] { applyToSelection ([] (auto& c, auto r) { return ClipEdit::normaliseRange (c, r); }); };
+    reverseRangeButton.onClick = [this] { applyToSelection ([] (auto& c, auto r) { return ClipEdit::reverseRange (c, r); }); };
+    stripButton.onClick = [this]
+    {
+        if (clip == nullptr) return;
+        state.edit().getUndoManager().beginNewTransaction();
+        auto keep = clip;
+        const int n = ClipEdit::removeSilences (*keep);
+        if (n == 0)
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, juce::String::fromUTF8 ("Remover silêncios"),
+                                                    juce::String::fromUTF8 ("Não achei partes quietas neste clipe."));
+        selection = {};
+        setClip (keep->getParent() != nullptr ? keep.get() : nullptr);
+    };
+
+    quantizeButton.setTooltip (juce::String::fromUTF8 ("Corta o clipe em cada batida e põe cada pedaço na grade"));
+    quantizeButton.onClick = [this]
+    {
+        if (clip == nullptr) return;
+        juce::PopupMenu m;
+        for (auto [label, grid] : { std::pair<const char*, double> { "1/4", 1.0 }, { "1/8", 0.5 }, { "1/16", 0.25 } })
+            m.addItem (juce::String ("Nas batidas de ") + label, [this, grid = grid]
+            {
+                if (clip == nullptr) return;
+                state.edit().getUndoManager().beginNewTransaction();
+                te::WaveAudioClip::Ptr keep = clip;
+                auto pieces = AudioQuantize::quantize (*keep, grid);
+                if (pieces.size() <= 1)
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, juce::String::fromUTF8 ("Quantizar áudio"),
+                                                            juce::String::fromUTF8 ("Não achei batidas para alinhar neste clipe."));
+                refresh();
+                repaint();
+            });
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&quantizeButton));
+    };
+
     watcher.onChange = [this] { refresh(); repaint(); };
     state.addChangeListener (this);
     changeListenerCallback (nullptr);
@@ -111,6 +164,87 @@ void AudioClipEditor::changeListenerCallback (juce::ChangeBroadcaster*)
     auto selected = dynamic_cast<te::WaveAudioClip*> (state.getSelectedClip());
     if (selected != clip.get())
         setClip (selected);
+}
+
+juce::Array<juce::Component*> AudioClipEditor::selectionControls()
+{
+    return { &selectionLabel, &cutButton, &silenceButton, &keepButton, &quieterButton, &louderButton,
+             &normaliseButton, &reverseRangeButton, &stripButton, &quantizeButton };
+}
+
+bool AudioClipEditor::canSelect() const
+{
+    return clip != nullptr && ! A::isLooping (*clip) && ! A::isReversed (*clip);
+}
+
+double AudioClipEditor::sourceTimeAt (float x) const
+{
+    auto area = waveformArea();
+    const double secs = clip != nullptr ? A::getSourceSeconds (*clip) : 0.0;
+    return juce::jlimit (0.0, secs, (x - (float) area.getX()) / (double) std::max (1, area.getWidth()) * secs);
+}
+
+te::TimeRange AudioClipEditor::selectionInEditTime() const
+{
+    if (clip == nullptr || selection.isEmpty())
+        return {};
+    const double ratio = A::getSourceSecondsPerEditSecond (*clip);
+    const auto pos = clip->getPosition();
+    const double from = pos.getOffset().inSeconds() * ratio;
+    auto toEdit = [&] (double src) { return pos.getStart() + te::TimeDuration::fromSeconds ((src - from) / ratio); };
+    return te::TimeRange (toEdit (selection.getStart()), toEdit (selection.getEnd())).getIntersectionWith (pos.time);
+}
+
+void AudioClipEditor::applyToSelection (std::function<te::WaveAudioClip* (te::WaveAudioClip&, te::TimeRange)> fn)
+{
+    if (clip == nullptr || ! canSelect())
+        return;
+    const auto range = selectionInEditTime();
+    if (range.getLength().inSeconds() < 0.005)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, juce::String::fromUTF8 ("Seleção"),
+                                                juce::String::fromUTF8 ("Arraste na forma de onda, dentro da parte que toca, para escolher um trecho."));
+        return;
+    }
+    state.edit().getUndoManager().beginNewTransaction();
+    te::WaveAudioClip::Ptr keep = clip;
+    auto result = fn (*keep, range);
+    selection = {};
+    if (result != nullptr)
+        state.selectClip (result);
+    else if (keep->getParent() == nullptr)
+        state.selectClip (nullptr);
+    refresh();
+    repaint();
+}
+
+void AudioClipEditor::mouseDown (const juce::MouseEvent& e)
+{
+    dragAnchor = -1.0;
+    if (! canSelect() || ! waveformArea().contains (e.getPosition()))
+        return;
+    dragAnchor = sourceTimeAt ((float) e.x);
+    selection = {};
+    repaint();
+}
+
+void AudioClipEditor::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragAnchor < 0.0 || clip == nullptr)
+        return;
+    // Only the part of the file that plays can be selected
+    const double ratio = A::getSourceSecondsPerEditSecond (*clip);
+    const double from = clip->getPosition().getOffset().inSeconds() * ratio;
+    const double to = from + clip->getPosition().getLength().inSeconds() * ratio;
+    const double t = sourceTimeAt ((float) e.x);
+    selection = juce::Range<double>::between (dragAnchor, t).getIntersectionWith ({ from, to });
+    refresh();
+    repaint();
+}
+
+void AudioClipEditor::mouseUp (const juce::MouseEvent&)
+{
+    dragAnchor = -1.0;
 }
 
 void AudioClipEditor::setClip (te::WaveAudioClip* c)
@@ -134,7 +268,10 @@ void AudioClipEditor::setClip (te::WaveAudioClip* c)
              &followButton, &loopButton, &reverseButton, &bpmSlider, &transposeSlider, &gainSlider,
              &fadeInSlider, &fadeOutSlider, &detectButton, &halfButton, &doubleButton, &qualityBox })
         comp->setVisible (has);
+    for (auto comp : selectionControls())
+        comp->setVisible (has);
     emptyLabel.setVisible (! has);
+    selection = {};
 
     refresh();
     resized();
@@ -176,11 +313,26 @@ void AudioClipEditor::refresh()
         info << "  |  " << juce::String (secs * bpm / 60.0, 1) << " tempos  |  velocidade "
              << juce::String (A::getSourceSecondsPerEditSecond (c) * 100.0, 0) << " %";
     infoLabel.setText (info, juce::dontSendNotification);
+
+    const bool selectable = canSelect();
+    const bool hasSelection = selectable && selection.getLength() > 0.005;
+    for (auto b : { &cutButton, &silenceButton, &keepButton, &quieterButton, &louderButton, &normaliseButton, &reverseRangeButton })
+        b->setEnabled (hasSelection);
+    stripButton.setEnabled (! A::isLooping (c));
+    quantizeButton.setEnabled (selectable);
+    juce::String sel;
+    if (! selectable)
+        sel = juce::String::fromUTF8 ("Desligue Repetir e Tocar ao contrário para editar trechos");
+    else if (hasSelection)
+        sel = juce::String::fromUTF8 ("Seleção: ") + juce::String (selectionInEditTime().getLength().inSeconds(), 2) + " s";
+    else
+        sel = juce::String::fromUTF8 ("Arraste na forma de onda para selecionar um trecho");
+    selectionLabel.setText (sel, juce::dontSendNotification);
 }
 
 juce::Rectangle<int> AudioClipEditor::waveformArea() const
 {
-    return getLocalBounds().reduced (10).withTrimmedTop (32).withHeight (std::max (60, getHeight() - 170));
+    return getLocalBounds().reduced (10).withTrimmedTop (32).withHeight (std::max (60, getHeight() - 206));
 }
 
 void AudioClipEditor::paint (juce::Graphics& g)
@@ -221,6 +373,17 @@ void AudioClipEditor::paint (juce::Graphics& g)
 
     g.setColour (Colours::accentBlue);
     thumbnail->drawChannels (g, area.reduced (0, 6), te::TimeRange (te::TimePosition(), te::TimeDuration::fromSeconds (secs)), 1.0f);
+
+    if (! selection.isEmpty())
+    {
+        auto sel = juce::Rectangle<float>::leftTopRightBottom (xForTime (selection.getStart()), (float) area.getY(),
+                                                              xForTime (selection.getEnd()), (float) area.getBottom());
+        g.setColour (Colours::accent.withAlpha (0.25f));
+        g.fillRect (sel);
+        g.setColour (Colours::accent);
+        g.drawVerticalLine ((int) sel.getX(), sel.getY(), sel.getBottom());
+        g.drawVerticalLine ((int) sel.getRight(), sel.getY(), sel.getBottom());
+    }
 
     if (thumbnail->isGeneratingProxy())
     {
@@ -271,5 +434,20 @@ void AudioClipEditor::resized()
     auto row3 = r.removeFromTop (28);
     loopButton.setBounds (row3.removeFromLeft (160));
     reverseButton.setBounds (row3.removeFromLeft (180));
+    row3.removeFromLeft (20);
+    stripButton.setBounds (row3.removeFromLeft (150).withSizeKeepingCentre (150, 26));
+    row3.removeFromLeft (6);
+    quantizeButton.setBounds (row3.removeFromLeft (150).withSizeKeepingCentre (150, 26));
+
+    r.removeFromTop (8);
+    auto row4 = r.removeFromTop (28);
+    for (auto b : { &cutButton, &silenceButton, &keepButton, &quieterButton, &louderButton, &normaliseButton, &reverseRangeButton })
+    {
+        const int w = b == &keepButton ? 110 : (b == &quieterButton || b == &louderButton ? 56 : 90);
+        b->setBounds (row4.removeFromLeft (w).withSizeKeepingCentre (w, 26));
+        row4.removeFromLeft (6);
+    }
+    row4.removeFromLeft (10);
+    selectionLabel.setBounds (row4);
 }
 }
