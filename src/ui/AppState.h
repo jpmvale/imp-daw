@@ -30,7 +30,7 @@ namespace imp
             auto id = t != nullptr ? t->itemID : te::EditItemID();
             if (id == selectedTrack) return;
             selectedTrack = id;
-            if (t != nullptr && getTrackKind (*t) != TrackKind::audio)
+            if (t != nullptr && isMidiTrack (*t))
                 project.routeMidiInputsTo (t);
             sendChangeMessage();
         }
@@ -43,7 +43,7 @@ namespace imp
                     if (t->itemID != selectedTrack)
                     {
                         selectedTrack = t->itemID;
-                        if (getTrackKind (*t) != TrackKind::audio)
+                        if (isMidiTrack (*t))
                             project.routeMidiInputsTo (t);
                     }
 

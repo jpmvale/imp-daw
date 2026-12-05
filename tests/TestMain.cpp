@@ -86,7 +86,8 @@ namespace
         imp::Project project (engine);
         project.createNew (true);
         auto tracks = project.getTracks();
-        check (tracks.size() == 2, "2 faixas no demo");
+        check (tracks.size() == 3, "3 faixas no demo (bateria, synth, retorno)");
+        check (tracks.size() == 3 && imp::getTrackKind (*tracks[2]) == imp::TrackKind::returnBus, "faixa 3 e retorno");
         check (imp::getTrackKind (*tracks[0]) == imp::TrackKind::drums, "faixa 1 e bateria");
         check (imp::getTrackKind (*tracks[1]) == imp::TrackKind::instrument, "faixa 2 e instrumento");
         check (tracks[0]->pluginList.findFirstPluginOfType<te::SamplerPlugin>() != nullptr, "bateria tem sampler");
@@ -126,7 +127,28 @@ namespace
             auto synthOnly = tmp.getChildFile ("synth.wav");
             check (project.exportWav (synthOnly).wasOk(), "export synth ok");
             check (analyse (engine, synthOnly, 0.0, 7.0).rms > 0.005f, "synth faz som");
+
+            // Return track: the reverb send leaves a tail after the last chord
+            check (std::abs (project.getSendDb (*tracks[1], 0) + 12.0f) < 0.1f, "envio do synth para o reverb em -12 dB");
+            check (project.getSendDb (*tracks[0], 0) <= imp::Project::sendOffDb, "bateria sem envio");
+            project.setSendDb (*tracks[1], 0, 0.0f);
+            project.exportWav (synthOnly);
+            const auto wetTail = analyse (engine, synthOnly, 8.2, 9.9).rms;
+            project.setSendDb (*tracks[1], 0, imp::Project::sendOffDb);
+            project.exportWav (synthOnly);
+            const auto dryTail = analyse (engine, synthOnly, 8.2, 9.9).rms;
+            check (wetTail > dryTail * 2.0f, "reverb do retorno soa (cauda " + juce::String (wetTail, 4) + " vs " + juce::String (dryTail, 4) + ")");
+            project.setSendDb (*tracks[1], 0, -12.0f);
             tracks[0]->setMute (false);
+
+            // A second return gets bus B and sends on every track
+            auto delay = project.addReturnTrack (te::DelayPlugin::xmlTypeName, "Delay");
+            check (delay != nullptr && project.getReturnBus (*delay) == 1, "segundo retorno no bus B");
+            check (project.getSend (*tracks[0], 1) != nullptr && project.getSend (*tracks[1], 1) != nullptr, "faixas ganham envio para o novo retorno");
+            check (project.getUserPlugins (*tracks[1]).size() == 1, "envios nao aparecem como plugins");
+            if (delay != nullptr) project.deleteTrack (*delay);
+            check (project.getSend (*tracks[0], 1) == nullptr, "apagar retorno remove os envios");
+            tracks = project.getTracks();
         }
 
         std::cout << "Presets do sintetizador" << std::endl;
@@ -427,8 +449,9 @@ namespace
             res = loaded.load (project.getFile());
             check (res.wasOk(), "abrir: " + res.getErrorMessage());
             auto lt = loaded.getTracks();
-            check (lt.size() == 2, "2 faixas apos abrir");
-            if (lt.size() == 2)
+            check (lt.size() == 3, "3 faixas apos abrir");
+            check (lt.size() == 3 && std::abs (loaded.getSendDb (*lt[1], 0) + 12.0f) < 0.1f, "envio preservado");
+            if (lt.size() == 3)
             {
                 check (imp::getTrackKind (*lt[0]) == imp::TrackKind::drums, "tipo de faixa preservado");
                 check (lt[0]->getName() == "Bateria", "nome preservado");
@@ -439,10 +462,10 @@ namespace
                 check (project.getUserPlugins (*lt[1]).size() == loaded.getUserPlugins (*lt[1]).size(), "plugins preservados");
             }
             check (juce::approximatelyEqual (loaded.getBpm(), 98.0), "BPM preservado");
-            if (lt.size() == 2)
+            if (lt.size() == 3)
                 check (imp::Automation::getParameters (*lt[1])[0]->getCurve().getNumPoints() == 3, "automacao preservada");
             check (imp::Session::getNumScenes (loaded.getEdit()) == 8 && imp::Session::getSceneName (loaded.getEdit(), 0) == "Verso", "cenas preservadas");
-            if (lt.size() == 2)
+            if (lt.size() == 3)
                 check (dynamic_cast<te::StepClip*> (imp::Session::getClip (*lt[0], 1)) != nullptr, "clipes da sessao preservados");
         }
 

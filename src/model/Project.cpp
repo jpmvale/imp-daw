@@ -15,6 +15,7 @@ TrackKind getTrackKind (const te::AudioTrack& t)
     auto k = t.state.getProperty (kindProperty).toString();
     if (k == "drums")  return TrackKind::drums;
     if (k == "audio")  return TrackKind::audio;
+    if (k == "return") return TrackKind::returnBus;
     return TrackKind::instrument;
 }
 
@@ -24,9 +25,16 @@ juce::String getTrackKindName (TrackKind k)
     {
         case TrackKind::drums:      return "drums";
         case TrackKind::audio:      return "audio";
+        case TrackKind::returnBus:  return "return";
         case TrackKind::instrument: break;
     }
     return "instrument";
+}
+
+bool isMidiTrack (const te::AudioTrack& t)
+{
+    auto k = getTrackKind (t);
+    return k == TrackKind::instrument || k == TrackKind::drums;
 }
 
 const std::vector<EffectType>& getBuiltInEffects()
@@ -89,11 +97,12 @@ void Project::prepareEdit()
             edit->getMasterPluginList().insertPlugin (meter, -1, nullptr);
 
     Session::ensureSlots (*edit);
+    ensureSends();
     edit->getTransport().ensureContextAllocated();
 
     // Play the first instrument/drum track from the keyboard by default
     for (auto t : getTracks())
-        if (getTrackKind (*t) != TrackKind::audio)
+        if (isMidiTrack (*t))
             { routeMidiInputsTo (t); break; }
 }
 
@@ -150,6 +159,12 @@ void Project::addDemoContent()
                     seq.addNote (n, te::BeatPosition::fromBeats (bar * 4.0), 3.5_bd, 90, 0, nullptr);
         }
     }
+
+    // A reverb return, with a little of the synth sent to it
+    if (addReturnTrack (te::ReverbPlugin::xmlTypeName, "Reverb") != nullptr)
+        for (auto t : getTracks())
+            if (t->getName() == "Sintetizador")
+                setSendDb (*t, 0, -12.0f);
 
     // Session View: scene 1 plays the same as the arrangement, scene 2 is a busier variation
     Session::ensureSlots (*edit);
@@ -290,6 +305,7 @@ te::AudioTrack* Project::insertTrack (const juce::String& name, TrackKind kind)
     };
     track->setColour (palette[(getTracks().size() - 1) % juce::numElementsInArray (palette)]);
     Session::ensureSlots (*edit, 0);
+    ensureSends();
     return track.get();
 }
 
@@ -355,6 +371,7 @@ void Project::deleteTrack (te::AudioTrack& t)
         midiTargetID = {};
 
     edit->deleteTrack (&t);
+    ensureSends();   // drops sends to a deleted return
 }
 
 juce::Array<te::AudioTrack*> Project::getTracks() const
@@ -463,7 +480,8 @@ te::Clip* Project::addDefaultClip (te::AudioTrack& track, te::BeatPosition start
     {
         case TrackKind::drums:      return addStepClip (track, start, 16_bd);
         case TrackKind::instrument: return addMidiClip (track, start, 16_bd);
-        case TrackKind::audio:      break;
+        case TrackKind::audio:
+        case TrackKind::returnBus:  break;
     }
     return nullptr;
 }
@@ -496,6 +514,109 @@ void Project::deleteClip (te::Clip& clip)
 }
 
 //==============================================================================
+// Return tracks and sends
+te::AudioTrack* Project::addReturnTrack (const juce::String& effectXmlType, const juce::String& name)
+{
+    // First free bus
+    juce::Array<int> used;
+    for (auto r : getReturnTracks())
+        used.add (getReturnBus (*r));
+    int bus = 0;
+    while (used.contains (bus)) ++bus;
+
+    const auto letter = juce::String::charToString ((juce::juce_wchar) ('A' + bus));
+    auto track = insertTrack (name.isNotEmpty() ? name : "Retorno " + letter, TrackKind::returnBus);
+    if (track == nullptr)
+        return nullptr;
+
+    track->setColour (juce::Colour (0xff9aa3b5));
+    edit->setAuxBusName (bus, name.isNotEmpty() ? name : letter);
+
+    if (auto ret = dynamic_cast<te::AuxReturnPlugin*> (edit->getPluginCache().createNewPlugin (te::AuxReturnPlugin::xmlTypeName, {}).get()))
+    {
+        ret->busNumber = bus;
+        track->pluginList.insertPlugin (*ret, 0, nullptr);
+    }
+
+    if (effectXmlType.isNotEmpty())
+        if (auto fx = addEffect (*track, effectXmlType))
+            if (auto reverb = dynamic_cast<te::ReverbPlugin*> (fx))
+            {
+                // Fully wet on a return
+                reverb->setWet (1.0f);
+                reverb->setDry (0.0f);
+            }
+
+    ensureSends();
+    return track;
+}
+
+juce::Array<te::AudioTrack*> Project::getReturnTracks() const
+{
+    juce::Array<te::AudioTrack*> result;
+    for (auto t : getTracks())
+        if (getTrackKind (*t) == TrackKind::returnBus)
+            result.add (t);
+    return result;
+}
+
+int Project::getReturnBus (te::AudioTrack& track) const
+{
+    if (auto ret = track.pluginList.findFirstPluginOfType<te::AuxReturnPlugin>())
+        return ret->busNumber.get();
+    return -1;
+}
+
+te::AuxSendPlugin* Project::getSend (te::AudioTrack& track, int bus) const
+{
+    for (auto p : track.pluginList.getPluginsOfType<te::AuxSendPlugin>())
+        if (p->getBusNumber() == bus)
+            return p;
+    return nullptr;
+}
+
+float Project::getSendDb (te::AudioTrack& track, int bus) const
+{
+    if (auto s = getSend (track, bus))
+        return std::max (sendOffDb, s->getGainDb());
+    return sendOffDb;
+}
+
+void Project::setSendDb (te::AudioTrack& track, int bus, float db)
+{
+    if (auto s = getSend (track, bus))
+        s->setGainDb (juce::jlimit (sendOffDb, 6.0f, db));
+}
+
+void Project::ensureSends()
+{
+    juce::Array<int> busses;
+    for (auto r : getReturnTracks())
+        if (auto b = getReturnBus (*r); b >= 0)
+            busses.add (b);
+
+    for (auto t : getTracks())
+    {
+        if (getTrackKind (*t) == TrackKind::returnBus)
+            continue;
+
+        // Remove sends whose return is gone
+        for (auto p : t->pluginList.getPluginsOfType<te::AuxSendPlugin>())
+            if (! busses.contains (p->getBusNumber()))
+                p->deleteFromParent();
+
+        for (auto b : busses)
+            if (getSend (*t, b) == nullptr)
+                if (auto send = dynamic_cast<te::AuxSendPlugin*> (edit->getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
+                {
+                    send->busNumber = b;
+                    t->pluginList.insertPlugin (*send, -1, nullptr);   // after the fader: post-fader send
+                    send->setGainDb (sendOffDb);
+                }
+    }
+}
+
+//==============================================================================
 te::Plugin* Project::addEffect (te::AudioTrack& track, const juce::String& xmlTypeName)
 {
     auto plugin = edit->getPluginCache().createNewPlugin (xmlTypeName, {});
@@ -515,7 +636,8 @@ juce::Array<te::Plugin*> Project::getUserPlugins (te::AudioTrack& track) const
 {
     juce::Array<te::Plugin*> result;
     for (auto p : track.pluginList.getPlugins())
-        if (p != track.getVolumePlugin() && p != track.getLevelMeterPlugin())
+        if (p != track.getVolumePlugin() && p != track.getLevelMeterPlugin()
+            && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr)
             result.add (p);
     return result;
 }
