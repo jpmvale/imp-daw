@@ -133,8 +133,10 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
     {
         if (clip == nullptr) return;
         juce::PopupMenu m;
-        for (auto [label, grid] : { std::pair<const char*, double> { "1/4", 1.0 }, { "1/8", 0.5 }, { "1/16", 0.25 } })
-            m.addItem (juce::String ("Nas batidas de ") + label, [this, grid = grid]
+        struct Grid { const char* label; double beats; };
+        static const Grid grids[] = { { "1/4", 1.0 }, { "1/8", 0.5 }, { "1/16", 0.25 } };
+        for (auto& g : grids)
+            m.addItem (juce::String ("Nas batidas de ") + g.label, [this, grid = g.beats]
             {
                 if (clip == nullptr) return;
                 state.edit().getUndoManager().beginNewTransaction();

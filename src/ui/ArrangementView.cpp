@@ -1115,8 +1115,10 @@ void TrackLanes::showClipMenu (te::Clip& clip)
         m.addSubMenu ("Fatiar em pads", slices);
 
         juce::PopupMenu quantize;
-        for (auto [label, grid] : { std::pair<const char*, double> { "1/4", 1.0 }, { "1/8", 0.5 }, { "1/16", 0.25 } })
-            quantize.addItem (juce::String ("Nas batidas de ") + label, [&state, w, grid = grid]
+        struct Grid { const char* label; double beats; };
+        static const Grid grids[] = { { "1/4", 1.0 }, { "1/8", 0.5 }, { "1/16", 0.25 } };
+        for (auto& g : grids)
+            quantize.addItem (juce::String ("Nas batidas de ") + g.label, [&state, w, grid = g.beats]
             {
                 state.edit().getUndoManager().beginNewTransaction();
                 auto pieces = AudioQuantize::quantize (*w, grid);
