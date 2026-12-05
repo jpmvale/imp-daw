@@ -4,6 +4,7 @@
 #include "model/Session.h"
 #include "model/ClipEdit.h"
 #include "model/Timeline.h"
+#include "ui/ShortcutEditor.h"
 
 namespace imp
 {
@@ -331,57 +332,73 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
 {
     const auto mods = k.getModifiers();
     const int code = k.getKeyCode();
+    auto id = shortcuts.getCommandFor (k);
+
+    // Usual alternatives that aren't listed as their own shortcut
+    if (id.isEmpty() && code == juce::KeyPress::backspaceKey && ! mods.isAnyModifierKeyDown()) id = "delete";
+    if (id.isEmpty() && mods.isCommandDown() && ! mods.isShiftDown() && (code == 'Y' || code == 'y')) id = "redo";
+
+    return id.isNotEmpty() && runCommand (id);
+}
+
+bool MainComponent::runCommand (const juce::String& id)
+{
     auto& t = project.getTransport();
-
-    if (code == juce::KeyPress::spaceKey)
+    auto& edit = project.getEdit();
+    auto jumpToMarker = [&] (bool next)
     {
-        if (t.isPlaying()) { t.stop (false, false); Session::stopAll (project.getEdit()); }
-        else               t.play (false);
-        return true;
-    }
-    if ((code == 'B' || code == 'b') && ! mods.isCommandDown()) { toggleBrowser(); return true; }
-    if (code == juce::KeyPress::tabKey && ! mods.isAnyModifierKeyDown())
-    {
-        state->showSession (! state->isSessionShowing());
-        return true;
-    }
-    if (code == juce::KeyPress::homeKey) { t.setPosition (te::TimePosition()); return true; }
-    if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey) { deleteSelection(); return true; }
-
-    if (mods.isCommandDown())
-    {
-        if (code == 'Z' && mods.isShiftDown()) { project.getUndoManager().redo(); return true; }
-        if (code == 'Z') { project.getUndoManager().undo(); return true; }
-        if (code == 'Y') { project.getUndoManager().redo(); return true; }
-        if (code == 'S' && mods.isShiftDown()) { saveProjectAs(); return true; }
-        if (code == 'S') { saveProject(); return true; }
-        if (code == 'O') { openProject(); return true; }
-        if (code == 'N') { newProject(); return true; }
-        if (code == 'E') { exportAudio (false); return true; }
-        if (code == 'T') { addTrackMenu(); return true; }
-        if (code == 'D') { duplicateSelection(); return true; }
-        if (code == 'J') { joinSelection(); return true; }
-        return false;
-    }
-
-    if (code == 'S' || code == 's') { splitSelection(); return true; }
-    if (code == 'R' || code == 'r') { if (t.isRecording()) t.stop (false, false); else t.record (false, true); return true; }
-    if (code == 'L' || code == 'l') { project.setLooping (! project.isLooping()); return true; }
-    if (code == 'P' || code == 'p') { project.setPunchInOut (! project.isPunchInOut()); return true; }
-    if (code == 'K' || code == 'k') { addMarkerAtPlayhead(); return true; }
-    if (code == juce::KeyPress::pageUpKey || code == juce::KeyPress::pageDownKey)
-    {
-        auto& edit = project.getEdit();
         const double now = edit.tempoSequence.toBeats (t.getPosition()).inBeats();
-        const double target = code == juce::KeyPress::pageDownKey ? Timeline::getNextMarkerBeat (edit, now)
-                                                                  : Timeline::getPreviousMarkerBeat (edit, now - (t.isPlaying() ? 0.5 : 0.0));
+        const double target = next ? Timeline::getNextMarkerBeat (edit, now)
+                                   : Timeline::getPreviousMarkerBeat (edit, now - (t.isPlaying() ? 0.5 : 0.0));
         if (target >= 0.0) t.setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (target)));
-        else if (code == juce::KeyPress::pageUpKey) t.setPosition (te::TimePosition());
-        return true;
+        else if (! next)   t.setPosition (te::TimePosition());
+    };
+
+    if (id == "play")
+    {
+        if (t.isPlaying()) { t.stop (false, false); Session::stopAll (edit); }
+        else               t.play (false);
     }
-    if (code == 'M' || code == 'm') { project.setMetronome (! project.isMetronomeOn()); return true; }
-    if (code >= '1' && code <= '5') { tabs->setCurrentTabIndex (code - '1'); return true; }
-    return false;
+    else if (id == "toStart")    t.setPosition (te::TimePosition());
+    else if (id == "record")     { if (t.isRecording()) t.stop (false, false); else t.record (false, true); }
+    else if (id == "loop")       project.setLooping (! project.isLooping());
+    else if (id == "punch")      project.setPunchInOut (! project.isPunchInOut());
+    else if (id == "metronome")  project.setMetronome (! project.isMetronomeOn());
+    else if (id == "addMarker")  addMarkerAtPlayhead();
+    else if (id == "prevMarker") jumpToMarker (false);
+    else if (id == "nextMarker") jumpToMarker (true);
+    else if (id == "undo")       project.getUndoManager().undo();
+    else if (id == "redo")       project.getUndoManager().redo();
+    else if (id == "duplicate")  duplicateSelection();
+    else if (id == "split")      splitSelection();
+    else if (id == "join")       joinSelection();
+    else if (id == "delete")     deleteSelection();
+    else if (id == "new")        newProject();
+    else if (id == "open")       openProject();
+    else if (id == "save")       saveProject();
+    else if (id == "saveAs")     saveProjectAs();
+    else if (id == "export")     exportAudio (false);
+    else if (id == "addTrack")   addTrackMenu();
+    else if (id == "browser")    toggleBrowser();
+    else if (id == "session")    state->showSession (! state->isSessionShowing());
+    else if (id.startsWith ("tab"))
+    {
+        const juce::StringArray tabIds { "tabPiano", "tabSteps", "tabAudio", "tabMixer", "tabDevices" };
+        if (auto i = tabIds.indexOf (id); i >= 0) tabs->setCurrentTabIndex (i);
+    }
+    else return false;
+    return true;
+}
+
+void MainComponent::showShortcutEditor()
+{
+    juce::DialogWindow::LaunchOptions o;
+    o.dialogTitle = "Atalhos do teclado";
+    o.dialogBackgroundColour = Colours::panel;
+    o.content.setOwned (new ShortcutEditor (shortcuts));
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    o.launchAsync();
 }
 
 //==============================================================================
@@ -403,12 +420,11 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         m.addItem (i);
     };
     juce::ignoreUnused (cmd);
-    const juce::String mod = (juce::SystemStats::getOperatingSystemType() & juce::SystemStats::MacOSX) != 0 ? juce::String::fromUTF8 ("\xe2\x8c\x98") : "Ctrl+";
 
     if (index == 0)
     {
-        item ("Novo projeto", mod + "N", [this] { newProject(); });
-        item ("Abrir...", mod + "O", [this] { openProject(); });
+        item ("Novo projeto", shortcuts.describe ("new"), [this] { newProject(); });
+        item ("Abrir...", shortcuts.describe ("open"), [this] { openProject(); });
 
         juce::PopupMenu recent;
         for (auto& f : getRecentFiles())
@@ -417,10 +433,10 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addSubMenu ("Abrir recente", recent);
 
         m.addSeparator();
-        item ("Salvar", mod + "S", [this] { saveProject(); });
-        item ("Salvar como...", mod + "Shift+S", [this] { saveProjectAs(); });
+        item ("Salvar", shortcuts.describe ("save"), [this] { saveProject(); });
+        item ("Salvar como...", shortcuts.describe ("saveAs"), [this] { saveProjectAs(); });
         m.addSeparator();
-        item ("Exportar (áudio, stems ou MIDI)..."_u, mod + "E", [this] { exportAudio (false); });
+        item ("Exportar (áudio, stems ou MIDI)..."_u, shortcuts.describe ("export"), [this] { exportAudio (false); });
         item ("Exportar só o trecho do loop..."_u, {}, [this] { exportAudio (true); });
         item ("Importar áudio ou MIDI..."_u, {}, [this] { importAudio(); });
         m.addSeparator();
@@ -433,24 +449,24 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
     else if (index == 1)
     {
         auto& um = project.getUndoManager();
-        item ("Desfazer", mod + "Z", [&um] { um.undo(); }, um.canUndo());
-        item ("Refazer", mod + "Shift+Z", [&um] { um.redo(); }, um.canRedo());
+        item ("Desfazer", shortcuts.describe ("undo"), [&um] { um.undo(); }, um.canUndo());
+        item ("Refazer", shortcuts.describe ("redo"), [&um] { um.redo(); }, um.canRedo());
         m.addSeparator();
         const bool hasClip = state->getSelectedClip() != nullptr;
-        item ("Duplicar clipe", mod + "D", [this] { duplicateSelection(); }, hasClip);
-        item ("Dividir na agulha", "S", [this] { splitSelection(); }, hasClip || state->getSelectedTrack() != nullptr);
-        item ("Juntar com o próximo clipe"_u, mod + "J", [this] { joinSelection(); }, hasClip);
-        item ("Apagar clipe", "Delete", [this] { deleteSelection(); }, hasClip);
+        item ("Duplicar clipe", shortcuts.describe ("duplicate"), [this] { duplicateSelection(); }, hasClip);
+        item ("Dividir na agulha", shortcuts.describe ("split"), [this] { splitSelection(); }, hasClip || state->getSelectedTrack() != nullptr);
+        item ("Juntar com o próximo clipe"_u, shortcuts.describe ("join"), [this] { joinSelection(); }, hasClip);
+        item ("Apagar clipe", shortcuts.describe ("delete"), [this] { deleteSelection(); }, hasClip);
         m.addSeparator();
-        item ("Adicionar marcador de seção na agulha"_u, "K", [this] { addMarkerAtPlayhead(); });
+        item ("Adicionar marcador de seção na agulha"_u, shortcuts.describe ("addMarker"), [this] { addMarkerAtPlayhead(); });
         auto& t = project.getTransport();
-        item ("Ir para o marcador anterior", "PgUp", [this, &t]
+        item ("Ir para o marcador anterior", shortcuts.describe ("prevMarker"), [this, &t]
         {
             auto& edit = project.getEdit();
             const double b = Timeline::getPreviousMarkerBeat (edit, edit.tempoSequence.toBeats (t.getPosition()).inBeats());
             t.setPosition (b >= 0.0 ? edit.tempoSequence.toTime (te::BeatPosition::fromBeats (b)) : te::TimePosition());
         });
-        item ("Ir para o próximo marcador"_u, "PgDn", [this, &t]
+        item ("Ir para o próximo marcador"_u, shortcuts.describe ("nextMarker"), [this, &t]
         {
             auto& edit = project.getEdit();
             const double b = Timeline::getNextMarkerBeat (edit, edit.tempoSequence.toBeats (t.getPosition()).inBeats());
@@ -462,16 +478,16 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
     {
         const bool sessionShowing = state->isSessionShowing();
         juce::PopupMenu::Item a ("Arranjo (linha do tempo)");
-        a.setTicked (! sessionShowing); a.shortcutKeyDescription = "Tab";
+        a.setTicked (! sessionShowing); a.shortcutKeyDescription = shortcuts.describe ("session");
         a.setAction ([this] { state->showSession (false); });
         m.addItem (a);
         juce::PopupMenu::Item sv ("Session View (clipes e cenas)"_u);
-        sv.setTicked (sessionShowing); sv.shortcutKeyDescription = "Tab";
+        sv.setTicked (sessionShowing); sv.shortcutKeyDescription = shortcuts.describe ("session");
         sv.setAction ([this] { state->showSession (true); });
         m.addItem (sv);
         m.addSeparator();
         juce::PopupMenu::Item b ("Navegador de sons");
-        b.setTicked (browserVisible); b.shortcutKeyDescription = "B";
+        b.setTicked (browserVisible); b.shortcutKeyDescription = shortcuts.describe ("browser");
         b.setAction ([this] { toggleBrowser(); });
         m.addItem (b);
         m.addSeparator();
@@ -502,13 +518,11 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
     }
     else if (index == 5)
     {
-        item ("Atalhos do teclado", {}, [mod]
+        item ("Atalhos do teclado (mudar)...", {}, [this] { showShortcutEditor(); });
+        item ("Dicas de uso", {}, []
         {
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Atalhos",
-                juce::String::fromUTF8 ("Espaço: tocar / pausar\nHome: voltar ao início\nR: gravar\nL: loop\nM: metrônomo\n1-5: trocar de aba\n")
-                + mod + "Z / " + mod + "Shift+Z: desfazer / refazer\n" + mod + "D: duplicar clipe\nDelete: apagar clipe ou nota\n"
-                + mod + "S: salvar\n" + mod + "E: exportar\n" + mod + "T: nova faixa\n\n"
-                + juce::String::fromUTF8 ("Linha do tempo: clique duplo numa faixa cria um clipe; arraste para mover, a borda direita para mudar o tamanho; Alt desliga o ímã.\n"
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Dicas",
+                juce::String::fromUTF8 ("Linha do tempo: clique duplo numa faixa cria um clipe; arraste para mover, a borda direita para mudar o tamanho; Alt desliga o ímã.\n"
                   "Piano roll: clique cria nota, arraste move, borda direita muda a duração, clique direito ou duplo apaga.\n"
                   "Régua: clique move o cursor; arraste na faixa de cima marca o loop.\n"
                   "B: mostra/esconde o navegador de sons (clique ouve, arraste para uma faixa ou slot).\n"

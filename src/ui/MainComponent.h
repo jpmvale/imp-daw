@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "model/Shortcuts.h"
 #include "ui/AppState.h"
 #include "model/Exporter.h"
 #include "ui/TransportBar.h"
@@ -86,6 +87,9 @@ namespace imp
         void splitSelection();
         void joinSelection();
         void addMarkerAtPlayhead();
+        bool runCommand (const juce::String& id);
+        void showShortcutEditor();
+        Shortcuts shortcuts;
         void updateMainView();
         void toggleBrowser();
         void addFileFromBrowser (const juce::File&);

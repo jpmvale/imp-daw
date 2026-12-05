@@ -73,6 +73,7 @@ set(CORE_SOURCES
     src/model/Takes.cpp
     src/model/MidiEdit.cpp
     src/model/Timeline.cpp
+    src/model/Shortcuts.cpp
 )
 
 set(UI_SOURCES
@@ -88,6 +89,7 @@ set(UI_SOURCES
     src/ui/MixerView.cpp
     src/ui/DeviceChainView.cpp
     src/ui/MainComponent.cpp
+    src/ui/ShortcutEditor.cpp
 )
 
 juce_add_gui_app(Imp

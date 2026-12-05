@@ -14,6 +14,7 @@
 #include "model/Takes.h"
 #include "model/MidiEdit.h"
 #include "model/Timeline.h"
+#include "model/Shortcuts.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -1239,6 +1240,38 @@ namespace
                 if (dynamic_cast<te::FourOscPlugin*> (pl) != nullptr) back = ! pl->isFrozen();
             check (back, "sintetizador volta a funcionar");
             check (p.setFrozen (*synth, true).wasOk() && p.setFrozen (*synth, false).wasOk() && ! p.isFrozen (*synth), "descongelar");
+        }
+
+        std::cout << "Atalhos configuraveis" << std::endl;
+        {
+            auto file = tmp.getChildFile ("atalhos.xml");
+            file.deleteFile();
+            using KP = juce::KeyPress;
+            const auto cmdMod = juce::ModifierKeys::commandModifier;
+            imp::Shortcuts sc (file);
+            check (sc.getCommandFor (KP ('S')) == "split" && sc.getCommandFor (KP ('s', cmdMod, 0)) == "save"
+                   && sc.getCommandFor (KP ('S', cmdMod | juce::ModifierKeys::shiftModifier, 0)) == "saveAs"
+                   && sc.getCommandFor (KP (KP::spaceKey)) == "play" && sc.getCommandFor (KP ('q')).isEmpty(), "atalhos padrao");
+            check (imp::Shortcuts::describe (KP (KP::spaceKey)) == juce::String::fromUTF8 ("Espaço") && imp::Shortcuts::describe (KP ('k')) == "K",
+                   "nomes das teclas");
+            juce::StringArray ids;
+            for (auto& c : imp::Shortcuts::getCommands())
+            {
+                check (sc.findConflict (c.defaultKey, c.id).isEmpty(), "padrao sem conflito: " + c.id);
+                ids.add (c.id);
+            }
+            const auto other = sc.setKey ("addMarker", KP ('m'));
+            check (other == "metronome" && sc.getCommandFor (KP ('M')) == "addMarker" && ! sc.getKey ("metronome").isValid()
+                   && sc.getCommandFor (KP ('K')).isEmpty(), "trocar o atalho tira de quem tinha");
+            sc.setKey ("metronome", KP ('n'));
+            check (! sc.isDefault ("metronome") && file.existsAsFile(), "escolhas salvas");
+            imp::Shortcuts again (file);
+            check (again.getCommandFor (KP ('M')) == "addMarker" && again.getCommandFor (KP ('N')) == "metronome", "atalhos voltam ao abrir o Imp");
+            again.resetToDefaults();
+            imp::Shortcuts third (file);
+            check (third.getCommandFor (KP ('M')) == "metronome" && third.getCommandFor (KP ('K')) == "addMarker", "restaurar os padroes");
+            sc.setKey ("split", KP ('s'));
+            check (sc.isDefault ("split"), "voltar ao padrao nao guarda nada");
         }
 
         std::cout << "Grooves, progressoes e loops" << std::endl;
