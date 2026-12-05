@@ -1,6 +1,7 @@
 #include "model/Project.h"
 #include "model/Session.h"
 #include "model/AudioClips.h"
+#include "model/Exporter.h"
 #include "model/SynthPresets.h"
 
 namespace imp
@@ -245,42 +246,9 @@ te::TimeDuration Project::getSongLength() const
 
 juce::Result Project::exportWav (const juce::File& f, bool loopOnly)
 {
-    auto& transport = edit->getTransport();
-    transport.stop (false, true);
-
-    te::TimeRange range;
-    if (loopOnly && ! transport.getLoopRange().isEmpty())
-        range = transport.getLoopRange();
-    else
-        range = { te::TimePosition(), getSongLength() };
-
-    if (range.isEmpty())
-        return juce::Result::fail (juce::String::fromUTF8 ("O projeto está vazio."));
-
-    juce::WavAudioFormat wav;
-    te::Renderer::Parameters params (*edit);
-    params.destFile = f.withFileExtension (".wav");
-    params.audioFormat = &wav;
-    params.bitDepth = 24;
-    params.time = range;
-    params.endAllowance = 2s;
-    params.usePlugins = true;
-    params.useMasterPlugins = true;
-    params.canRenderInMono = false;
-    params.checkNodesForAudio = false;
-
-    // Render every track
-    juce::BigInteger tracks;
-    tracks.setRange (0, te::getAllTracks (*edit).size(), true);
-    params.tracksToDo = tracks;
-
-    params.destFile.deleteFile();
-    auto result = te::Renderer::renderToFile ("Exportar", params);
-
-    if (! result.existsAsFile())
-        return juce::Result::fail (juce::String::fromUTF8 ("A exportação falhou."));
-
-    return juce::Result::ok();
+    Export::Settings settings;
+    settings.loopOnly = loopOnly;
+    return Export::render (*this, f, settings);
 }
 
 //==============================================================================

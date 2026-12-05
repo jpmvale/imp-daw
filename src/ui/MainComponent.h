@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "ui/AppState.h"
+#include "model/Exporter.h"
 #include "ui/TransportBar.h"
 #include "ui/ArrangementView.h"
 #include "ui/SessionView.h"
@@ -40,6 +41,7 @@ namespace imp
         void saveProject (std::function<void (bool)> done = nullptr);
         void saveProjectAs (std::function<void (bool)> done = nullptr);
         void exportAudio (bool loopOnly);
+        void runExport (Export::Settings);
         void showAudioSettings();
         void showPluginScanner();
         void addTrackMenu();
@@ -62,6 +64,7 @@ namespace imp
         std::unique_ptr<juce::StretchableLayoutResizerBar> divider;
         juce::TooltipWindow tooltips { this, 600 };
         std::shared_ptr<juce::FileChooser> chooser;
+        Export::Settings lastExport;   // the export dialog remembers its choices
 
         PianoRoll* pianoRoll = nullptr;
         StepSequencerView* stepSeq = nullptr;

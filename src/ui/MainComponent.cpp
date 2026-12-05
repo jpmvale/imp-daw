@@ -301,7 +301,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         item ("Salvar", mod + "S", [this] { saveProject(); });
         item ("Salvar como...", mod + "Shift+S", [this] { saveProjectAs(); });
         m.addSeparator();
-        item ("Exportar música em WAV..."_u, mod + "E", [this] { exportAudio (false); });
+        item ("Exportar (áudio, stems ou MIDI)..."_u, mod + "E", [this] { exportAudio (false); });
         item ("Exportar só o trecho do loop..."_u, {}, [this] { exportAudio (true); });
         item ("Importar áudio ou MIDI..."_u, {}, [this] { importAudio(); });
         m.addSeparator();
@@ -368,7 +368,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Atalhos",
                 juce::String::fromUTF8 ("Espaço: tocar / pausar\nHome: voltar ao início\nR: gravar\nL: loop\nM: metrônomo\n1-5: trocar de aba\n")
                 + mod + "Z / " + mod + "Shift+Z: desfazer / refazer\n" + mod + "D: duplicar clipe\nDelete: apagar clipe ou nota\n"
-                + mod + "S: salvar\n" + mod + "E: exportar WAV\n" + mod + "T: nova faixa\n\n"
+                + mod + "S: salvar\n" + mod + "E: exportar\n" + mod + "T: nova faixa\n\n"
                 + juce::String::fromUTF8 ("Linha do tempo: clique duplo numa faixa cria um clipe; arraste para mover, a borda direita para mudar o tamanho; Alt desliga o ímã.\n"
                   "Piano roll: clique cria nota, arraste move, borda direita muda a duração, clique direito ou duplo apaga.\n"
                   "Régua: clique move o cursor; arraste na faixa de cima marca o loop.\n"
@@ -492,23 +492,96 @@ void MainComponent::saveProjectAs (std::function<void (bool)> done)
 
 void MainComponent::exportAudio (bool loopOnly)
 {
+    auto formats = Export::getAvailableFormats (project.engine);
+    auto w = std::make_shared<juce::AlertWindow> ("Exportar", "", juce::MessageBoxIconType::NoIcon, this);
+
+    w->addComboBox ("what", { "Música inteira"_u, "Só o trecho do loop"_u }, "O que");
+    w->addComboBox ("format", {}, "Formato");
+    w->addComboBox ("files", { "Um arquivo com a mixagem"_u, "Uma faixa por arquivo (stems)"_u }, "Arquivos");
+
+    auto whatBox = w->getComboBoxComponent ("what");
+    auto formatBox = w->getComboBoxComponent ("format");
+    auto filesBox = w->getComboBoxComponent ("files");
+
+    for (int i = 0; i < formats.size(); ++i)
+        formatBox->addItem (Export::getFormatName (formats[i]), i + 1);
+
+    whatBox->setSelectedItemIndex (loopOnly || (lastExport.loopOnly && project.isLooping()) ? 1 : 0);
+    whatBox->setItemEnabled (2, ! project.getTransport().getLoopRange().isEmpty());
+    formatBox->setSelectedItemIndex (juce::jmax (0, formats.indexOf (lastExport.format)));
+    filesBox->setSelectedItemIndex (lastExport.stems ? 1 : 0);
+
+    auto normalise = std::make_shared<juce::ToggleButton> ("Normalizar o volume (pico em -0,3 dB)"_u);
+    normalise->setToggleState (lastExport.normalise, juce::dontSendNotification);
+    normalise->setName ({});   // AlertWindow would show the name as a label above it
+    normalise->setSize (320, 24);
+    w->addCustomComponent (normalise.get());
+
+    // MIDI is always one file of notes: the other options don't apply
+    auto updateEnabled = [formatBox, filesBox, normalise, formats]
+    {
+        const bool midi = formats[formatBox->getSelectedItemIndex()] == Export::Format::midi;
+        filesBox->setEnabled (! midi);
+        normalise->setEnabled (! midi);
+    };
+    formatBox->onChange = updateEnabled;
+    updateEnabled();
+
+    w->addButton ("Exportar...", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, normalise, formats] (int r)
+    {
+        if (r != 1)
+            return;
+
+        Export::Settings s;
+        s.loopOnly = w->getComboBoxComponent ("what")->getSelectedItemIndex() == 1;
+        s.format = formats[juce::jmax (0, w->getComboBoxComponent ("format")->getSelectedItemIndex())];
+        s.stems = s.format != Export::Format::midi && w->getComboBoxComponent ("files")->getSelectedItemIndex() == 1;
+        s.normalise = normalise->getToggleState();
+        lastExport = s;
+
+        // Let the dialog close before the file chooser opens
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this), s]
+        {
+            if (safe != nullptr)
+                safe->runExport (s);
+        });
+    }));
+}
+
+void MainComponent::runExport (Export::Settings s)
+{
     auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
-    chooser = std::make_shared<juce::FileChooser> ("Exportar WAV", dir.getChildFile (project.getName() + ".wav"), "*.wav");
-    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
-                          [this, loopOnly] (const juce::FileChooser& fc)
+    const auto ext = Export::getFileExtension (s.format);
+    const auto title = s.stems ? "Exportar stems (escolha o nome da pasta)"_u : "Exportar"_u;
+    const auto suggested = project.getName() + (s.stems ? juce::String (" - stems") : ext);
+
+    chooser = std::make_shared<juce::FileChooser> (title, dir.getChildFile (suggested), s.stems ? juce::String() : "*" + ext);
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | (s.stems ? 0 : juce::FileBrowserComponent::warnAboutOverwriting),
+                          [this, s, ext] (const juce::FileChooser& fc)
     {
         auto f = fc.getResult();
         if (f == juce::File()) return;
-        auto r = project.exportWav (f, loopOnly);
+
+        // Stems go into a folder named after what was typed
+        auto dest = s.stems ? f.getParentDirectory().getChildFile (f.getFileNameWithoutExtension()) : f.withFileExtension (ext);
+
+        juce::Array<juce::File> written;
+        auto r = Export::render (project, dest, s, &written);
         if (r.failed())
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Imp", r.getErrorMessage());
-        else
         {
-            auto out = f.withFileExtension (".wav");
-            auto opts = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::InfoIcon, "Imp",
-                                                                       "Exportado para " + out.getFullPathName(), "OK", "Mostrar na pasta", this);
-            juce::AlertWindow::showAsync (opts, [out] (int r2) { if (r2 == 0) out.revealToUser(); });
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Imp", r.getErrorMessage());
+            return;
         }
+
+        auto message = s.stems ? juce::String (written.size()) + " arquivos exportados para a pasta " + dest.getFullPathName()
+                               : "Exportado para " + dest.getFullPathName();
+        auto reveal = s.stems ? (written.isEmpty() ? dest : written.getFirst()) : dest;
+        auto opts = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::InfoIcon, "Imp", message,
+                                                                   "OK", "Mostrar na pasta", this);
+        juce::AlertWindow::showAsync (opts, [reveal] (int r2) { if (r2 == 0) reveal.revealToUser(); });
     });
 }
 

@@ -1,0 +1,42 @@
+#pragma once
+#include "model/Project.h"
+
+namespace imp
+{
+    /** Turning the song into files: the full mix, one file per track (stems) or MIDI.
+        Everything runs synchronously on the message thread (the render shows a progress
+        bar in the app and runs straight through in the tests). */
+    namespace Export
+    {
+        enum class Format { wav, flac, ogg, mp3, midi };
+
+        struct Settings
+        {
+            Format format = Format::wav;
+            bool loopOnly = false;      // only the loop range instead of the whole song
+            bool stems = false;         // one file per track (return tracks included)
+            bool normalise = false;     // peak-normalise each file to normaliseDb
+            float normaliseDb = -0.3f;
+            double sampleRate = 44100.0;
+        };
+
+        /** The formats this build can write (MP3 only if an encoder is available). */
+        juce::Array<Format> getAvailableFormats (te::Engine&);
+        juce::String getFormatName (Format);
+        juce::String getFileExtension (Format);   // with the dot
+
+        /** The time range a render covers: the loop (if asked and set) or the whole song. */
+        te::TimeRange getRange (Project&, bool loopOnly);
+
+        /** Tracks that would produce a stem: tracks with clips, and return tracks that
+            something sends to. */
+        juce::Array<te::AudioTrack*> getStemTracks (Project&);
+
+        /** Renders the song.
+            Without stems, dest is the file to write (its extension is replaced by the format's).
+            With stems, dest is a folder (created if needed) that gets "01 Name.wav" etc.
+            MIDI always writes one file with one MIDI track per instrument/drum track.
+            The files written are added to 'written' if given. */
+        juce::Result render (Project&, const juce::File& dest, const Settings&, juce::Array<juce::File>* written = nullptr);
+    }
+}

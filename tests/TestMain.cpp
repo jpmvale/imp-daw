@@ -6,6 +6,7 @@
 #include "model/Automation.h"
 #include "model/Session.h"
 #include "model/AudioClips.h"
+#include "model/Exporter.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -149,6 +150,131 @@ namespace
             if (delay != nullptr) project.deleteTrack (*delay);
             check (project.getSend (*tracks[0], 1) == nullptr, "apagar retorno remove os envios");
             tracks = project.getTracks();
+        }
+
+        std::cout << "Exportar: formatos, stems e MIDI" << std::endl;
+        {
+            namespace ex = imp::Export;
+            auto formats = ex::getAvailableFormats (engine);
+            check (formats.contains (ex::Format::flac) && formats.contains (ex::Format::ogg) && formats.contains (ex::Format::midi), "FLAC, OGG e MIDI disponiveis");
+
+            for (auto fmt : { ex::Format::flac, ex::Format::ogg, ex::Format::mp3 })
+            {
+                if (! formats.contains (fmt))
+                {
+                    std::cout << "  (" << ex::getFileExtension (fmt) << " indisponivel neste computador)" << std::endl;
+                    continue;
+                }
+                ex::Settings s;
+                s.format = fmt;
+                juce::Array<juce::File> written;
+                auto r = ex::render (project, tmp.getChildFile ("mix.xyz"), s, &written);
+                check (r.wasOk(), "exportar " + ex::getFileExtension (fmt) + ": " + r.getErrorMessage());
+                check (written.size() == 1 && written[0].hasFileExtension (ex::getFileExtension (fmt)), "extensao " + ex::getFileExtension (fmt));
+                auto st = written.isEmpty() ? AudioStats() : analyse (engine, written[0]);
+                check (st.seconds >= 7.9 && st.rms > 0.01f, ex::getFileExtension (fmt) + " tem som (" + juce::String (st.seconds, 2) + " s, rms " + juce::String (st.rms, 4) + ")");
+            }
+
+            {
+                ex::Settings s;
+                s.normalise = true;
+                juce::Array<juce::File> written;
+                check (ex::render (project, tmp.getChildFile ("normal.wav"), s, &written).wasOk(), "exportar normalizado");
+                auto peak = written.isEmpty() ? 0.0f : analyse (engine, written[0]).peak;
+                check (std::abs (juce::Decibels::gainToDecibels (peak) + 0.3f) < 0.1f, "normalizado a -0.3 dB (pico " + juce::String (juce::Decibels::gainToDecibels (peak), 2) + " dB)");
+            }
+
+            // Stems: one file per track plus the reverb return
+            {
+                auto stemTracks = ex::getStemTracks (project);
+                check (stemTracks.size() == 3, "3 stems no demo (bateria, synth, reverb): " + juce::String (stemTracks.size()));
+
+                ex::Settings s;
+                s.stems = true;
+                auto dir = tmp.getChildFile ("stems");
+                juce::Array<juce::File> written;
+                auto r = ex::render (project, dir, s, &written);
+                check (r.wasOk(), "exportar stems: " + r.getErrorMessage());
+                check (written.size() == 3, "3 arquivos de stem");
+                check (dir.getChildFile ("01 Bateria.wav").existsAsFile(), "stem 01 Bateria.wav");
+                check (! tracks[0]->isMuted (false) && ! tracks[1]->isMuted (false) && ! tracks[2]->isMuted (false), "mutes restaurados depois dos stems");
+
+                if (written.size() == 3)
+                {
+                    auto drums = analyse (engine, written[0], 0.0, 7.9);
+                    auto synth = analyse (engine, written[1], 0.0, 7.0);
+                    auto synthTail = analyse (engine, written[1], 8.4, 9.9);
+                    auto reverb = analyse (engine, written[2], 0.0, 9.9);
+                    check (drums.rms > 0.01f, "stem da bateria tem som");
+                    check (synth.rms > 0.005f, "stem do synth tem som");
+                    check (reverb.rms > 0.0005f, "stem do reverb tem som (rms " + juce::String (reverb.rms, 5) + ")");
+                    check (reverb.rms < synth.rms, "stem do reverb so tem o efeito (rms " + juce::String (reverb.rms, 5) + " vs synth " + juce::String (synth.rms, 5) + ")");
+                    // the synth stem is dry: about the same with or without its reverb send
+                    // (the oscillators' free phases make every render a little different)
+                    project.setSendDb (*tracks[1], 0, imp::Project::sendOffDb);
+                    juce::Array<juce::File> dry;
+                    ex::render (project, tmp.getChildFile ("stems-seco"), s, &dry);
+                    project.setSendDb (*tracks[1], 0, -12.0f);
+                    check (dry.size() == 2, "sem envio, sem stem do reverb");
+                    auto dryTail = dry.size() == 2 ? analyse (engine, dry[1], 8.4, 9.9).rms : -1.0f;
+                    check (synthTail.rms < dryTail * 1.3f, "stem do synth e seco (cauda " + juce::String (synthTail.rms, 5) + " vs " + juce::String (dryTail, 5) + ")");
+                    check (analyse (engine, written[2], 8.4, 9.9).rms > 0.0005f, "stem do reverb tem a cauda");
+                }
+
+                // A muted track is left out
+                tracks[0]->setMute (true);
+                check (ex::getStemTracks (project).size() == 2, "faixa muda nao vira stem");
+                tracks[0]->setMute (false);
+
+                // Without any send the return has nothing to export
+                project.setSendDb (*tracks[1], 0, imp::Project::sendOffDb);
+                check (ex::getStemTracks (project).size() == 2, "retorno sem envio nao vira stem");
+                project.setSendDb (*tracks[1], 0, -12.0f);
+            }
+
+            // MIDI: one MIDI track per instrument/drum track
+            {
+                ex::Settings s;
+                s.format = ex::Format::midi;
+                juce::Array<juce::File> written;
+                auto r = ex::render (project, tmp.getChildFile ("notas"), s, &written);
+                check (r.wasOk(), "exportar MIDI: " + r.getErrorMessage());
+                check (written.size() == 1 && written[0].hasFileExtension (".mid"), "arquivo .mid");
+
+                juce::MidiFile mf;
+                if (written.size() == 1)
+                {
+                    juce::FileInputStream in (written[0]);
+                    mf.readFrom (in);
+                }
+                check (mf.getNumTracks() == 3, "MIDI com faixa de tempo + 2 faixas: " + juce::String (mf.getNumTracks()));
+
+                if (mf.getNumTracks() == 3)
+                {
+                    auto countNotes = [] (const juce::MidiMessageSequence& seq, int& channel, juce::String& name, double& first)
+                    {
+                        int n = 0; first = -1;
+                        for (auto e : seq)
+                        {
+                            if (e->message.isNoteOn()) { ++n; channel = e->message.getChannel(); if (first < 0) first = e->message.getTimeStamp(); }
+                            if (e->message.isTrackNameEvent()) name = e->message.getTextFromTextMetaEvent();
+                        }
+                        return n;
+                    };
+                    int drumCh = 0, synthCh = 0; juce::String drumName, synthName; double drumFirst, synthFirst;
+                    auto drumNotes = countNotes (*mf.getTrack (1), drumCh, drumName, drumFirst);
+                    auto synthNotes = countNotes (*mf.getTrack (2), synthCh, synthName, synthFirst);
+                    check (drumName == "Bateria" && synthName == tracks[1]->getName(), "nomes das faixas MIDI (" + drumName + ", " + synthName + ")");
+                    check (drumNotes > 16 && drumCh == 10, "bateria no canal 10 (" + juce::String (drumNotes) + " notas, canal " + juce::String (drumCh) + ")");
+                    check (synthNotes == 12 && synthCh == 1, "12 notas do synth no canal 1 (" + juce::String (synthNotes) + ", canal " + juce::String (synthCh) + ")");
+                    check (std::abs (drumFirst) < 1.0, "primeira batida no tick 0 (" + juce::String (drumFirst) + ")");
+                    check (mf.getTimeFormat() == 960, "960 ticks por seminima");
+
+                    juce::MidiMessageSequence tempo;
+                    mf.findAllTempoEvents (tempo);
+                    check (tempo.getNumEvents() >= 1 && std::abs (tempo.getEventPointer (0)->message.getTempoSecondsPerQuarterNote() - 0.5) < 1e-6, "tempo 120 BPM no MIDI");
+                }
+            }
         }
 
         std::cout << "Presets do sintetizador" << std::endl;

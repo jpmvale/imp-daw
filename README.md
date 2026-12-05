@@ -23,7 +23,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Gravação** de MIDI e áudio nas faixas armadas (botão R da faixa + Gravar).
 - **Transporte**: play, stop, gravar, loop (arraste na régua), metrônomo, BPM.
 - **Salvar e abrir** projetos (`.impdaw`), desfazer/refazer, arquivos recentes.
-- **Exportar** a música inteira ou só o loop em WAV 24 bits.
+- **Exportar** a música inteira ou só o loop (Arquivo > Exportar): WAV ou FLAC 24 bits, OGG, MP3 (se o [LAME](https://lame.sourceforge.io) estiver instalado, ex.: `brew install lame`), normalizar o volume, **stems** (uma faixa por arquivo, com os retornos em arquivos próprios) e **MIDI** (uma faixa MIDI por instrumento, bateria no canal 10).
 
 ## Baixar
 
