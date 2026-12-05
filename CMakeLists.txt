@@ -33,7 +33,8 @@ function(imp_configure target)
         JUCE_USE_CURL=0
         JUCE_WEB_BROWSER=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
-        TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1)
+        TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1
+        TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1)
     target_link_libraries(${target} PRIVATE
         tracktion::tracktion_core
         tracktion::tracktion_engine
@@ -60,6 +61,7 @@ set(CORE_SOURCES
     src/model/SynthPresets.cpp
     src/model/Automation.cpp
     src/model/Session.cpp
+    src/model/AudioClips.cpp
 )
 
 set(UI_SOURCES
@@ -68,6 +70,7 @@ set(UI_SOURCES
     src/ui/TransportBar.cpp
     src/ui/ArrangementView.cpp
     src/ui/SessionView.cpp
+    src/ui/AudioClipEditor.cpp
     src/ui/PianoRoll.cpp
     src/ui/StepSequencerView.cpp
     src/ui/MixerView.cpp

@@ -6,6 +6,7 @@
 #include "ui/SessionView.h"
 #include "ui/PianoRoll.h"
 #include "ui/StepSequencerView.h"
+#include "ui/AudioClipEditor.h"
 #include "ui/MixerView.h"
 #include "ui/DeviceChainView.h"
 
@@ -60,7 +61,7 @@ namespace imp
 
         PianoRoll* pianoRoll = nullptr;
         StepSequencerView* stepSeq = nullptr;
-        enum Tab { pianoRollTab, stepSeqTab, mixerTab, devicesTab };
+        enum Tab { pianoRollTab, stepSeqTab, audioTab, mixerTab, devicesTab };
 
         void buildViews();
         void deleteSelection();

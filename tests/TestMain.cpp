@@ -5,6 +5,7 @@
 #include "model/SynthPresets.h"
 #include "model/Automation.h"
 #include "model/Session.h"
+#include "model/AudioClips.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -37,6 +38,34 @@ namespace
         s.rms = buf.getRMSLevel (0, 0, n);
         s.peak = buf.getMagnitude (0, n);
         return s;
+    }
+
+    void writeWav (const juce::File& f, double seconds, std::function<float (double)> fn, double rate = 44100.0)
+    {
+        f.deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> out (f.createOutputStream().release());
+        auto writer = wav.createWriterFor (out, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (1).withBitsPerSample (24));
+        const int n = (int) (seconds * rate);
+        juce::AudioBuffer<float> buf (1, n);
+        for (int i = 0; i < n; ++i)
+            buf.setSample (0, i, fn (i / rate));
+        writer->writeFromAudioSampleBuffer (buf, 0, n);
+    }
+
+    /** Average frequency from zero crossings between two times. */
+    double zeroCrossingHz (te::Engine& engine, const juce::File& f, double from, double to)
+    {
+        std::unique_ptr<juce::AudioFormatReader> r (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f));
+        if (r == nullptr) return 0;
+        auto start = (juce::int64) (from * r->sampleRate);
+        auto n = (int) ((to - from) * r->sampleRate);
+        juce::AudioBuffer<float> buf ((int) r->numChannels, n);
+        r->read (&buf, 0, n, start, true, true);
+        int crossings = 0;
+        for (int i = 1; i < n; ++i)
+            if ((buf.getSample (0, i - 1) < 0.0f) != (buf.getSample (0, i) < 0.0f)) ++crossings;
+        return crossings / 2.0 / (to - from);
     }
 
     void runTests (te::Engine& engine)
@@ -264,6 +293,92 @@ namespace
             S::setQuantisation (edit, te::LaunchQType::half);
             check (S::getQuantisation (edit) == te::LaunchQType::half, "quantizacao do lancamento");
             S::setQuantisation (edit, te::LaunchQType::bar);
+        }
+
+        std::cout << "Audio: andamento, transpor, ganho" << std::endl;
+        {
+            namespace A = imp::AudioClips;
+            // A 100 BPM click loop, 2 bars (4.8 s): a 1 kHz blip on every beat
+            auto loopFile = tmp.getChildFile ("loop.wav");
+            writeWav (loopFile, 4.8, [] (double t)
+            {
+                const double inBeat = std::fmod (t, 0.6);
+                return inBeat < 0.02 ? 0.8f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 1000.0 * t) : 0.0f;
+            });
+            const double guessed = A::guessLoopBpm (engine, loopFile);
+            check (std::abs (guessed - 100.0) < 1.0, "BPM do loop detectado (" + juce::String (guessed, 1) + ")");
+
+            auto named = tmp.getChildFile ("groove_92bpm.wav");
+            loopFile.copyFileTo (named);
+            check (juce::approximatelyEqual (A::detectBpm (engine, named), 92.0), "BPM pelo nome do arquivo");
+
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setBpm (120.0);
+            auto track = p.addAudioTrack();
+            auto clip = p.importAudio (*track, loopFile, te::TimePosition());
+            check (clip != nullptr && A::isFollowingTempo (*clip), "loop importado segue o andamento");
+            if (clip != nullptr)
+            {
+                check (std::abs (A::getSourceBpm (*clip) - 100.0) < 1.0, "BPM de origem guardado");
+                check (std::abs (clip->getPosition().getLength().inSeconds() - 4.0) < 0.02, "8 tempos a 120 BPM = 4 s");
+
+                auto out = tmp.getChildFile ("warp.wav");
+                p.setLoopRangeBars (0, 2);
+                check (p.exportWav (out, true).wasOk(), "exportar loop esticado");
+                // At 120 BPM the second blip lands at 0.5 s (it was at 0.6 s in the file)
+                auto onBeat = analyse (engine, out, 0.49, 0.53);
+                auto oldBeat = analyse (engine, out, 0.585, 0.625);
+                check (onBeat.peak > 0.2f && oldBeat.peak < onBeat.peak * 0.3f, "batida cai no tempo do projeto");
+                check (analyse (engine, out, 0.0, 0.03).peak > 0.2f, "sem atraso no inicio do clipe esticado");
+                A::setQuality (*clip, A::Quality::light);
+                p.exportWav (out, true);
+                check (analyse (engine, out, 0.47, 0.53).peak > 0.2f, "qualidade leve (SoundTouch) tambem estica");
+                A::setQuality (*clip, A::Quality::high);
+
+                p.setBpm (60.0);
+                check (std::abs (clip->getPosition().getLength().inSeconds() - 8.0) < 0.02, "mudar o BPM do projeto estica o loop junto");
+                p.setBpm (120.0);
+                A::setFollowTempo (*clip, false);
+                check (! A::isFollowingTempo (*clip) && std::abs (clip->getPosition().getLength().inSeconds() - 4.8) < 0.02, "desligar volta ao tamanho original");
+
+                A::setLooping (*clip, true);
+                clip->setLength (te::TimeDuration::fromSeconds (9.6), true);
+                check (A::isLooping (*clip), "loop ligado");
+                check (p.exportWav (out, false).wasOk(), "exportar com repeticao");
+                check (analyse (engine, out, 4.79, 4.83).peak > 0.2f, "audio repete depois do fim do arquivo");
+                A::setFollowTempo (*clip, true, 100.0);
+                A::setSourceBpm (*clip, 50.0);
+                check (juce::approximatelyEqual (clip->getLoopLengthBeats().inBeats(), 4.0), "loop acompanha o BPM de origem");
+                A::setLooping (*clip, false);
+                A::setFollowTempo (*clip, false);
+                clip->setLength (te::TimeDuration::fromSeconds (4.8), true);
+            }
+
+            // Transpose a 440 Hz tone up an octave
+            auto toneFile = tmp.getChildFile ("tom.wav");
+            writeWav (toneFile, 2.0, [] (double t) { return 0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * t); });
+            auto tone = p.importAudio (*track, toneFile, te::TimePosition::fromSeconds (10.0));
+            check (tone != nullptr && ! A::isFollowingTempo (*tone), "tom importado (nao e loop)");
+            if (tone != nullptr)
+            {
+                auto out = tmp.getChildFile ("tom_out.wav");
+                clip->removeFromParent();
+                tone->setStart (te::TimePosition(), false, true);
+                A::setTranspose (*tone, 12.0f);
+                check (p.exportWav (out).wasOk(), "exportar transposto");
+                const double hz = zeroCrossingHz (engine, out, 0.5, 1.5);
+                check (std::abs (hz - 880.0) < 15.0, "transpor +12 dobra a frequencia (" + juce::String (hz, 0) + " Hz)");
+                check (std::abs (analyse (engine, out).seconds - 2.0) < 2.5, "tamanho mantido");
+
+                A::setTranspose (*tone, 0.0f);
+                p.exportWav (out);
+                const auto loud = analyse (engine, out, 0.2, 1.8).rms;
+                A::setGainDb (*tone, -12.0f);
+                p.exportWav (out);
+                const auto quiet = analyse (engine, out, 0.2, 1.8).rms;
+                check (quiet < loud * 0.3f && quiet > loud * 0.2f, "ganho -12 dB");
+            }
         }
 
         std::cout << "Salvar e abrir" << std::endl;
