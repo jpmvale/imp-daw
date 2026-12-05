@@ -67,6 +67,7 @@ void MainComponent::buildViews()
     stepSeq = ss;
     tabs->addTab ("Piano roll", Colours::panel, pr, true);
     tabs->addTab ("Step sequencer", Colours::panel, ss, true);
+    tabs->addTab ("Áudio"_u, Colours::panel, new AudioClipEditor (*state), true);
     tabs->addTab ("Mixer", Colours::panel, new MixerView (*state), true);
     tabs->addTab ("Instrumento e efeitos", Colours::panel, new DeviceChainView (*state), true);
     addAndMakeVisible (*tabs);
@@ -84,15 +85,17 @@ void MainComponent::buildViews()
     state->onClipOpened = [this] (te::Clip* c)
     {
         state->selectClip (c);
-        if (dynamic_cast<te::MidiClip*> (c) != nullptr)      tabs->setCurrentTabIndex (pianoRollTab);
-        else if (dynamic_cast<te::StepClip*> (c) != nullptr) tabs->setCurrentTabIndex (stepSeqTab);
+        if (dynamic_cast<te::MidiClip*> (c) != nullptr)           tabs->setCurrentTabIndex (pianoRollTab);
+        else if (dynamic_cast<te::StepClip*> (c) != nullptr)      tabs->setCurrentTabIndex (stepSeqTab);
+        else if (dynamic_cast<te::WaveAudioClip*> (c) != nullptr) tabs->setCurrentTabIndex (audioTab);
     };
     state->onClipSelected = [this] (te::Clip* c)
     {
         const int tab = tabs->getCurrentTabIndex();
-        if (tab != pianoRollTab && tab != stepSeqTab) return;
-        if (dynamic_cast<te::MidiClip*> (c) != nullptr)      tabs->setCurrentTabIndex (pianoRollTab);
-        else if (dynamic_cast<te::StepClip*> (c) != nullptr) tabs->setCurrentTabIndex (stepSeqTab);
+        if (tab != pianoRollTab && tab != stepSeqTab && tab != audioTab) return;
+        if (dynamic_cast<te::MidiClip*> (c) != nullptr)           tabs->setCurrentTabIndex (pianoRollTab);
+        else if (dynamic_cast<te::StepClip*> (c) != nullptr)      tabs->setCurrentTabIndex (stepSeqTab);
+        else if (dynamic_cast<te::WaveAudioClip*> (c) != nullptr) tabs->setCurrentTabIndex (audioTab);
     };
 
     // Start with the first track selected so the keyboard plays something
@@ -205,7 +208,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
     if (code == 'R' || code == 'r') { if (t.isRecording()) t.stop (false, false); else t.record (false, true); return true; }
     if (code == 'L' || code == 'l') { project.setLooping (! project.isLooping()); return true; }
     if (code == 'M' || code == 'm') { project.setMetronome (! project.isMetronomeOn()); return true; }
-    if (code >= '1' && code <= '4') { tabs->setCurrentTabIndex (code - '1'); return true; }
+    if (code >= '1' && code <= '5') { tabs->setCurrentTabIndex (code - '1'); return true; }
     return false;
 }
 
@@ -303,7 +306,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         item ("Atalhos do teclado", {}, [mod]
         {
             juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Atalhos",
-                juce::String::fromUTF8 ("Espaço: tocar / pausar\nHome: voltar ao início\nR: gravar\nL: loop\nM: metrônomo\n1-4: trocar de aba\n")
+                juce::String::fromUTF8 ("Espaço: tocar / pausar\nHome: voltar ao início\nR: gravar\nL: loop\nM: metrônomo\n1-5: trocar de aba\n")
                 + mod + "Z / " + mod + "Shift+Z: desfazer / refazer\n" + mod + "D: duplicar clipe\nDelete: apagar clipe ou nota\n"
                 + mod + "S: salvar\n" + mod + "E: exportar WAV\n" + mod + "T: nova faixa\n\n"
                 + juce::String::fromUTF8 ("Linha do tempo: clique duplo numa faixa cria um clipe; arraste para mover, a borda direita para mudar o tamanho; Alt desliga o ímã.\n"

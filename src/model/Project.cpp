@@ -1,5 +1,6 @@
 #include "model/Project.h"
 #include "model/Session.h"
+#include "model/AudioClips.h"
 #include "model/SynthPresets.h"
 
 namespace imp
@@ -407,6 +408,8 @@ te::WaveAudioClip* Project::importAudio (te::AudioTrack& track, const juce::File
 
     auto clip = track.insertWaveClip (f.getFileNameWithoutExtension(), f,
                                       { { start, te::TimeDuration::fromSeconds (audioFile.getLength()) }, {} }, false);
+    if (clip != nullptr)
+        AudioClips::prepareImported (*clip);   // loops follow the project tempo
     return clip.get();
 }
 

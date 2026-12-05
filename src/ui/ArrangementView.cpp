@@ -3,6 +3,7 @@
 #include "ui/Strings.h"
 #include "model/Automation.h"
 #include "model/Session.h"
+#include "model/AudioClips.h"
 
 namespace imp
 {
@@ -431,10 +432,50 @@ void TrackLanes::drawClip (juce::Graphics& g, te::Clip& clip, juce::Rectangle<fl
     {
         if (auto thumb = getThumbnail (*wave))
         {
-            auto offset = wave->getPosition().getOffset();
-            auto len = wave->getPosition().getLength();
+            // Map edit time to file time (stretched clips play faster/slower), repeating loops
+            const double ratio = AudioClips::getSourceSecondsPerEditSecond (*wave);
+            const double srcLen = AudioClips::getSourceSeconds (*wave);
+            const double offset = wave->getPosition().getOffset().inSeconds();
+            const double len = wave->getPosition().getLength().inSeconds();
+            const float pxPerSec = len > 0.0 ? body.getWidth() / (float) len : 0.0f;
             g.setColour (colour.brighter (0.4f));
-            thumb->drawChannels (g, body.toNearestInt(), te::TimeRange (te::TimePosition() + offset, len), 1.0f);
+
+            if (wave->isLooping() && srcLen > 0.0)
+            {
+                const double loopStart = wave->beatBasedLooping() ? wave->getLoopStartBeats().inBeats() * 60.0 / std::max (1.0, AudioClips::getSourceBpm (*wave))
+                                                                  : wave->getLoopStart().inSeconds();
+                const double loopLen = wave->beatBasedLooping() ? wave->getLoopLengthBeats().inBeats() * 60.0 / std::max (1.0, AudioClips::getSourceBpm (*wave))
+                                                                : wave->getLoopLength().inSeconds();
+                const double editLoopLen = loopLen / ratio;
+
+                if (editLoopLen > 0.001)
+                {
+                    double t = -std::fmod (offset, editLoopLen);
+                    for (int guard = 0; t < len && guard < 512; t += editLoopLen, ++guard)
+                    {
+                        auto seg = juce::Rectangle<float> (body.getX() + (float) t * pxPerSec, body.getY(), (float) editLoopLen * pxPerSec, body.getHeight());
+                        g.saveState();
+                        g.reduceClipRegion (body.toNearestInt());
+                        thumb->drawChannels (g, seg.toNearestInt(), te::TimeRange (te::TimePosition::fromSeconds (loopStart), te::TimeDuration::fromSeconds (loopLen)), 1.0f);
+                        g.restoreState();
+                        g.setColour (colour.withAlpha (0.6f));
+                        g.drawVerticalLine ((int) seg.getX(), body.getY(), body.getBottom());
+                        g.setColour (colour.brighter (0.4f));
+                    }
+                }
+            }
+            else
+            {
+                thumb->drawChannels (g, body.toNearestInt(),
+                                     te::TimeRange (te::TimePosition::fromSeconds (offset * ratio), te::TimeDuration::fromSeconds (len * ratio)), 1.0f);
+            }
+
+            if (AudioClips::isFollowingTempo (*wave))
+            {
+                g.setColour (Colours::text.withAlpha (0.7f));
+                g.setFont (juce::FontOptions (10.0f));
+                g.drawText ("warp", body.reduced (4, 2), juce::Justification::bottomRight);
+            }
         }
     }
 
