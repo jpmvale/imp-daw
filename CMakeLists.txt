@@ -57,6 +57,7 @@ set(CORE_SOURCES
     src/model/DrumKit.cpp
     src/model/Project.cpp
     src/model/SynthPresets.cpp
+    src/model/Automation.cpp
 )
 
 set(UI_SOURCES

@@ -12,6 +12,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Kit de bateria** gerado pelo próprio app (bumbo, caixa, palmas, chimbal, tom, aro, prato), sem samples de terceiros.
 - **Efeitos**: equalizador, compressor, reverb, delay, chorus, phaser, filtro e pitch shift, com knobs e ordem ajustável.
 - **Plugins VST3 e AU** de terceiros (menu Plugins > Procurar plugins), com janela própria do plugin.
+- **Automação**: botão A de cada faixa abre uma linha onde se desenha a curva de volume, pan ou de qualquer knob de instrumento/efeito (clique cria ponto, arraste move, clique duplo apaga, Alt desliga o ímã).
 - **Mixer** com volume, pan, mute, solo e medidores por faixa e no master.
 - **Teclado MIDI**: qualquer teclado USB/MIDI toca a faixa selecionada; também há um teclado na tela (dá para tocar com o teclado do computador).
 - **Gravação** de MIDI e áudio nas faixas armadas (botão R da faixa + Gravar).
@@ -85,7 +86,6 @@ libs        Tracktion Engine (submódulo), que traz o JUCE
 
 ## Próximos passos
 
-- Automação de parâmetros desenhada na linha do tempo
 - Session View (clipes ao vivo, estilo Ableton)
 - Time-stretch e warp de áudio
 - Versão web "lite"
