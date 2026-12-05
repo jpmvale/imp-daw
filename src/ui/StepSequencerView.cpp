@@ -1,4 +1,5 @@
 #include "ui/StepSequencerView.h"
+#include "model/Session.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 
@@ -137,6 +138,13 @@ bool StepSequencerView::cellAt (juce::Point<int> p, int& channel, int& step) con
 int StepSequencerView::currentStep() const
 {
     if (clip == nullptr || ! state.project.getTransport().isPlaying()) return -1;
+    if (clip->getClipSlot() != nullptr)
+    {
+        auto beat = Session::getContentBeat (*clip);
+        if (! beat) return -1;
+        auto pattern = clip->getPattern (0);
+        return (int) std::floor (*beat / pattern.getNoteLength().inBeats()) % std::max (1, pattern.getNumNotes());
+    }
     auto pos = state.edit().tempoSequence.toBeats (state.project.getTransport().getPosition()).inBeats();
     auto start = clip->getStartBeat().inBeats(), end = clip->getEndBeat().inBeats();
     if (pos < start || pos >= end) return -1;

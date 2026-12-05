@@ -1,4 +1,5 @@
 #include "ui/PianoRoll.h"
+#include "model/Session.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 
@@ -468,6 +469,8 @@ double PianoRoll::playheadBeat() const
 {
     auto c = getClip();
     if (c == nullptr) return -1.0;
+    if (c->getClipSlot() != nullptr)
+        return Session::getContentBeat (*c).value_or (-1.0);
     auto pos = state.edit().tempoSequence.toBeats (state.project.getTransport().getPosition()).inBeats();
     return pos - (c->getStartBeat().inBeats() - c->getOffsetInBeats().inBeats());
 }

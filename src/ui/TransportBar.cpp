@@ -1,6 +1,7 @@
 #include "ui/TransportBar.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
+#include "model/Session.h"
 
 namespace imp
 {
@@ -24,6 +25,20 @@ TransportBar::TransportBar (AppState& s) : state (s)
     loopButton.setTooltip ("Repetir o trecho marcado na régua (L)"_u);
     metronomeButton.setTooltip ("Clique do metrônomo (M)"_u);
 
+    for (auto* b : { &arrangeViewButton, &sessionViewButton })
+    {
+        addAndMakeVisible (b);
+        b->setRadioGroupId (1001);
+        b->setColour (juce::TextButton::buttonOnColourId, Colours::accentBlue);
+        b->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+    }
+    arrangeViewButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+    sessionViewButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    arrangeViewButton.setTooltip ("Linha do tempo (Tab alterna)");
+    sessionViewButton.setTooltip ("Session View: lançar clipes e cenas ao vivo (Tab alterna)"_u);
+    arrangeViewButton.onClick = [this] { state.showSession (false); };
+    sessionViewButton.onClick = [this] { state.showSession (true); };
+
     loopButton.setClickingTogglesState (true);
     metronomeButton.setClickingTogglesState (true);
     recordButton.setColour (juce::TextButton::buttonOnColourId, Colours::record);
@@ -33,7 +48,7 @@ TransportBar::TransportBar (AppState& s) : state (s)
     playButton.onClick = [this]
     {
         auto& t = state.project.getTransport();
-        if (t.isPlaying()) t.stop (false, false);
+        if (t.isPlaying()) { t.stop (false, false); Session::stopAll (state.edit()); }
         else               t.play (false);
     };
     stopButton.onClick = [this]
@@ -41,6 +56,7 @@ TransportBar::TransportBar (AppState& s) : state (s)
         auto& t = state.project.getTransport();
         if (t.isPlaying()) t.stop (false, false);
         else               t.setPosition (te::TimePosition());
+        Session::stopAll (state.edit());
     };
     recordButton.onClick = [this]
     {
@@ -96,6 +112,8 @@ void TransportBar::updateButtons()
     playButton.setToggleState (t.isPlaying(), juce::dontSendNotification);
     playButton.setButtonText (t.isPlaying() ? "Pausar" : "Play");
     recordButton.setToggleState (t.isRecording(), juce::dontSendNotification);
+    arrangeViewButton.setToggleState (! state.isSessionShowing(), juce::dontSendNotification);
+    sessionViewButton.setToggleState (state.isSessionShowing(), juce::dontSendNotification);
 }
 
 void TransportBar::timerCallback()
@@ -159,6 +177,9 @@ void TransportBar::resized()
     r.removeFromLeft (8);
     button (loopButton, 56);
     button (metronomeButton, 96);
+    r.removeFromLeft (16);
+    arrangeViewButton.setBounds (r.removeFromLeft (76));
+    sessionViewButton.setBounds (r.removeFromLeft (76));
 
     settingsButton.setBounds (r.removeFromRight (100));
     r.removeFromRight (8);

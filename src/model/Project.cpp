@@ -1,4 +1,5 @@
 #include "model/Project.h"
+#include "model/Session.h"
 #include "model/SynthPresets.h"
 
 namespace imp
@@ -86,6 +87,7 @@ void Project::prepareEdit()
         if (auto meter = edit->getPluginCache().createNewPlugin (te::LevelMeterPlugin::xmlTypeName, {}))
             edit->getMasterPluginList().insertPlugin (meter, -1, nullptr);
 
+    Session::ensureSlots (*edit);
     edit->getTransport().ensureContextAllocated();
 
     // Play the first instrument/drum track from the keyboard by default
@@ -147,6 +149,29 @@ void Project::addDemoContent()
                     seq.addNote (n, te::BeatPosition::fromBeats (bar * 4.0), 3.5_bd, 90, 0, nullptr);
         }
     }
+
+    // Session View: scene 1 plays the same as the arrangement, scene 2 is a busier variation
+    Session::ensureSlots (*edit);
+    Session::setSceneName (*edit, 0, "Verso");
+    Session::setSceneName (*edit, 1, juce::String::fromUTF8 ("Refr\xc3\xa3o"));
+
+    for (auto t : getTracks())
+        if (auto c = t->getClips().getFirst())
+        {
+            Session::copyClipToSlot (*c, *t, 0);
+            auto variation = Session::copyClipToSlot (*c, *t, 1);
+
+            if (auto sc = dynamic_cast<te::StepClip*> (variation))
+            {
+                auto pattern = sc->getPattern (0);
+                for (int i = 0; i < 16; ++i)
+                {
+                    pattern.setNote (2, i, i == 4 || i == 12);       // claps with the snare
+                    pattern.setNote (3, i, true);                    // 16th hats
+                    pattern.setNote (4, i, i % 4 == 2);              // open hat on the off-beats
+                }
+            }
+        }
 
     setLoopRangeBars (0, 4);
     setLooping (true);
@@ -263,6 +288,7 @@ te::AudioTrack* Project::insertTrack (const juce::String& name, TrackKind kind)
         juce::Colour (0xfff06292), juce::Colour (0xff7986cb)
     };
     track->setColour (palette[(getTracks().size() - 1) % juce::numElementsInArray (palette)]);
+    Session::ensureSlots (*edit, 0);
     return track.get();
 }
 
