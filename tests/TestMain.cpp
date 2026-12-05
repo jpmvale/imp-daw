@@ -16,6 +16,8 @@
 #include "model/Timeline.h"
 #include "model/VocalTuner.h"
 #include "model/PitchDetect.h"
+#include "model/AudioToMidi.h"
+#include "model/DrumKit.h"
 #include "model/Shortcuts.h"
 
 using namespace std::literals;
@@ -1407,6 +1409,144 @@ namespace
                 // Saved with the project
                 auto state = tuner->state.createCopy();
                 check ((int) state.getProperty ("scale") == 1 && std::abs ((float) state.getProperty ("speedMs") - 120.0f) < 0.01f, "ajustes salvos");
+            }
+        }
+
+        std::cout << "Audio para MIDI" << std::endl;
+        {
+            namespace PD = imp::PitchDetect;
+            namespace AM = imp::AudioToMidi;
+            imp::Project p (engine);
+            p.createNew (false);
+            check (juce::approximatelyEqual (p.getBpm(), 120.0), "120 BPM");
+
+            // A sung-like melody: C4 E4 G4 C5, half a second each with short gaps
+            const int melody[] = { 60, 64, 67, 72 };
+            auto melodyFile = tmp.getChildFile ("melodia.wav");
+            double ph = 0.0;
+            writeWav (melodyFile, 2.0, [&] (double t)
+            {
+                const int idx = std::min (3, (int) (t / 0.5));
+                const double inNote = t - idx * 0.5;
+                if (inNote > 0.45) return 0.0f;
+                const double hz = PD::midiToHz (melody[idx]) * (1.0 + 0.003 * std::sin (2.0 * juce::MathConstants<double>::pi * 5.0 * t));
+                ph += 2.0 * juce::MathConstants<double>::pi * hz / 44100.0;
+                const double envl = std::min (1.0, inNote / 0.01) * std::min (1.0, (0.45 - inNote) / 0.02);
+                return (float) (envl * (0.4 * std::sin (ph) + 0.2 * std::sin (2 * ph) + 0.1 * std::sin (3 * ph)));
+            });
+            auto voice = p.addAudioTrack ("Voz");
+            auto clip = p.importAudio (*voice, melodyFile, te::TimePosition::fromSeconds (2.0));   // starts at beat 4
+            if (clip != nullptr && imp::AudioClips::isFollowingTempo (*clip))
+                imp::AudioClips::setFollowTempo (*clip, false);
+            check (clip != nullptr, "melodia importada");
+            if (clip != nullptr)
+            {
+                juce::AudioBuffer<float> rendered;
+                double sr = 0;
+                check (AM::renderClip (*clip, rendered, sr) && std::abs (rendered.getNumSamples() / sr - 2.0) < 0.05, "clipe renderizado como soa");
+
+                const auto tracksBefore = p.getTracks().size();
+                juce::String why;
+                auto midi = AM::convert (p, *clip, AM::Mode::melody, &why);
+                check (midi != nullptr, "melodia virou MIDI " + why);
+                check (p.getTracks().size() == tracksBefore + 1 && midi != nullptr
+                       && imp::getTrackKind (*dynamic_cast<te::AudioTrack*> (midi->getTrack())) == imp::TrackKind::instrument, "nova faixa de instrumento");
+                if (midi != nullptr)
+                {
+                    check (std::abs (midi->getStartBeat().inBeats() - 4.0) < 0.01 && std::abs (midi->getLengthInBeats().inBeats() - 4.0) < 0.05, "clipe no mesmo lugar");
+                    auto& seq = midi->getSequence();
+                    check (seq.getNumNotes() == 4, "4 notas (" + juce::String (seq.getNumNotes()) + ")");
+                    for (int i = 0; i < std::min (4, seq.getNumNotes()); ++i)
+                    {
+                        auto n = seq.getNotes()[i];
+                        check (n->getNoteNumber() == melody[i], "nota " + juce::String (i + 1) + " = " + juce::String (n->getNoteNumber()));
+                        check (std::abs (n->getStartBeat().inBeats() - i) < 0.1, "nota " + juce::String (i + 1) + " no tempo (" + juce::String (n->getStartBeat().inBeats(), 2) + ")");
+                        check (std::abs (n->getLengthBeats().inBeats() - 0.9) < 0.15, "nota " + juce::String (i + 1) + " com a duracao certa (" + juce::String (n->getLengthBeats().inBeats(), 2) + ")");
+                    }
+                    // Transposed clip: the MIDI follows what you hear
+                    imp::AudioClips::setTranspose (*clip, 2.0f);
+                    if (auto up = AM::convert (p, *clip, AM::Mode::melody))
+                    {
+                        juce::Array<int> heard;   // the stretcher's first few ms may still be untransposed
+                        for (auto n : up->getSequence().getNotes())
+                            if (n->getLengthBeats().inBeats() > 0.5) heard.add (n->getNoteNumber());
+                        check (heard == juce::Array<int> ({ 62, 66, 69, 74 }), "clipe transposto: MIDI transposto");
+                    }
+                    imp::AudioClips::setTranspose (*clip, 0.0f);
+                }
+            }
+
+            // A beat made from the kit: kick, hat, snare, hat...
+            auto kit = imp::DrumKit::getOrCreate (tmp.getChildFile ("kit"));
+            auto loadKit = [&] (const juce::String& file)
+            {
+                juce::AudioBuffer<float> b;
+                for (auto& k : kit)
+                    if (k.file.getFileName() == file)
+                        if (std::unique_ptr<juce::AudioFormatReader> r (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (k.file)); r != nullptr)
+                        {
+                            b.setSize (1, (int) r->lengthInSamples);
+                            r->read (&b, 0, b.getNumSamples(), 0, true, false);
+                        }
+                return b;
+            };
+            const auto kickS = loadKit ("kick.wav"), snareS = loadKit ("snare.wav"), hatS = loadKit ("hat_closed.wav");
+            struct Hit { double time; int note; };
+            const std::vector<Hit> beat { { 0.0, 36 }, { 0.25, 42 }, { 0.5, 38 }, { 0.75, 42 }, { 1.0, 36 }, { 1.25, 36 }, { 1.5, 38 }, { 1.75, 42 } };
+            juce::AudioBuffer<float> mix (1, (int) (2.2 * 44100));
+            mix.clear();
+            for (auto& h : beat)
+            {
+                auto& src = h.note == 36 ? kickS : (h.note == 38 ? snareS : hatS);
+                const int at = (int) (h.time * 44100);
+                const int n = std::min (src.getNumSamples(), mix.getNumSamples() - at);
+                if (n > 0) mix.addFrom (0, at, src, 0, 0, std::min (n, (int) (0.24 * 44100)), 0.7f);
+            }
+            auto beatFile = tmp.getChildFile ("beatbox.wav");
+            writeWav (beatFile, 2.2, [&mix] (double t) { return mix.getSample (0, std::min (mix.getNumSamples() - 1, (int) (t * 44100))); });
+            auto drumsClip = p.importAudio (*voice, beatFile, te::TimePosition::fromSeconds (6.0));
+            if (drumsClip != nullptr && imp::AudioClips::isFollowingTempo (*drumsClip))
+                imp::AudioClips::setFollowTempo (*drumsClip, false);
+            check (drumsClip != nullptr, "batida importada");
+            if (drumsClip != nullptr)
+            {
+                juce::String why;
+                auto midi = AM::convert (p, *drumsClip, AM::Mode::drums, &why);
+                check (midi != nullptr, "batida virou MIDI " + why);
+                if (midi != nullptr)
+                {
+                    auto track = dynamic_cast<te::AudioTrack*> (midi->getTrack());
+                    check (track != nullptr && imp::getTrackKind (*track) == imp::TrackKind::drums && track->getClips().size() == 1, "nova faixa de bateria so com o clipe");
+                    auto& seq = midi->getSequence();
+                    check (seq.getNumNotes() == (int) beat.size(), "8 batidas (" + juce::String (seq.getNumNotes()) + ")");
+                    int right = 0, onTime = 0;
+                    for (int i = 0; i < std::min ((int) beat.size(), seq.getNumNotes()); ++i)
+                    {
+                        auto n = seq.getNotes()[i];
+                        if (n->getNoteNumber() == beat[(size_t) i].note) ++right;
+                        else std::cout << "    batida " << i << ": " << n->getNoteNumber() << " em vez de " << beat[(size_t) i].note << std::endl;
+                        if (std::abs (n->getStartBeat().inBeats() - beat[(size_t) i].time * 2.0) < 0.05) ++onTime;
+                    }
+                    check (right == (int) beat.size(), "bumbo, caixa e chimbal reconhecidos (" + juce::String (right) + "/8)");
+                    check (onTime == (int) beat.size(), "batidas no tempo (" + juce::String (onTime) + "/8)");
+                    check (seq.getNumNotes() > 1 && seq.getNotes()[1]->getVelocity() < seq.getNotes()[0]->getVelocity(), "chimbal mais fraco que o bumbo");
+                }
+            }
+
+            if (auto keep = juce::SystemStats::getEnvironmentVariable ("IMP_TEST_KEEP_DIR", {}); keep.isNotEmpty())
+            {
+                juce::File (keep).createDirectory();
+                p.saveAs (juce::File (keep).getChildFile ("audio-midi.impdaw"));
+            }
+
+            // Silence gives a clear message and no track
+            auto silent = tmp.getChildFile ("silencio.wav");
+            writeWav (silent, 1.0, [] (double) { return 0.0f; });
+            if (auto s = p.importAudio (*voice, silent, te::TimePosition::fromSeconds (12.0)))
+            {
+                const auto before = p.getTracks().size();
+                juce::String why;
+                check (AM::convert (p, *s, AM::Mode::melody, &why) == nullptr && why.isNotEmpty() && p.getTracks().size() == before, "silencio: nada criado");
             }
         }
 

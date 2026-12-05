@@ -76,6 +76,7 @@ set(CORE_SOURCES
     src/model/Shortcuts.cpp
     src/model/PitchDetect.cpp
     src/model/VocalTuner.cpp
+    src/model/AudioToMidi.cpp
 )
 
 set(UI_SOURCES

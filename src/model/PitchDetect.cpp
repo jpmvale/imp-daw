@@ -1,4 +1,5 @@
 #include "model/PitchDetect.h"
+#include <array>
 
 namespace imp::PitchDetect
 {
@@ -173,44 +174,81 @@ std::vector<Hit> findHits (const juce::AudioBuffer<float>& buffer, double sr)
     const auto mono = toMono (buffer);
     std::vector<Hit> hits;
     const int hop = std::max (32, (int) (sr * 0.005));   // 5 ms
-    if ((int) mono.size() < hop * 4) return hits;
+    const int span = 4;                                   // 20 ms before / after
+    const int numHops = (int) mono.size() / hop;
+    if (numHops < span * 3) return hits;
 
-    // Energy envelope and a rough "how bright" measure (zero crossings) per hop
-    std::vector<float> env, bright;
-    for (int pos = 0; pos + hop <= (int) mono.size(); pos += hop)
+    // Energy per hop in three bands: low (kick), middle (snare body, voice), high (hi-hat, noise)
+    juce::IIRFilter low1, low2, mid1, mid2, high1, high2;
+    low1.setCoefficients (juce::IIRCoefficients::makeLowPass (sr, 150.0));
+    low2.setCoefficients (juce::IIRCoefficients::makeLowPass (sr, 150.0));
+    mid1.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 150.0));
+    mid2.setCoefficients (juce::IIRCoefficients::makeLowPass (sr, 5000.0));
+    high1.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 5000.0));
+    high2.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 5000.0));
+    std::vector<std::array<double, 3>> e ((size_t) numHops);
+    for (int h = 0; h < numHops; ++h)
     {
-        double e = 0.0; int zc = 0;
+        std::array<double, 3> sum { 0.0, 0.0, 0.0 };
         for (int k = 0; k < hop; ++k)
         {
-            const float s = mono[(size_t) (pos + k)];
-            e += (double) s * s;
-            if (k > 0 && (s < 0.0f) != (mono[(size_t) (pos + k - 1)] < 0.0f)) ++zc;
+            const float x = mono[(size_t) (h * hop + k)];
+            const float l = low2.processSingleSampleRaw (low1.processSingleSampleRaw (x));
+            const float m = mid2.processSingleSampleRaw (mid1.processSingleSampleRaw (x));
+            const float hi = high2.processSingleSampleRaw (high1.processSingleSampleRaw (x));
+            sum[0] += (double) l * l; sum[1] += (double) m * m; sum[2] += (double) hi * hi;
         }
-        env.push_back ((float) std::sqrt (e / hop));
-        bright.push_back ((float) zc / hop);
+        e[(size_t) h] = sum;
     }
-    float peak = 0.0f;
-    for (auto e : env) peak = std::max (peak, e);
-    if (peak <= 0.0f) return hits;
 
-    const int refractory = (int) std::ceil (0.06 * sr / hop);   // one hit per 60 ms at most
-    int last = -refractory;
-    for (size_t i = 1; i < env.size(); ++i)
+    // How much each band grows from the 20 ms before to the 20 ms after each hop
+    auto window = [&] (int from, int band)
     {
-        const float prev = env[i - 1], now = env[i];
-        const float rise = now - prev;
-        if (rise > peak * 0.12f && now > prev * 1.8f && (int) i - last >= refractory)
+        double s = 0.0;
+        for (int h = std::max (0, from); h < std::min (numHops, from + span); ++h) s += e[(size_t) h][(size_t) band];
+        return s;
+    };
+    std::vector<std::array<double, 3>> rise ((size_t) numHops);
+    std::array<double, 3> maxAfter { 1.0e-12, 1.0e-12, 1.0e-12 };
+    double maxTotal = 1.0e-12;
+    for (int h = 0; h < numHops; ++h)
+    {
+        double total = 0.0;
+        for (int b = 0; b < 3; ++b)
         {
-            // Strength and colour from the next ~30 ms
-            float top = now, zc = 0.0f;
-            const size_t end = std::min (env.size(), i + (size_t) std::max (1, (int) (0.03 * sr / hop)));
-            for (size_t k = i; k < end; ++k) { top = std::max (top, env[k]); zc += bright[k]; }
-            zc /= (float) (end - i);
-            const double hz = zc * sr / 2.0;   // zero-crossing rate as a frequency
-            const int kind = hz < 250.0 ? 0 : (hz < 2500.0 ? 1 : 2);
-            hits.push_back ({ (double) (i - 1) * hop / sr, juce::jlimit (0.1f, 1.0f, top / peak), kind });
-            last = (int) i;
+            const double after = window (h, b), before = window (h - span, b);
+            rise[(size_t) h][(size_t) b] = std::max (0.0, after - 1.5 * before);
+            maxAfter[(size_t) b] = std::max (maxAfter[(size_t) b], after);
+            total += after;
         }
+        maxTotal = std::max (maxTotal, total);
+    }
+
+    // Onset strength: the growth of each band, relative to how loud that band gets in the clip
+    std::vector<double> d ((size_t) numHops, 0.0);
+    for (int h = 0; h < numHops; ++h)
+        for (int b = 0; b < 3; ++b)
+            d[(size_t) h] += rise[(size_t) h][(size_t) b] / maxAfter[(size_t) b];
+
+    const int near = (int) std::ceil (0.03 * sr / hop);   // peaks closer than 30 ms are one hit
+    for (int h = 0; h < numHops; ++h)
+    {
+        if (d[(size_t) h] < 0.12) continue;
+        bool isPeak = true;
+        for (int k = std::max (0, h - near); k <= std::min (numHops - 1, h + near) && isPeak; ++k)
+            if (d[(size_t) k] > d[(size_t) h] || (d[(size_t) k] == d[(size_t) h] && k < h)) isPeak = false;
+        if (! isPeak) continue;
+
+        // The onset is where the growth starts: step back while it is still rising
+        int start = h;
+        while (start > 0 && h - start < near && d[(size_t) start - 1] > d[(size_t) h] * 0.5) --start;
+
+        const auto& r = rise[(size_t) h];
+        const double sum = r[0] + r[1] + r[2] + 1.0e-12;
+        const double lowShare = r[0] / sum, highShare = r[2] / sum;
+        const int kind = lowShare > 0.4 ? 0 : (highShare > 0.7 ? 2 : 1);
+        const double loud = window (h, 0) + window (h, 1) + window (h, 2);
+        hits.push_back ({ (double) start * hop / sr, juce::jlimit (0.1f, 1.0f, (float) std::sqrt (loud / maxTotal)), kind });
     }
     return hits;
 }

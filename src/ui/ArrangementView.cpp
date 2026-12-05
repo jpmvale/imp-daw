@@ -2,6 +2,7 @@
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
 #include "model/Timeline.h"
+#include "model/AudioToMidi.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Automation.h"
@@ -1059,6 +1060,24 @@ void TrackLanes::showClipMenu (te::Clip& clip)
             w->setFadeOut (te::TimeDuration::fromSeconds (0.03));
         });
         m.addItem ("Tirar fades", [&state, w] { state.edit().getUndoManager().beginNewTransaction(); w->setFadeIn ({}); w->setFadeOut ({}); });
+
+        auto toMidi = [&state, w] (AudioToMidi::Mode mode)
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            juce::String why;
+            if (auto midi = AudioToMidi::convert (state.project, *w, mode, &why))
+            {
+                if (auto t = dynamic_cast<te::AudioTrack*> (midi->getTrack())) state.selectTrack (t);
+                state.selectClip (midi);
+                if (state.onClipOpened) state.onClipOpened (midi);
+            }
+            else
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Converter para MIDI", why);
+        };
+        juce::PopupMenu convert;
+        convert.addItem ("Melodia (voz, baixo, assobio, solo) → nova faixa de instrumento"_u, [toMidi] { toMidi (AudioToMidi::Mode::melody); });
+        convert.addItem ("Bateria (beatbox, loop de bateria) → nova faixa de bateria"_u, [toMidi] { toMidi (AudioToMidi::Mode::drums); });
+        m.addSubMenu ("Converter para MIDI", convert);
     }
     m.addSeparator();
     m.addItem ("Apagar", [&state, c]

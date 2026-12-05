@@ -36,6 +36,8 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Loops do Imp** no navegador: loops de bateria em WAV e MIDI e progressões em MIDI, gerados pelo app, prontos para arrastar.
 - **14 presets** no sintetizador 4OSC (piano elétrico, sino, cordas, sub grave, acid, metais, pads...).
 - **Limiter no master** (botão Limiter no mixer, ligado em projetos novos): segura os picos em -0,3 dB para a música soar alta sem distorcer. Também dá para pôr um Limiter em qualquer faixa.
+- **Afinador de voz** (+ Efeito > Afinador (voz)): corrige a voz para a nota mais perto no tom e escala escolhidos (cromática, maior, menor, pentatônicas, blues). Velocidade 0 dá o efeito robótico tipo "auto-tune"; valores maiores corrigem de forma natural. O medidor mostra a nota que ele ouve e para onde vai.
+- **Áudio para MIDI**: botão direito num clipe de áudio > Converter para MIDI. "Melodia" (voz, baixo, assobio, solo) cria uma faixa de instrumento com as notas; "Bateria" (beatbox, loop) cria uma faixa de bateria com bumbo, caixa e chimbal no lugar das batidas.
 - **Teclado MIDI**: qualquer teclado USB/MIDI toca a faixa selecionada; também há um teclado na tela (dá para tocar com o teclado do computador).
 - **Gravação** de MIDI e áudio nas faixas armadas (botão R da faixa + Gravar).
 - **Punch in/out e tomadas**: com Punch (tecla P) só o trecho marcado na régua é gravado. Gravando com o loop ligado, cada volta vira uma tomada do mesmo clipe (ou, para MIDI, as notas se somam no modo overdub, no ▾ ao lado de Gravar). Escolha a tomada no menu do clipe; para montar o melhor take (comping), divida o clipe (S) e escolha uma tomada para cada pedaço.
