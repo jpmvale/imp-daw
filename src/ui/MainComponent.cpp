@@ -41,16 +41,18 @@ MainComponent::MainComponent (te::Engine& e, Project& p) : engine (e), project (
     autosaveTimer.startTimer (std::max (1, seconds) * 1000);
     juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
     {
-        if (safe != nullptr) safe->offerRecovery();
+        if (safe == nullptr) return;
+        if (! safe->offerRecovery() && ! safe->project.hasFile() && safe->shouldShowWelcomeOnStartup())
+            safe->showWelcome();
     });
 }
 
-void MainComponent::offerRecovery()
+bool MainComponent::offerRecovery()
 {
     auto copies = Project::findRecoveryCopies();
     copies.removeIf ([this] (const Project::RecoveryCopy& c) { return c.copy == project.getRecoveryFile(); });
     if (copies.isEmpty())
-        return;
+        return false;
 
     auto rc = copies.getFirst();
     auto when = rc.time.formatted ("%d/%m %H:%M");
@@ -77,6 +79,57 @@ void MainComponent::offerRecovery()
         {
             rc.copy.deleteFile();
         }
+    });
+    return true;
+}
+
+//==============================================================================
+static juce::File welcomePrefFile (te::Engine& engine)
+{
+    return engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("welcome-hidden.txt");
+}
+
+bool MainComponent::shouldShowWelcomeOnStartup() const
+{
+    if (juce::SystemStats::getEnvironmentVariable ("IMP_NO_WELCOME", {}).isNotEmpty())
+        return false;
+    return welcomePrefFile (engine).loadFileAsString().trim() != "1";
+}
+
+void MainComponent::showWelcome()
+{
+    welcome = std::make_unique<WelcomeScreen> (getRecentFiles(), welcomePrefFile (engine).loadFileAsString().trim() != "1");
+    welcome->onClose = [this] { hideWelcome(); };
+    welcome->onTemplate = [this] (Templates::Kind kind)
+    {
+        hideWelcome();
+        confirmDiscardChanges ([this, kind] { Templates::create (project, kind); });
+    };
+    welcome->onOpen = [this] { hideWelcome(); openProject(); };
+    welcome->onOpenRecent = [this] (const juce::File& f)
+    {
+        hideWelcome();
+        confirmDiscardChanges ([this, f] { openProjectFile (f); });
+    };
+    welcome->onShowOnStartupChanged = [this] (bool show)
+    {
+        welcomePrefFile (engine).replaceWithText (show ? "0" : "1");
+    };
+    addAndMakeVisible (*welcome);
+    welcome->setBounds (getLocalBounds());
+    welcome->toFront (true);
+    welcome->grabKeyboardFocus();
+}
+
+void MainComponent::hideWelcome()
+{
+    // Called from the screen's own callbacks: delete it after they return
+    if (welcome == nullptr) return;
+    welcome->setVisible (false);
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        if (safe != nullptr && safe->welcome != nullptr && ! safe->welcome->isVisible())
+            safe->welcome.reset();
     });
 }
 
@@ -196,6 +249,7 @@ void MainComponent::paint (juce::Graphics& g)
 
 void MainComponent::resized()
 {
+    if (welcome != nullptr) welcome->setBounds (getLocalBounds());
     if (transport == nullptr) return;
     auto r = getLocalBounds();
     transport->setBounds (r.removeFromTop (60));
@@ -521,6 +575,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
     }
     else if (index == 5)
     {
+        item ("Tela de boas-vindas", {}, [this] { showWelcome(); });
         item ("Atalhos do teclado (mudar)...", {}, [this] { showShortcutEditor(); });
         item ("Dicas de uso", {}, []
         {
@@ -571,7 +626,7 @@ juce::StringArray MainComponent::getRecentFiles() const
 
 void MainComponent::confirmDiscardChanges (std::function<void()> then)
 {
-    if (! project.getEdit().hasChangedSinceSaved())
+    if (! project.getEdit().hasChangedSinceSaved() || project.isUntouched())
         return then();
 
     auto opts = juce::MessageBoxOptions::makeOptionsYesNoCancel (juce::MessageBoxIconType::QuestionIcon,
@@ -585,7 +640,7 @@ void MainComponent::confirmDiscardChanges (std::function<void()> then)
 
 void MainComponent::newProject()
 {
-    confirmDiscardChanges ([this] { project.createNew (true); });
+    showWelcome();
 }
 
 void MainComponent::openProject()

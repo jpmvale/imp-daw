@@ -4,6 +4,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 
 ## O que já funciona
 
+- **Tela de boas-vindas** ao abrir o Imp e em Novo projeto: comece de um modelo (**Beat** trap a 140 BPM, **Música com voz** pop a 100 BPM com faixa pronta para gravar, **Exemplo** ou **Vazio**), abra um projeto recente e veja dicas rápidas. Dá para desligar em "Mostrar ao abrir o Imp" e reabrir em Ajuda > Tela de boas-vindas.
 - **Linha do tempo** com faixas e clipes: criar (clique duplo), mover, mudar o tamanho, duplicar, apagar, levar para outra faixa, zoom e rolagem.
 - **Três tipos de faixa**: instrumento (sintetizador), bateria (step sequencer com kit próprio) e áudio (importar ou gravar).
 - **Piano roll**: criar, mover, esticar e apagar notas; grade de 1/4 a 1/32 e tercinas; quantizar; linha de velocidade; preview do som ao editar.

@@ -12,6 +12,7 @@
 #include "ui/BrowserPanel.h"
 #include "ui/MixerView.h"
 #include "ui/DeviceChainView.h"
+#include "ui/WelcomeScreen.h"
 
 namespace imp
 {
@@ -79,7 +80,14 @@ namespace imp
             void timerCallback() override   { if (callback) callback(); }
         };
         LambdaTimer autosaveTimer;
-        void offerRecovery();
+        bool offerRecovery();   // true if a recovery copy was offered
+
+        std::unique_ptr<WelcomeScreen> welcome;
+    public:
+        void showWelcome();
+        void hideWelcome();
+    private:
+        bool shouldShowWelcomeOnStartup() const;
 
         void buildViews();
         void releaseViews();

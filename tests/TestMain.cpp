@@ -11,6 +11,7 @@
 #include "model/ImpEffects.h"
 #include "model/LoopSlicer.h"
 #include "model/AudioQuantize.h"
+#include "model/Templates.h"
 #include "model/MidiEffects.h"
 #include "model/Patterns.h"
 #include "model/ClipEdit.h"
@@ -1833,6 +1834,62 @@ namespace
                 }
                 check (pieces.size() == 8 && onGrid == 8, "clipe que segue o andamento: pedacos nas batidas do projeto (" + juce::String (onGrid) + ")");
             }
+        }
+
+        std::cout << "Modelos de projeto" << std::endl;
+        {
+            namespace T = imp::Templates;
+            check (T::getAll().size() == 4, "4 modelos");
+            imp::Project p (engine);
+            auto names = [&p]
+            {
+                juce::StringArray n;
+                for (auto t : p.getTracks()) n.add (t->getName());
+                return n;
+            };
+            auto notes = [] (te::AudioTrack& t)
+            {
+                int n = 0;
+                for (auto c : t.getClips())
+                    if (auto m = dynamic_cast<te::MidiClip*> (c)) n += m->getSequence().getNumNotes();
+                return n;
+            };
+
+            T::create (p, T::Kind::beat);
+            auto n = names();
+            check (n == juce::StringArray { "Bateria", "808", "Pad", "Reverb" } && std::abs (p.getBpm() - 140.0) < 0.01, "beat: " + n.joinIntoString (", "));
+            auto tracks = p.getTracks();
+            check (tracks.size() == 4 && p.getDrumKit (*tracks[0]) == "808" && notes (*tracks[1]) == 12 && notes (*tracks[2]) >= 12 && p.getSendDb (*tracks[2], 0) > -20.0f, "beat: kit 808, baixo e pad com notas e reverb");
+            check (! p.getEdit().hasChangedSinceSaved() && ! p.getUndoManager().canUndo(), "modelo comeca sem alteracoes");
+            auto out = tmp.getChildFile ("modelo-beat.wav");
+            check (p.exportWav (out).wasOk(), "beat exporta");
+            if (std::unique_ptr<juce::AudioFormatReader> rd (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (out)); rd != nullptr)
+            {
+                juce::AudioBuffer<float> b (2, (int) rd->lengthInSamples);
+                rd->read (&b, 0, b.getNumSamples(), 0, true, true);
+                check (b.getRMSLevel (0, 0, b.getNumSamples()) > 0.02f, "beat tem som");
+            }
+
+            T::create (p, T::Kind::song);
+            n = names();
+            tracks = p.getTracks();
+            check (n == juce::StringArray { "Bateria", "Piano", "Baixo", "Voz", "Reverb" } && std::abs (p.getBpm() - 100.0) < 0.01, "musica com voz: " + n.joinIntoString (", "));
+            check (tracks.size() == 5 && p.getDrumKit (*tracks[0]) == "acustico" && notes (*tracks[1]) >= 12 && notes (*tracks[2]) == 12
+                   && imp::getTrackKind (*tracks[3]) == imp::TrackKind::audio && p.getSendDb (*tracks[3], 0) > -20.0f,
+                   "musica com voz: piano, baixo e voz com reverb");
+
+            // The UI drops its views (which hold tracks) before the old Edit is deleted
+            int released = 0;
+            bool editAlive = false;
+            juce::ReferenceCountedArray<te::Track> held;
+            for (auto t : p.getTracks()) held.add (t);
+            p.onEditAboutToChange = [&] { ++released; editAlive = ! te::getAllTracks (p.getEdit()).isEmpty(); held.clear(); };
+            T::create (p, T::Kind::empty);
+            p.onEditAboutToChange = nullptr;
+            check (released == 1 && editAlive, "novo projeto avisa a tela antes de apagar o projeto anterior");
+            check (p.getTracks().isEmpty(), "vazio nao tem faixas");
+            T::create (p, T::Kind::example);
+            check (p.getTracks().size() == 3, "exemplo e a demonstracao");
         }
 
         std::cout << "Fatiar loops em pads" << std::endl;

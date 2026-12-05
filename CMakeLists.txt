@@ -79,6 +79,7 @@ set(CORE_SOURCES
     src/model/AudioToMidi.cpp
     src/model/LoopSlicer.cpp
     src/model/AudioQuantize.cpp
+    src/model/Templates.cpp
     src/model/InstrumentLibrary.cpp
     src/model/ImpEffects.cpp
 )
@@ -87,6 +88,7 @@ set(UI_SOURCES
     src/Main.cpp
     src/ui/Theme.cpp
     src/ui/Translations.cpp
+    src/ui/WelcomeScreen.cpp
     src/ui/TransportBar.cpp
     src/ui/ArrangementView.cpp
     src/ui/SessionView.cpp

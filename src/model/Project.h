@@ -43,6 +43,8 @@ namespace imp
         juce::Result saveAs (const juce::File&);
         juce::File getFile() const                    { return file; }
         bool hasFile() const                          { return file != juce::File(); }
+        /** A new project nobody has touched yet (nothing to save when replacing it). */
+        bool isUntouched() const                      { return ! hasFile() && ! recovered && ! edit->getUndoManager().canUndo(); }
         juce::String getName() const;
 
         /** Renders the whole song (or the loop range if loopOnly) to a WAV file. */
@@ -205,6 +207,7 @@ namespace imp
         MidiLearn& getMidiLearn()                     { return *midiLearn; }
 
     private:
+        bool recovered = false;
         std::unique_ptr<te::Edit> edit;
         std::unique_ptr<MidiLearn> midiLearn;
         juce::File file;
@@ -220,6 +223,7 @@ namespace imp
         void applyLoopRecordMode();
 
         void setEdit (std::unique_ptr<te::Edit>);
+        void releaseEdit();   // stops it, tells the UI (onEditAboutToChange) and deletes it
         JUCE_DECLARE_WEAK_REFERENCEABLE (Project)
         void prepareEdit();
         void completeTracks();

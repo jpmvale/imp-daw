@@ -141,19 +141,25 @@ Project::~Project()
     clearRecoveryCopy();   // closed normally: nothing to recover
 }
 
+void Project::releaseEdit()
+{
+    if (edit == nullptr)
+        return;
+
+    edit->getTransport().removeListener (recordingListener.get());
+    freezeGuard.reset();
+    edit->getTransport().stop (false, true);
+    if (onEditAboutToChange)
+        onEditAboutToChange();
+    edit.reset();
+}
+
 void Project::setEdit (std::unique_ptr<te::Edit> newEdit)
 {
     if (midiLearn != nullptr && midiLearn->getLearningParameter() != nullptr)
         midiLearn->cancelLearning();
 
-    if (edit != nullptr)
-    {
-        edit->getTransport().removeListener (recordingListener.get());
-        freezeGuard.reset();
-        edit->getTransport().stop (false, true);
-        if (onEditAboutToChange)
-            onEditAboutToChange();
-    }
+    releaseEdit();
 
     midiTargetID = {};
     clearRecoveryCopy();
@@ -202,7 +208,13 @@ void Project::prepareEdit()
 
 void Project::createNew (bool withDemoContent)
 {
+    // Views and listeners let go of the old Edit before it is replaced
+    if (midiLearn != nullptr && midiLearn->getLearningParameter() != nullptr)
+        midiLearn->cancelLearning();
+    releaseEdit();
+
     file = juce::File();
+    recovered = false;
     auto newEdit = te::Edit::createSingleTrackEdit (engine);
 
     // createSingleTrackEdit gives us one plain track: start from nothing
@@ -291,6 +303,7 @@ void Project::addDemoContent()
 
 juce::Result Project::load (const juce::File& f)
 {
+    recovered = false;
     if (! f.existsAsFile())
         return juce::Result::fail (juce::String::fromUTF8 ("Arquivo não encontrado: ") + f.getFullPathName());
 
@@ -442,6 +455,7 @@ juce::Result Project::recover (const RecoveryCopy& rc)
 
     file = rc.original;
     setEdit (std::move (loaded));
+    recovered = true;
     edit->markAsChanged();
     // A loaded Edit clears its changed flag 200 ms after opening: mark it again after that
     juce::Timer::callAfterDelay (500, [weak = juce::WeakReference<Project> (this), e = edit.get()]
