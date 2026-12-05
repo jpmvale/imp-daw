@@ -38,7 +38,10 @@ namespace imp
         juce::Slider fader, pan;
         juce::TextButton muteButton { "M" }, soloButton { "S" };
         juce::Label dbLabel;
+        juce::OwnedArray<juce::Slider> sends;
+        juce::Array<int> sendBusses;
         te::VolumeAndPanPlugin* getVolume() const;
+        void rebuildSends();
     };
 
     class MixerView : public juce::Component, private juce::Timer, private juce::ChangeListener
@@ -56,6 +59,7 @@ namespace imp
         std::unique_ptr<ChannelStrip> master;
         juce::Viewport viewport;
         juce::Component content;
+        juce::TextButton addReturnButton;
         TreeWatcher watcher;
         te::Plugin::Ptr masterMeterPlugin;
 

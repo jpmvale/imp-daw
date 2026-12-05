@@ -31,7 +31,11 @@ SessionGrid::SessionGrid (AppState& s) : state (s)
 
 juce::Array<te::AudioTrack*> SessionGrid::tracks() const
 {
-    return state.project.getTracks();
+    juce::Array<te::AudioTrack*> result;
+    for (auto t : state.project.getTracks())
+        if (getTrackKind (*t) != TrackKind::returnBus)   // returns have no clips
+            result.add (t);
+    return result;
 }
 
 void SessionGrid::updateSize()
@@ -159,7 +163,7 @@ void SessionGrid::paintSlot (juce::Graphics& g, te::AudioTrack& track, int t, in
         g.setColour (hovered ? Colours::panelLight : Colours::panel);
         g.fillRoundedRectangle (r.toFloat(), 4.0f);
 
-        if (hovered && getTrackKind (track) != TrackKind::audio)
+        if (hovered && isMidiTrack (track))
         {
             g.setColour (Colours::textDim);
             g.setFont (juce::FontOptions (11.0f));
@@ -449,7 +453,7 @@ void SessionGrid::dropFiles (const juce::StringArray& files, juce::Point<int> po
         auto track = target;
 
         // MIDI goes on instrument/drum tracks, audio on audio tracks: make one if needed
-        if (track == nullptr || (getTrackKind (*track) == TrackKind::audio) == midi)
+        if (track == nullptr || isMidiTrack (*track) != midi)
             track = midi ? state.project.addInstrumentTrack (f.getFileNameWithoutExtension())
                          : state.project.addAudioTrack (f.getFileNameWithoutExtension());
 
@@ -475,7 +479,7 @@ void SessionGrid::showSlotMenu (te::AudioTrack& track, int scene)
 
     if (clip == nullptr)
     {
-        m.addItem ("Novo clipe", getTrackKind (track) != TrackKind::audio, false, [&st, t, scene]
+        m.addItem ("Novo clipe", isMidiTrack (track), false, [&st, t, scene]
         {
             st.edit().getUndoManager().beginNewTransaction();
             if (auto c = Session::createClip (st.project, *t, scene)) { st.selectClip (c); if (st.onClipOpened) st.onClipOpened (c); }

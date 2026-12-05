@@ -91,7 +91,44 @@ ChannelStrip::ChannelStrip (AppState& s, te::AudioTrack* t) : track (t), state (
             meter.attach (&lm->measurer);
     }
     addAndMakeVisible (meter);
+    rebuildSends();
     update();
+}
+
+void ChannelStrip::rebuildSends()
+{
+    juce::Array<int> busses;
+    if (track != nullptr && getTrackKind (*track) != TrackKind::returnBus)
+        for (auto r : state.project.getReturnTracks())
+            busses.add (state.project.getReturnBus (*r));
+
+    if (busses == sendBusses)
+        return;
+
+    sendBusses = busses;
+    sends.clear();
+
+    for (auto bus : busses)
+    {
+        auto s = sends.add (new juce::Slider (juce::Slider::RotaryVerticalDrag, juce::Slider::NoTextBox));
+        // Knob position 0..1 maps to -60..+6 dB; fully left is off
+        s->setRange (0.0, 1.0, 0.001);
+        s->setDoubleClickReturnValue (true, 0.0);
+        s->setColour (juce::Slider::rotarySliderFillColourId, Colours::accentBlue);
+        juce::String name;
+        for (auto r : state.project.getReturnTracks())
+            if (state.project.getReturnBus (*r) == bus) name = r->getName();
+        s->setTooltip ("Envio para " + name + juce::String::fromUTF8 (" (duplo clique desliga)"));
+        s->onValueChange = [this, s, bus]
+        {
+            const double pos = s->getValue();
+            const float db = pos <= 0.0005 ? Project::sendOffDb : (float) (-60.0 + pos * 66.0);
+            if (track != nullptr) state.project.setSendDb (*track, bus, db);
+            s->setTooltip (db <= Project::sendOffDb ? juce::String ("desligado") : juce::String (db, 1) + " dB");
+        };
+        addAndMakeVisible (s);
+    }
+    resized();
 }
 
 te::VolumeAndPanPlugin* ChannelStrip::getVolume() const
@@ -112,6 +149,14 @@ void ChannelStrip::update()
     }
     if (track != nullptr)
     {
+        rebuildSends();
+        for (int i = 0; i < sends.size(); ++i)
+            if (! sends[i]->isMouseButtonDown())
+            {
+                const float db = state.project.getSendDb (*track, sendBusses[i]);
+                sends[i]->setValue (db <= -60.0f ? 0.0 : (db + 60.0) / 66.0, juce::dontSendNotification);
+            }
+
         muteButton.setToggleState (track->isMuted (false), juce::dontSendNotification);
         soloButton.setToggleState (track->isSolo (false), juce::dontSendNotification);
     }
@@ -132,6 +177,21 @@ void ChannelStrip::paint (juce::Graphics& g)
     g.drawFittedText (track != nullptr ? track->getName() : juce::String ("Master"), getLocalBounds().removeFromTop (26).reduced (6, 4).withTrimmedTop (4),
                       juce::Justification::centred, 1);
 
+    for (int i = 0; i < sends.size(); ++i)
+    {
+        g.setColour (Colours::textDim);
+        g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+        g.drawText (juce::String::charToString ((juce::juce_wchar) ('A' + sendBusses[i])), sends[i]->getBounds().withHeight (10).translated (0, -8),
+                    juce::Justification::centred);
+    }
+
+    if (track != nullptr && getTrackKind (*track) == TrackKind::returnBus)
+    {
+        g.setColour (Colours::accentBlue);
+        g.setFont (juce::FontOptions (10.0f));
+        g.drawText ("retorno", getLocalBounds().withTrimmedTop (24).removeFromTop (14), juce::Justification::centred);
+    }
+
     if (track != nullptr)
     {
         g.setColour (Colours::textDim);
@@ -145,6 +205,18 @@ void ChannelStrip::resized()
 {
     auto r = getLocalBounds().reduced (6, 4);
     r.removeFromTop (24);
+    if (track != nullptr && getTrackKind (*track) == TrackKind::returnBus)
+        r.removeFromTop (12);   // room for the "retorno" caption
+
+    if (! sends.isEmpty())
+    {
+        auto row = r.removeFromTop (34);
+        const int w = std::min (34, row.getWidth() / std::max (1, sends.size()));
+        auto knobs = row.withSizeKeepingCentre (w * sends.size(), 34);
+        for (auto s : sends)
+            s->setBounds (knobs.removeFromLeft (w).reduced (2));
+    }
+
     pan.setBounds (r.removeFromTop (40).withSizeKeepingCentre (40, 40));
     if (track != nullptr)
     {
@@ -172,6 +244,24 @@ MixerView::MixerView (AppState& s) : state (s)
     viewport.setViewedComponent (&content, false);
     viewport.setScrollBarsShown (false, true);
     addAndMakeVisible (viewport);
+
+    addReturnButton.setButtonText ("+ Retorno");
+    addReturnButton.setTooltip ("Cria uma faixa de retorno (ex.: reverb compartilhado). Cada faixa ganha um knob de envio.");
+    addReturnButton.onClick = [this]
+    {
+        juce::PopupMenu m;
+        auto add = [this] (const juce::String& fx, const juce::String& name)
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            state.project.addReturnTrack (fx, name);
+        };
+        m.addItem ("Reverb", [add] { add (te::ReverbPlugin::xmlTypeName, "Reverb"); });
+        m.addItem ("Delay", [add] { add (te::DelayPlugin::xmlTypeName, "Delay"); });
+        m.addItem ("Chorus", [add] { add (te::ChorusPlugin::xmlTypeName, "Chorus"); });
+        m.addItem ("Sem efeito", [add] { add ({}, {}); });
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (addReturnButton));
+    };
+    addAndMakeVisible (addReturnButton);
 
     watcher.onChange = [this] { rebuild(); };
     state.addChangeListener (this);
@@ -236,7 +326,12 @@ void MixerView::resized()
 {
     auto r = getLocalBounds().reduced (4);
     if (master != nullptr)
-        master->setBounds (r.removeFromRight (96));
+    {
+        auto m = r.removeFromRight (96);
+        addReturnButton.setBounds (m.removeFromTop (26).reduced (4, 0));
+        m.removeFromTop (4);
+        master->setBounds (m);
+    }
     r.removeFromRight (8);
     viewport.setBounds (r);
 

@@ -106,7 +106,8 @@ te::Clip* createClip (Project& project, te::AudioTrack& track, int sceneIndex)
     {
         case TrackKind::drums:      temp = project.addStepClip (track, 100000_bp, 4_bd); break;
         case TrackKind::instrument: temp = project.addMidiClip (track, 100000_bp, 16_bd); break;
-        case TrackKind::audio:      return nullptr;
+        case TrackKind::audio:
+        case TrackKind::returnBus:  return nullptr;
     }
 
     if (temp == nullptr)

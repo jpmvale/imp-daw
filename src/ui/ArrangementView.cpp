@@ -14,6 +14,7 @@ static juce::String kindLabel (TrackKind k)
     {
         case TrackKind::drums: return "Bateria";
         case TrackKind::audio: return "Áudio"_u;
+        case TrackKind::returnBus: return "Retorno (envios no mixer)";
         case TrackKind::instrument: break;
     }
     return "Instrumento";
@@ -253,7 +254,7 @@ void TrackHeader::showMenu()
 {
     juce::PopupMenu m;
     m.addItem ("Renomear", [this] { name.showEditor(); });
-    if (getTrackKind (*track) != TrackKind::audio)
+    if (isMidiTrack (*track))
         m.addItem ("Novo clipe no fim", [this]
         {
             auto& p = state.project;
@@ -880,7 +881,7 @@ void TrackLanes::filesDropped (const juce::StringArray& files, int x, int y)
         if (BrowserPanel::isMidiFile (f))
         {
             if (midiTrack == nullptr)
-                midiTrack = dropTrack != nullptr && getTrackKind (*dropTrack) != TrackKind::audio
+                midiTrack = dropTrack != nullptr && isMidiTrack (*dropTrack)
                               ? dropTrack : state.project.addInstrumentTrack (f.getFileNameWithoutExtension());
 
             if (auto clip = state.project.importMidi (*midiTrack, f, te::BeatPosition::fromBeats (midiBeat)))

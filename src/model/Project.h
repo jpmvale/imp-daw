@@ -7,10 +7,13 @@ namespace imp
     namespace te = tracktion;
 
     /** What a track is for. Stored on the track's state so it survives save/load. */
-    enum class TrackKind { instrument, drums, audio };
+    enum class TrackKind { instrument, drums, audio, returnBus };
 
     TrackKind getTrackKind (const te::AudioTrack&);
     juce::String getTrackKindName (TrackKind);
+
+    /** Instrument and drum tracks take MIDI (keyboard, MIDI clips); audio and return tracks don't. */
+    bool isMidiTrack (const te::AudioTrack&);
 
     /** The built-in effects offered in the UI: display name + Tracktion type name. */
     struct EffectType { juce::String displayName, xmlTypeName; };
@@ -54,6 +57,16 @@ namespace imp
         te::AudioTrack* addDrumTrack (const juce::String& name = {});
         te::AudioTrack* addAudioTrack (const juce::String& name = {});
         void deleteTrack (te::AudioTrack&);
+
+        /** A return (aux) track: every other track gets a send to it, starting silent.
+            effectXmlType is the effect placed on it (e.g. reverb), or empty for none. */
+        te::AudioTrack* addReturnTrack (const juce::String& effectXmlType, const juce::String& name = {});
+        juce::Array<te::AudioTrack*> getReturnTracks() const;
+        int getReturnBus (te::AudioTrack&) const;                       // -1 if not a return track
+        te::AuxSendPlugin* getSend (te::AudioTrack&, int bus) const;
+        float getSendDb (te::AudioTrack&, int bus) const;               // -100 when off
+        void setSendDb (te::AudioTrack&, int bus, float db);
+        static constexpr float sendOffDb = -100.0f;
         juce::Array<te::AudioTrack*> getTracks() const;
 
         //==============================================================================
@@ -113,6 +126,7 @@ namespace imp
         void setEdit (std::unique_ptr<te::Edit>);
         void prepareEdit();
         void addDemoContent();
+        void ensureSends();
         juce::String nextTrackName (const juce::String& base);
         te::AudioTrack* insertTrack (const juce::String& name, TrackKind);
     };
