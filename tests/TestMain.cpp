@@ -11,6 +11,7 @@
 #include "model/MidiEffects.h"
 #include "model/Patterns.h"
 #include "model/ClipEdit.h"
+#include "model/Takes.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -802,14 +803,20 @@ namespace
                 return c;
             };
 
-            // A warped clip (short files follow the tempo): split and join give the same clip back
+            // A warped clip (loops follow the tempo): split and join give the same clip back
             {
-                auto w = p.importAudio (*a, wavA, te::TimePosition::fromSeconds (10.0));
+                auto loopFile = tmp.getChildFile ("editA_loop.wav");
+                wavA.copyFileTo (loopFile);
+                auto w = p.importAudio (*a, loopFile, te::TimePosition::fromSeconds (10.0));
                 const double len = w->getPosition().getLength().inSeconds();
                 auto wr = CE::split (*w, te::TimePosition::fromSeconds (10.0 + len / 2.0));
-                check (w->getAutoTempo() && wr != nullptr && CE::join ({ w, wr }, p.getAudioFolder()) == w
-                       && std::abs (w->getPosition().getLength().inSeconds() - len) < 0.001, "clipe com warp: dividir e juntar volta ao original");
-                w->removeFromParent();
+                auto j = wr != nullptr ? CE::join ({ w, wr }, p.getAudioFolder()) : nullptr;
+                check (w->getAutoTempo() && wr != nullptr && j == w
+                       && std::abs (w->getPosition().getLength().inSeconds() - len) < 0.001, "clipe com warp: dividir e juntar volta ao original (warp "
+                       + juce::String ((int) w->getAutoTempo()) + ", direita " + juce::String ((int) (wr != nullptr)) + ", juntou " + juce::String ((int) (j == w))
+                       + ", " + juce::String (len, 3) + " -> " + juce::String (w->getPosition().getLength().inSeconds(), 3) + ")");
+                for (auto c : a->getClips())
+                    c->removeFromParent();
             }
 
             auto clip = plain (p.importAudio (*a, wavA, te::TimePosition()));
@@ -820,7 +827,8 @@ namespace
             const float before = render (0.1, 1.9).rms;
 
             auto right = CE::split (*clip, te::TimePosition::fromSeconds (1.0));
-            check (right != nullptr && a->getClips().size() == 2, "dividir em 2");
+            check (right != nullptr && a->getClips().size() == 2, "dividir em 2 (" + juce::String (a->getClips().size()) + " clipes, direita " + juce::String (right != nullptr ? 1 : 0)
+                   + ", clipe " + juce::String (clip->getPosition().getStart().inSeconds()) + "-" + juce::String (clip->getPosition().getEnd().inSeconds()) + ")");
             if (right != nullptr)
             {
                 check (std::abs (right->getPosition().getOffset().inSeconds() - 1.0) < 0.001 && std::abs (clip->getPosition().getLength().inSeconds() - 1.0) < 0.001,
@@ -873,6 +881,178 @@ namespace
             {
                 auto mj = dynamic_cast<te::MidiClip*> (CE::join ({ mc, mr2 }, folder));
                 check (mj != nullptr && synth->getClips().size() == 1 && mj->getSequence().getNumNotes() == 8, "juntar MIDI mantem as 8 notas");
+            }
+        }
+
+        std::cout << "Gravacao: punch, tomadas e comping" << std::endl;
+        {
+            namespace T = imp::Takes;
+            using Mode = imp::Project::LoopRecordMode;
+            {
+                auto& dm = engine.getDeviceManager();
+                bool found = false;
+                for (auto& d : dm.getMidiInDevices())
+                    found = found || d->getName() == imp::Project::onScreenKeyboardName;
+                if (! found)
+                    dm.createVirtualMidiDevice (imp::Project::onScreenKeyboardName);
+            }
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setMasterLimiterEnabled (false);
+
+            p.setLooping (true);
+            p.setPunchInOut (true);
+            check (p.isPunchInOut() && ! p.isLooping(), "ligar o punch desliga o loop");
+            p.setLooping (true);
+            check (p.isLooping() && ! p.isPunchInOut(), "ligar o loop desliga o punch");
+            p.setLooping (false);
+
+            auto allMerge = [&] (bool merge)
+            {
+                bool ok = engine.getDeviceManager().getMidiInDevices().size() > 0;
+                for (auto& d : engine.getDeviceManager().getMidiInDevices())
+                    ok = ok && d->mergeRecordings == merge && ! d->replaceExistingClips;
+                return ok;
+            };
+            check (p.getLoopRecordMode() == Mode::takes && allMerge (false), "por padrao cada volta do loop vira uma tomada");
+            p.setLoopRecordMode (Mode::overdub);
+            check (p.getLoopRecordMode() == Mode::overdub && allMerge (true), "modo overdub soma as notas");
+            p.setLoopRecordMode (Mode::takes);
+
+            // MIDI takes: choosing one changes the notes; split pieces choose on their own (comping)
+            auto synth = p.addInstrumentTrack();
+            auto mc = p.addMidiClip (*synth, te::BeatPosition(), te::BeatDuration::fromBeats (8.0));
+            for (int i = 0; i < 8; ++i)
+                mc->getSequence().addNote (60, te::BeatPosition::fromBeats (i), te::BeatDuration::fromBeats (0.5), 100, 0, nullptr);
+            check (T::getNumTakes (*mc) == 0 && T::getCurrentTake (*mc) == -1, "clipe sem tomadas");
+            {
+                juce::MidiMessageSequence seq;
+                for (int i = 0; i < 8; ++i)
+                {
+                    const double t = p.getEdit().tempoSequence.toTime (te::BeatPosition::fromBeats (i)).inSeconds();
+                    seq.addEvent (juce::MidiMessage::noteOn (1, 67, (juce::uint8) 100), t);
+                    seq.addEvent (juce::MidiMessage::noteOff (1, 67), t + 0.2);
+                }
+                seq.updateMatchedPairs();
+                mc->addTake (seq, te::MidiList::NoteAutomationType::none);
+            }
+            auto firstNote = [] (te::MidiClip& c) { auto& n = c.getSequence().getNotes(); return n.isEmpty() ? -1 : n.getFirst()->getNoteNumber(); };
+            check (T::getNumTakes (*mc) == 2 && T::getCurrentTake (*mc) == 1 && firstNote (*mc) == 67, "nova tomada MIDI fica ativa");
+            check (T::getTakeNames (*mc) == juce::StringArray ("Tomada 1", "Tomada 2"), "nomes das tomadas");
+            check (T::setCurrentTake (*mc, 0) && firstNote (*mc) == 60, "escolher a tomada 1 volta as notas dela");
+            check (! T::setCurrentTake (*mc, 5), "tomada que nao existe e recusada");
+            auto right = dynamic_cast<te::MidiClip*> (imp::ClipEdit::split (*mc, p.getEdit().tempoSequence.toTime (te::BeatPosition::fromBeats (4.0))));
+            check (right != nullptr && T::getNumTakes (*right) == 2, "pedaco dividido leva as tomadas");
+            if (right != nullptr)
+            {
+                T::setCurrentTake (*right, 1);
+                check (firstNote (*mc) == 60 && firstNote (*right) == 67, "comping: cada pedaco com a sua tomada");
+                T::keepOnlyCurrentTake (*right);
+                check (T::getNumTakes (*right) == 0 && firstNote (*right) == 67, "ficar so com a tomada atual");
+            }
+
+            // Audio takes are files: choosing one swaps the file the clip plays
+            auto wavA = tmp.getChildFile ("takeA.wav"), wavB = tmp.getChildFile ("takeB.wav");
+            writeWav (wavA, 2.0, [] (double t) { return (float) (0.2 * std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * t)); });
+            writeWav (wavB, 2.0, [] (double t) { return (float) (0.6 * std::sin (2.0 * juce::MathConstants<double>::pi * 330.0 * t)); });
+            auto a = p.addAudioTrack ("Voz");
+            auto wc = p.importAudio (*a, wavA, te::TimePosition());
+            check (wc != nullptr, "clipe de audio para as tomadas");
+            if (wc != nullptr)
+            {
+                imp::AudioClips::setFollowTempo (*wc, false);
+                wc->setEnd (te::TimePosition::fromSeconds (2.0), false);
+                wc->addTake (wavA);
+                wc->addTake (wavB);
+                check (T::getNumTakes (*wc) == 2 && T::getCurrentTake (*wc) == 0, "duas tomadas de audio, a primeira tocando");
+
+                auto out = tmp.getChildFile ("tomadas.wav");
+                auto rms = [&] (double from, double to) { out.deleteFile(); p.exportWav (out); return analyse (engine, out, from, to).rms; };
+                const float takeA = rms (0.2, 1.8);
+                { juce::ReferenceCountedArray<te::Clip> justRecorded; justRecorded.add (wc); T::selectLastTakes (justRecorded); }
+                const float takeB = rms (0.2, 1.8);
+                check (T::getCurrentTake (*wc) == 1 && wc->getSourceFileReference().getFile() == wavB && takeB > 2.0f * takeA,
+                       "depois de gravar fica a ultima tomada (" + juce::String (takeA, 3) + " -> " + juce::String (takeB, 3) + ")");
+
+                auto wr = dynamic_cast<te::WaveAudioClip*> (imp::ClipEdit::split (*wc, te::TimePosition::fromSeconds (1.0)));
+                check (wr != nullptr && T::getNumTakes (*wr) == 2 && T::getCurrentTake (*wr) == 1, "pedaco de audio leva as tomadas");
+                if (wr != nullptr)
+                {
+                    T::setCurrentTake (*wr, 0);
+                    const float left = rms (0.2, 0.8), rightRms = rms (1.2, 1.8);
+                    check (left > 2.0f * rightRms && std::abs (wr->getPosition().getOffset().inSeconds() - 1.0) < 0.001,
+                           "comping de audio: tomada 2 e depois tomada 1, no mesmo ponto (" + juce::String (left, 3) + " / " + juce::String (rightRms, 3) + ")");
+                }
+                check (T::getTakeNames (*wc).size() == 2, "nomes das tomadas de audio");
+
+                // Saved and opened again (paths relative to the project file)
+                auto dir = tmp.getChildFile ("Tomadas");
+                dir.deleteRecursively();
+                dir.createDirectory();
+                auto projFile = dir.getChildFile ("tomadas.impdaw");
+                check (p.saveAs (projFile).wasOk(), "salvar projeto com tomadas");
+                imp::Project q (engine);
+                check (q.load (projFile).wasOk(), "abrir projeto com tomadas");
+                te::WaveAudioClip* first = nullptr;
+                for (auto t : q.getTracks())
+                    if (t->getName() == "Voz" && ! t->getClips().isEmpty())
+                        first = dynamic_cast<te::WaveAudioClip*> (t->getClips().getFirst());
+                check (first != nullptr && T::getNumTakes (*first) == 2 && T::getCurrentTake (*first) == 1
+                       && T::setCurrentTake (*first, 0) && first->getSourceFileReference().getFile() == wavA,
+                       "tomadas continuam la ao abrir o projeto");
+                if (auto keep = juce::SystemStats::getEnvironmentVariable ("IMP_TEST_KEEP_DIR", {}); keep.isNotEmpty())
+                    tmp.copyDirectoryTo (juce::File (keep));   // for looking at it in the app
+            }
+
+            // Recording over a loop for real (needs an audio thread)
+            if (engine.getDeviceManager().deviceManager.getCurrentAudioDevice() != nullptr)
+            {
+                auto wait = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+                auto kb = p.getOnScreenKeyboardDevice();
+                auto keys = p.addInstrumentTrack();
+                p.refreshMidiInputs();
+                p.routeMidiInputsTo (keys);
+                p.setTrackArmed (*keys, true);
+                p.setBpm (120.0);
+                p.setLoopRangeBars (0, 2);   // 4 s
+                p.setLooping (true);
+                p.setMetronome (false);
+                auto& transport = p.getEdit().getTransport();
+                transport.setPosition (te::TimePosition());
+                wait (300);
+                transport.record (false, true);
+                const int notes[] = { 60, 64, 67 };
+                for (int pass = 0; pass < 3; ++pass)
+                {
+                    wait (pass == 0 ? 1000 : 3500);
+                    kb->keyboardState.noteOn (1, notes[pass], 0.8f);
+                    wait (300);
+                    kb->keyboardState.noteOff (1, notes[pass], 0.0f);
+                }
+                wait (3000);   // into the 4th pass
+                transport.stop (false, false);
+                wait (1500);
+
+                auto recorded = dynamic_cast<te::MidiClip*> (keys->getClips().getFirst());
+                const int n = recorded != nullptr ? T::getNumTakes (*recorded) : -1;
+                check (keys->getClips().size() == 1 && n >= 3, "gravar 3 voltas no loop cria um clipe com tomadas (" + juce::String (n) + ")");
+                if (recorded != nullptr && n >= 3)
+                {
+                    juce::Array<int> found;
+                    for (int i = 0; i < n; ++i)
+                    {
+                        T::setCurrentTake (*recorded, i);
+                        auto& seq = recorded->getSequence().getNotes();
+                        found.add (seq.isEmpty() ? -1 : seq.getFirst()->getNoteNumber());
+                    }
+                    check (found.contains (60) && found.contains (64) && found.contains (67), "cada volta guardou a nota tocada nela");
+                }
+                p.setTrackArmed (*keys, false);
+                p.setLooping (false);
+            }
+            else
+            {
+                std::cout << "  (sem dispositivo de audio: gravacao em loop ao vivo nao testada)" << std::endl;
             }
         }
 
@@ -1299,6 +1479,17 @@ int main()
         {
             auto& dm = engine.getDeviceManager().deviceManager;
             dm.setCurrentAudioDeviceType (type, true);
+            if (dm.getCurrentAudioDevice() == nullptr)   // saved settings from a run without the server
+            {
+                auto setup = dm.getAudioDeviceSetup();
+                if (auto t = dm.getCurrentDeviceTypeObject())
+                {
+                    t->scanForDevices();
+                    setup.outputDeviceName = t->getDeviceNames (false)[0];
+                    setup.inputDeviceName = t->getDeviceNames (true)[0];
+                }
+                dm.setAudioDeviceSetup (setup, true);
+            }
             std::cout << "Dispositivo de audio: " << (dm.getCurrentAudioDevice() != nullptr ? dm.getCurrentAudioDevice()->getName() : juce::String ("nenhum")) << std::endl;
         }
 

@@ -15,14 +15,20 @@ TransportBar::TransportBar (AppState& s) : state (s)
     playButton.setButtonText ("Play");
     stopButton.setButtonText ("Stop");
     recordButton.setButtonText ("Gravar");
+    recordMenuButton.setButtonText (juce::String::fromUTF8 ("\xe2\x96\xbe"));
+    recordButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+    recordMenuButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
-    for (auto* b : { &toStartButton, &playButton, &stopButton, &recordButton, &loopButton, &metronomeButton, &settingsButton })
+    for (auto* b : { &toStartButton, &playButton, &stopButton, &recordButton, &recordMenuButton, &loopButton, &punchButton,
+                     &metronomeButton, &settingsButton })
         addAndMakeVisible (b);
 
     toStartButton.setTooltip ("Voltar ao início (Home)"_u);
     playButton.setTooltip ("Tocar / pausar (Espaço)"_u);
     recordButton.setTooltip ("Gravar nas faixas armadas (R)"_u);
     loopButton.setTooltip ("Repetir o trecho marcado na régua (L)"_u);
+    punchButton.setTooltip ("Punch in/out: gravar só dentro do trecho marcado na régua (P)"_u);
+    recordMenuButton.setTooltip ("Opções de gravação"_u);
     metronomeButton.setTooltip ("Clique do metrônomo (M)"_u);
 
     for (auto* b : { &arrangeViewButton, &sessionViewButton })
@@ -40,6 +46,8 @@ TransportBar::TransportBar (AppState& s) : state (s)
     sessionViewButton.onClick = [this] { state.showSession (true); };
 
     loopButton.setClickingTogglesState (true);
+    punchButton.setClickingTogglesState (true);
+    punchButton.setColour (juce::TextButton::buttonOnColourId, Colours::record);
     metronomeButton.setClickingTogglesState (true);
     recordButton.setColour (juce::TextButton::buttonOnColourId, Colours::record);
     playButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff66bb6a));
@@ -64,7 +72,9 @@ TransportBar::TransportBar (AppState& s) : state (s)
         if (t.isRecording()) t.stop (false, false);
         else                 t.record (false, true);
     };
-    loopButton.onClick = [this] { state.project.setLooping (loopButton.getToggleState()); };
+    recordMenuButton.onClick = [this] { showRecordMenu(); };
+    loopButton.onClick = [this] { state.project.setLooping (loopButton.getToggleState()); updateButtons(); };
+    punchButton.onClick = [this] { state.project.setPunchInOut (punchButton.getToggleState()); updateButtons(); };
     metronomeButton.onClick = [this] { state.project.setMetronome (metronomeButton.getToggleState()); };
     settingsButton.onClick = [this] { if (onSettings) onSettings(); };
 
@@ -112,8 +122,28 @@ void TransportBar::updateButtons()
     playButton.setToggleState (t.isPlaying(), juce::dontSendNotification);
     playButton.setButtonText (t.isPlaying() ? "Pausar" : "Play");
     recordButton.setToggleState (t.isRecording(), juce::dontSendNotification);
+    loopButton.setToggleState (state.project.isLooping(), juce::dontSendNotification);
+    punchButton.setToggleState (state.project.isPunchInOut(), juce::dontSendNotification);
     arrangeViewButton.setToggleState (! state.isSessionShowing(), juce::dontSendNotification);
     sessionViewButton.setToggleState (state.isSessionShowing(), juce::dontSendNotification);
+}
+
+void TransportBar::showRecordMenu()
+{
+    using Mode = Project::LoopRecordMode;
+    const auto mode = state.project.getLoopRecordMode();
+    juce::PopupMenu m;
+    m.addSectionHeader ("Gravando MIDI com o loop ligado");
+    m.addItem ("Uma tomada por volta (escolher depois)"_u, true, mode == Mode::takes,
+               [this] { state.project.setLoopRecordMode (Mode::takes); });
+    m.addItem ("Somar as notas a cada volta (overdub)"_u, true, mode == Mode::overdub,
+               [this] { state.project.setLoopRecordMode (Mode::overdub); });
+    m.addSeparator();
+    m.addItem ("Punch in/out: gravar só no trecho marcado (P)"_u, true, state.project.isPunchInOut(),
+               [this] { state.project.setPunchInOut (! state.project.isPunchInOut()); updateButtons(); });
+    m.addSeparator();
+    m.addItem ("Áudio em loop: sempre uma tomada por volta"_u, false, false, nullptr);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&recordMenuButton));
 }
 
 void TransportBar::timerCallback()
@@ -164,7 +194,8 @@ void TransportBar::resized()
     button (toStartButton, 36);
     button (playButton, 70);
     button (stopButton, 56);
-    button (recordButton, 70);
+    recordButton.setBounds (r.removeFromLeft (64));
+    button (recordMenuButton, 22);
     r.removeFromLeft (12);
 
     auto display = r.removeFromLeft (170);
@@ -175,7 +206,9 @@ void TransportBar::resized()
     button (bpmLabel, 36);
     button (bpmSlider, 110);
     r.removeFromLeft (8);
-    button (loopButton, 56);
+    loopButton.setBounds (r.removeFromLeft (52));
+    r.removeFromLeft (2);
+    button (punchButton, 60);
     button (metronomeButton, 96);
     r.removeFromLeft (16);
     arrangeViewButton.setBounds (r.removeFromLeft (76));

@@ -358,6 +358,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
     if (code == 'S' || code == 's') { splitSelection(); return true; }
     if (code == 'R' || code == 'r') { if (t.isRecording()) t.stop (false, false); else t.record (false, true); return true; }
     if (code == 'L' || code == 'l') { project.setLooping (! project.isLooping()); return true; }
+    if (code == 'P' || code == 'p') { project.setPunchInOut (! project.isPunchInOut()); return true; }
     if (code == 'M' || code == 'm') { project.setMetronome (! project.isMetronomeOn()); return true; }
     if (code >= '1' && code <= '5') { tabs->setCurrentTabIndex (code - '1'); return true; }
     return false;

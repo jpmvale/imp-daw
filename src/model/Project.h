@@ -156,6 +156,19 @@ namespace imp
         bool isLooping() const;
         void setLooping (bool);
         void setLoopRangeBars (int startBar, int numBars);
+
+        //==============================================================================
+        // Recording
+        /** Punch in/out: records only inside the region marked on the ruler (the loop range).
+            Loop playback and punch use the same region, so turning one on turns the other off. */
+        bool isPunchInOut() const;
+        void setPunchInOut (bool);
+
+        /** What recording MIDI over a loop does with each pass: keep it as a new take
+            (choose/comp later) or add the notes to what's already there. */
+        enum class LoopRecordMode { takes, overdub };
+        LoopRecordMode getLoopRecordMode() const;
+        void setLoopRecordMode (LoopRecordMode);
         te::BeatPosition snapBeat (te::BeatPosition, double gridBeats) const;
 
         //==============================================================================
@@ -187,6 +200,10 @@ namespace imp
         juce::int64 lastRecoveryHash = 0;
         te::EditItemID midiTargetID;
         int trackCounter = 0;
+
+        struct RecordingListener;
+        std::unique_ptr<RecordingListener> recordingListener;
+        void applyLoopRecordMode();
 
         void setEdit (std::unique_ptr<te::Edit>);
         JUCE_DECLARE_WEAK_REFERENCEABLE (Project)

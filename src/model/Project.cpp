@@ -5,6 +5,7 @@
 #include "model/LimiterPlugin.h"
 #include "model/MidiEffects.h"
 #include "model/ClipEdit.h"
+#include "model/Takes.h"
 #include "model/SynthPresets.h"
 
 namespace imp
@@ -58,15 +59,29 @@ const std::vector<EffectType>& getBuiltInEffects()
 }
 
 //==============================================================================
+/** Picks the newest take of clips recorded over a loop. */
+struct Project::RecordingListener : public te::TransportControl::Listener
+{
+    void recordingFinished (te::InputDeviceInstance&, te::EditItemID,
+                            const juce::ReferenceCountedArray<te::Clip>& clips) override
+    {
+        Takes::selectLastTakes (clips);
+    }
+};
+
 Project::Project (te::Engine& e) : engine (e)
 {
     midiLearn = std::make_unique<MidiLearn> (*this);
+    recordingListener = std::make_unique<RecordingListener>();
 }
 
 Project::~Project()
 {
     if (edit != nullptr)
+    {
+        edit->getTransport().removeListener (recordingListener.get());
         edit->getTransport().stop (false, true);
+    }
     clearRecoveryCopy();   // closed normally: nothing to recover
 }
 
@@ -77,6 +92,7 @@ void Project::setEdit (std::unique_ptr<te::Edit> newEdit)
 
     if (edit != nullptr)
     {
+        edit->getTransport().removeListener (recordingListener.get());
         edit->getTransport().stop (false, true);
         if (onEditAboutToChange)
             onEditAboutToChange();
@@ -87,6 +103,7 @@ void Project::setEdit (std::unique_ptr<te::Edit> newEdit)
     recoveryID = juce::Uuid().toString();
     edit = std::move (newEdit);
     prepareEdit();
+    edit->getTransport().addListener (recordingListener.get());
     edit->resetChangedStatus();   // preparing a freshly opened Edit is not a change of the user's
 
     if (onEditChanged)
@@ -113,6 +130,7 @@ void Project::prepareEdit()
         if (auto meter = edit->getPluginCache().createNewPlugin (te::LevelMeterPlugin::xmlTypeName, {}))
             edit->getMasterPluginList().insertPlugin (meter, -1, nullptr);
 
+    applyLoopRecordMode();
     Session::ensureSlots (*edit);
     ensureSends();
     edit->getTransport().ensureContextAllocated();
@@ -1024,7 +1042,62 @@ void Project::setBpm (double bpm)
 bool Project::isMetronomeOn() const          { return edit->clickTrackEnabled.get(); }
 void Project::setMetronome (bool on)         { edit->clickTrackEnabled = on; }
 bool Project::isLooping() const              { return edit->getTransport().looping.get(); }
-void Project::setLooping (bool on)           { edit->getTransport().looping = on; }
+/** Loop and punch need a region: when none is marked yet, use 4 bars from the playhead's bar. */
+static void ensureLoopRange (te::Edit& edit)
+{
+    auto& transport = edit.getTransport();
+    if (transport.getLoopRange().getLength() >= te::TimeDuration::fromSeconds (0.5))
+        return;
+    auto& ts = edit.tempoSequence;
+    const double bar = std::floor (ts.toBeats (transport.getPosition()).inBeats() / 4.0);
+    transport.setLoopRange ({ ts.toTime (te::BeatPosition::fromBeats (bar * 4.0)),
+                              ts.toTime (te::BeatPosition::fromBeats ((bar + 4.0) * 4.0)) });
+}
+
+void Project::setLooping (bool on)
+{
+    if (on)
+    {
+        edit->recordingPunchInOut = false;
+        ensureLoopRange (*edit);
+    }
+    edit->getTransport().looping = on;
+}
+
+bool Project::isPunchInOut() const           { return edit->recordingPunchInOut.get(); }
+void Project::setPunchInOut (bool on)
+{
+    if (on)
+    {
+        edit->getTransport().looping = false;
+        ensureLoopRange (*edit);
+    }
+    edit->recordingPunchInOut = on;
+}
+
+static const juce::Identifier loopRecordModeID ("impLoopRecord");
+
+Project::LoopRecordMode Project::getLoopRecordMode() const
+{
+    return edit->state.getProperty (loopRecordModeID).toString() == "overdub" ? LoopRecordMode::overdub
+                                                                               : LoopRecordMode::takes;
+}
+
+void Project::setLoopRecordMode (LoopRecordMode m)
+{
+    edit->state.setProperty (loopRecordModeID, m == LoopRecordMode::overdub ? "overdub" : "takes", nullptr);
+    applyLoopRecordMode();
+}
+
+void Project::applyLoopRecordMode()
+{
+    const bool takes = getLoopRecordMode() == LoopRecordMode::takes;
+    for (auto& midiIn : engine.getDeviceManager().getMidiInDevices())
+    {
+        midiIn->mergeRecordings = ! takes;
+        midiIn->replaceExistingClips = false;
+    }
+}
 
 void Project::setLoopRangeBars (int startBar, int numBars)
 {
@@ -1132,6 +1205,7 @@ void Project::refreshMidiInputs()
         midiIn->setMonitorMode (te::InputDevice::MonitorMode::on);
         midiIn->setEnabled (true);
     }
+    applyLoopRecordMode();
     edit->getTransport().ensureContextAllocated();
     routeMidiInputsTo (getMidiTargetTrack());
 }

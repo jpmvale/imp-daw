@@ -34,6 +34,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Limiter no master** (botão Limiter no mixer, ligado em projetos novos): segura os picos em -0,3 dB para a música soar alta sem distorcer. Também dá para pôr um Limiter em qualquer faixa.
 - **Teclado MIDI**: qualquer teclado USB/MIDI toca a faixa selecionada; também há um teclado na tela (dá para tocar com o teclado do computador).
 - **Gravação** de MIDI e áudio nas faixas armadas (botão R da faixa + Gravar).
+- **Punch in/out e tomadas**: com Punch (tecla P) só o trecho marcado na régua é gravado. Gravando com o loop ligado, cada volta vira uma tomada do mesmo clipe (ou, para MIDI, as notas se somam no modo overdub, no ▾ ao lado de Gravar). Escolha a tomada no menu do clipe; para montar o melhor take (comping), divida o clipe (S) e escolha uma tomada para cada pedaço.
 - **Transporte**: play, stop, gravar, loop (arraste na régua), metrônomo, BPM.
 - **Salvar e abrir** projetos (`.impdaw`), desfazer/refazer, arquivos recentes.
 - **Exportar** a música inteira ou só o loop (Arquivo > Exportar): WAV ou FLAC 24 bits, OGG, MP3 (se o [LAME](https://lame.sourceforge.io) estiver instalado, ex.: `brew install lame`), normalizar o volume, **stems** (uma faixa por arquivo, com os retornos em arquivos próprios) e **MIDI** (uma faixa MIDI por instrumento, bateria no canal 10).
@@ -81,6 +82,7 @@ Testes automáticos (sem interface, renderizam áudio de verdade):
 | Espaço | Tocar / pausar |
 | Home | Voltar ao início |
 | R | Gravar |
+| P | Punch in/out |
 | L | Loop |
 | M | Metrônomo |
 | 1 a 4 | Piano roll, step sequencer, mixer, instrumento e efeitos |

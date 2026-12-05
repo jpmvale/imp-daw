@@ -1,5 +1,6 @@
 #include "ui/ArrangementView.h"
 #include "model/ClipEdit.h"
+#include "model/Takes.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Automation.h"
@@ -362,6 +363,9 @@ te::SmartThumbnail* TrackLanes::getThumbnail (te::WaveAudioClip& clip)
     auto& t = thumbnails[clip.itemID];
     if (t == nullptr)
         t = std::make_unique<te::SmartThumbnail> (view.state.edit().engine, clip.getAudioFile(), *this, &view.state.edit());
+    else if (auto file = clip.getAudioFile(); file.getFile() != lastThumbnailFile[clip.itemID])
+        t->setNewFile (file);   // another take was chosen
+    lastThumbnailFile[clip.itemID] = clip.getAudioFile().getFile();
     return t.get();
 }
 
@@ -377,12 +381,12 @@ void TrackLanes::paint (juce::Graphics& g)
 
     // Loop range
     auto& transport = state.project.getTransport();
-    if (state.project.isLooping())
+    if (state.project.isLooping() || state.project.isPunchInOut())
     {
         auto lr = transport.getLoopRange();
         auto x1 = view.beatToX (view.timeToBeat (lr.getStart()));
         auto x2 = view.beatToX (view.timeToBeat (lr.getEnd()));
-        g.setColour (Colours::accent.withAlpha (0.05f));
+        g.setColour ((state.project.isPunchInOut() ? Colours::record : Colours::accent).withAlpha (0.05f));
         g.fillRect (juce::Rectangle<float>::leftTopRightBottom (x1, 0, x2, (float) getHeight()));
     }
 
@@ -453,7 +457,10 @@ void TrackLanes::drawClip (juce::Graphics& g, te::Clip& clip, juce::Rectangle<fl
     g.fillRoundedRectangle (title.withHeight (title.getHeight() + 4.0f), 4.0f);
     g.setColour (juce::Colours::black.withAlpha (0.8f));
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    g.drawText (clip.getName(), title.reduced (5.0f, 0.0f), juce::Justification::centredLeft, true);
+    auto label = clip.getName();
+    if (auto numTakes = Takes::getNumTakes (clip); numTakes > 1)
+        label << "  [tomada " << (Takes::getCurrentTake (clip) + 1) << "/" << numTakes << "]";
+    g.drawText (label, title.reduced (5.0f, 0.0f), juce::Justification::centredLeft, true);
 
     auto body = r.reduced (2.0f, 3.0f);
     g.saveState();
@@ -986,6 +993,26 @@ void TrackLanes::showClipMenu (te::Clip& clip)
             state.edit().getUndoManager().beginNewTransaction();
             if (auto j = ClipEdit::join ({ c.get(), n.get() }, state.project.getAudioFolder())) state.selectClip (j);
         });
+    if (auto numTakes = Takes::getNumTakes (*c); numTakes > 1)
+    {
+        juce::PopupMenu takes;
+        const auto names = Takes::getTakeNames (*c);
+        const int current = Takes::getCurrentTake (*c);
+        for (int i = 0; i < names.size(); ++i)
+            takes.addItem (names[i], true, i == current, [&state, c, i]
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                Takes::setCurrentTake (*c, i);
+            });
+        takes.addSeparator();
+        takes.addItem ("Ficar só com a tomada atual"_u, [&state, c]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            Takes::keepOnlyCurrentTake (*c);
+        });
+        takes.addItem ("Dica: divida o clipe (S) e escolha uma tomada para cada pedaço."_u, false, false, nullptr);
+        m.addSubMenu ("Tomadas (" + juce::String (numTakes) + ")", takes);
+    }
     if (auto wave = dynamic_cast<te::WaveAudioClip*> (c.get()))
     {
         te::WaveAudioClip::Ptr w (wave);
@@ -1091,13 +1118,21 @@ void TimeRuler::paint (juce::Graphics& g)
     auto& state = view.state;
     g.fillAll (Colours::panel);
 
-    if (state.project.isLooping() || loopDragStart >= 0.0)
+    const bool punch = state.project.isPunchInOut();
+    if (state.project.isLooping() || punch || loopDragStart >= 0.0)
     {
         auto lr = state.project.getTransport().getLoopRange();
         auto x1 = view.beatToX (view.timeToBeat (lr.getStart()));
         auto x2 = view.beatToX (view.timeToBeat (lr.getEnd()));
-        g.setColour (Colours::accent.withAlpha (state.project.isLooping() ? 0.6f : 0.25f));
+        const bool on = state.project.isLooping() || punch;
+        g.setColour ((punch ? Colours::record : Colours::accent).withAlpha (on ? 0.6f : 0.25f));
         g.fillRoundedRectangle (juce::Rectangle<float>::leftTopRightBottom (x1, 2.0f, x2, 9.0f), 2.0f);
+        if (punch)
+        {
+            g.setColour (Colours::record);
+            g.fillRect (juce::Rectangle<float> (x1 - 1.0f, 0.0f, 2.0f, (float) getHeight()));
+            g.fillRect (juce::Rectangle<float> (x2 - 1.0f, 0.0f, 2.0f, (float) getHeight()));
+        }
     }
 
     const double ppb = state.arrangePixelsPerBeat;

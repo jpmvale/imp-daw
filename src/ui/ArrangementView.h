@@ -75,6 +75,7 @@ namespace imp
         void drawClip (juce::Graphics&, te::Clip&, juce::Rectangle<float>, juce::Colour, bool selected);
         void showClipMenu (te::Clip&);
         std::map<te::EditItemID, std::unique_ptr<te::SmartThumbnail>> thumbnails;
+        std::map<te::EditItemID, juce::File> lastThumbnailFile;
         te::SmartThumbnail* getThumbnail (te::WaveAudioClip&);
     };
 
