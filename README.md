@@ -22,6 +22,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Faixas de retorno** (reverb, delay ou chorus compartilhados): botão "+ Retorno" no mixer; cada faixa ganha um knob de envio (A, B...). O projeto de exemplo já vem com um retorno de reverb.
 - **Mixer** com volume, pan, mute, solo e medidores por faixa e no master.
 - **Sidechain**: "+ Efeito > Compressor com sidechain" faz uma faixa abaixar quando outra toca (o bumbo abaixando o baixo); qualquer compressor tem a escolha "Sidechain".
+- **Piano roll com controles**: a faixa de baixo edita velocidade, pitch bend, modulação, expressão, sustain, volume, pan ou brilho (CC74); desenhe com o mouse, botão direito apaga. Quantizar com força de 50% ou com swing (54% a 71%, 66% é tercina). O sampler do Imp responde a pitch bend (±2 semitons) e ao pedal de sustain.
 - **Edição de áudio no arranjo**: dividir na agulha (tecla S), juntar com o próximo clipe (Cmd/Ctrl+J; áudios diferentes viram um arquivo só), alças de fade nos cantos dos clipes, crossfade automático onde dois clipes se sobrepõem, normalizar e fades curtos pelo botão direito.
 - **Recuperação após travar**: enquanto houver alterações não salvas, o Imp guarda uma cópia a cada minuto; se ele fechar sem salvar, na próxima abertura oferece recuperar o trabalho.
 - **Grupos de faixas**: botão direito no nome da faixa > "Agrupar com a faixa de baixo" (ou "Mover para o grupo"). O grupo soma as faixas num bus com volume, pan, mudo/solo e efeitos próprios (clique no canal do grupo no mixer e use "+ Efeito").

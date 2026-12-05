@@ -12,6 +12,7 @@
 #include "model/Patterns.h"
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
+#include "model/MidiEdit.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -1053,6 +1054,83 @@ namespace
             else
             {
                 std::cout << "  (sem dispositivo de audio: gravacao em loop ao vivo nao testada)" << std::endl;
+            }
+        }
+
+        std::cout << "Piano roll: controles e swing" << std::endl;
+        {
+            namespace M = imp::MidiEdit;
+            using CE = te::MidiControllerEvent;
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setBpm (120.0);
+            p.setMasterLimiterEnabled (false);
+            auto& um = p.getUndoManager();
+
+            // Swing
+            check (std::abs (M::swungGridPosition (0.27, 0.25, 0.5) - 0.25) < 1e-9, "sem swing a grade e reta");
+            check (std::abs (M::swungGridPosition (0.27, 0.25, 2.0 / 3.0) - 1.0 / 3.0) < 1e-9
+                   && std::abs (M::swungGridPosition (0.49, 0.25, 2.0 / 3.0) - 0.5) < 1e-9, "swing 66%: segunda semicolcheia vira tercina");
+            auto synth = p.addInstrumentTrack();
+            auto mc = p.addMidiClip (*synth, te::BeatPosition(), te::BeatDuration::fromBeats (4.0));
+            const double played[] = { 0.02, 0.27, 0.49, 0.77, 1.1 };
+            for (auto b : played)
+                mc->getSequence().addNote (60, te::BeatPosition::fromBeats (b), te::BeatDuration::fromBeats (0.2), 100, 0, &um);
+            M::QuantiseOptions o;
+            o.swing = 0.66;
+            M::quantise (*mc, o, &um);
+            juce::Array<double> starts;
+            for (auto n : mc->getSequence().getNotes()) starts.add (n->getStartBeat().inBeats());
+            std::sort (starts.begin(), starts.end());
+            check (std::abs (starts[0]) < 1e-6 && std::abs (starts[1] - 0.33) < 1e-6 && std::abs (starts[2] - 0.5) < 1e-6
+                   && std::abs (starts[3] - 0.83) < 1e-6 && std::abs (starts[4] - 1.0) < 1e-6,
+                   "quantizar com swing (" + juce::String (starts[1], 3) + ", " + juce::String (starts[3], 3) + ")");
+            check (std::abs (mc->getSequence().getNotes()[0]->getLengthBeats().inBeats() - 0.25) < 1e-6, "tamanho vai para a grade");
+            auto n0 = mc->getSequence().getNotes()[0];
+            n0->setStartAndLength (te::BeatPosition::fromBeats (0.1), n0->getLengthBeats(), &um);
+            o.swing = 0.5;
+            o.strength = 0.5;
+            M::quantise (*mc, o, &um);
+            check (std::abs (n0->getStartBeat().inBeats() - 0.05) < 1e-6, "quantizar 50% anda metade do caminho");
+
+            // Drawing controller lines
+            check (M::getValueAt (*mc, CE::pitchWheelType, 1.0) == 8192 && M::getValueAt (*mc, 1, 1.0) == 0, "valores padrao (pitch no centro)");
+            M::drawLine (*mc, CE::pitchWheelType, 1.0, 16383, 0.0, 8192, 1.0 / 16.0, &um);
+            const auto ev = M::getEvents (*mc, CE::pitchWheelType);
+            check (ev.size() == 17 && M::getValueAt (*mc, CE::pitchWheelType, 1.0) == 16383
+                   && std::abs (M::getValueAt (*mc, CE::pitchWheelType, 0.5) - 12288) < 10, "linha de pitch bend (" + juce::String (ev.size()) + " pontos)");
+            M::drawLine (*mc, CE::pitchWheelType, 0.25, 0, 0.75, 0, 1.0 / 16.0, &um);
+            check (M::getValueAt (*mc, CE::pitchWheelType, 0.5) == 0 && M::getValueAt (*mc, CE::pitchWheelType, 1.0) == 16383, "desenhar por cima substitui so o trecho");
+            M::erase (*mc, CE::pitchWheelType, 0.0, 4.0, &um);
+            check (M::getEvents (*mc, CE::pitchWheelType).isEmpty(), "apagar a linha");
+            check (M::fromNormalised (64, 0.7f) == (127 << 7) && M::fromNormalised (64, 0.3f) == 0 && M::fromNormalised (1, 1.0f) == (127 << 7)
+                   && M::fromNormalised (CE::pitchWheelType, 0.505f) == 8192, "valores do mouse (pedal liga/desliga, centro do pitch)");
+            check (M::describeValue (CE::pitchWheelType, 16383) == "+100%" && M::describeValue (10, 64 << 7) == "centro", "descricao dos valores");
+
+            // They reach the instrument: the sampler bends and holds notes with the pedal
+            auto a4 = tmp.getChildFile ("la440longo.wav");
+            writeWav (a4, 4.0, [] (double t) { return (float) (0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * t)); });
+            auto t = p.addSamplerTrack (a4, 69);
+            auto clip = t != nullptr ? p.addMidiClip (*t, te::BeatPosition(), te::BeatDuration::fromBeats (16.0)) : nullptr;
+            check (clip != nullptr, "clipe para o sampler");
+            if (clip != nullptr)
+            {
+                synth->setMute (true);
+                clip->getSequence().addNote (69, te::BeatPosition(), te::BeatDuration::fromBeats (3.0), 100, 0, &um);
+                M::drawLine (*clip, CE::pitchWheelType, 2.0, 16383, 2.0, 16383, 1.0 / 16.0, &um);   // jump up at 1.0 s
+                M::drawLine (*clip, CE::pitchWheelType, 3.5, 8192, 3.5, 8192, 1.0 / 16.0, &um);
+                clip->getSequence().addNote (69, te::BeatPosition::fromBeats (4.0), te::BeatDuration::fromBeats (0.5), 100, 0, &um);
+                M::drawLine (*clip, 64, 3.9, 127 << 7, 3.9, 127 << 7, 1.0 / 16.0, &um);   // pedal down
+                M::drawLine (*clip, 64, 7.0, 0, 7.0, 0, 1.0 / 16.0, &um);                 // up at 3.5 s
+
+                auto out = tmp.getChildFile ("controles.wav");
+                check (p.exportWav (out).wasOk(), "exportar com pitch bend e pedal");
+                const auto before = zeroCrossingHz (engine, out, 0.2, 0.8);
+                const auto bent = zeroCrossingHz (engine, out, 1.1, 1.4);
+                check (std::abs (before - 440.0) < 5.0 && std::abs (bent - 493.9) < 6.0,
+                       "pitch bend sobe 2 semitons (" + juce::String (before, 1) + " -> " + juce::String (bent, 1) + " Hz)");
+                const float held = analyse (engine, out, 2.8, 3.3).rms, after = analyse (engine, out, 3.9, 4.2).rms;
+                check (held > 0.1f && after < 0.01f, "pedal segura a nota e solta ao levantar (" + juce::String (held, 3) + " / " + juce::String (after, 4) + ")");
             }
         }
 

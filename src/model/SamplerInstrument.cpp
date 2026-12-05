@@ -157,8 +157,21 @@ void SamplerInstrument::initialise (const te::PluginInitialisationInfo& info)
 void SamplerInstrument::reset()
 {
     const juce::ScopedLock sl (lock);
-    for (auto& v : voices) { v.adsr.reset(); v.note = -1; v.held = false; }
+    for (auto& v : voices) { v.adsr.reset(); v.note = -1; v.held = false; v.sustained = false; }
     heldNotes.clear();
+    bendRatio = 1.0;
+    pedalDown = false;
+}
+
+void SamplerInstrument::releaseSustained()
+{
+    for (auto& v : voices)
+        if (v.sustained)
+        {
+            v.sustained = false;
+            if (! v.held)
+                v.adsr.noteOff();
+        }
 }
 
 juce::ADSR::Parameters SamplerInstrument::getAdsr() const
@@ -219,6 +232,7 @@ void SamplerInstrument::startNote (int note, float velocity)
 
     chosen->note = note;
     chosen->held = true;
+    chosen->sustained = false;
     chosen->velocity = velocity;
     chosen->position = 0;
     chosen->pitch = chosen->targetPitch = pitchFor (note);
@@ -248,7 +262,8 @@ void SamplerInstrument::stopNote (int note)
         }
 
         v.held = false;
-        v.adsr.noteOff();
+        if (pedalDown) v.sustained = true;
+        else           v.adsr.noteOff();
         return;
     }
 
@@ -256,7 +271,8 @@ void SamplerInstrument::stopNote (int note)
         if (v.note == note && v.held)
         {
             v.held = false;
-            v.adsr.noteOff();
+            if (pedalDown) v.sustained = true;
+            else           v.adsr.noteOff();
         }
 }
 
@@ -311,7 +327,7 @@ void SamplerInstrument::renderVoices (juce::AudioBuffer<float>& out, int start, 
                 dstR[i] += (srcR[idx] + (srcR[next] - srcR[idx]) * frac) * env;
 
             v.pitch += (v.targetPitch - v.pitch) * glideCoef;
-            v.position += v.pitch * rateRatio;
+            v.position += v.pitch * bendRatio * rateRatio;
 
             if (! v.adsr.isActive())
                 break;
@@ -336,8 +352,10 @@ void SamplerInstrument::applyToBuffer (const te::PluginRenderContext& fc)
     {
         if (fc.bufferForMidiMessages->isAllNotesOff)
         {
-            for (auto& v : voices) { v.held = false; v.adsr.noteOff(); }
+            for (auto& v : voices) { v.held = false; v.sustained = false; v.adsr.noteOff(); }
             heldNotes.clear();
+            pedalDown = false;
+            bendRatio = 1.0;
         }
 
         for (auto& m : *fc.bufferForMidiMessages)
@@ -351,10 +369,20 @@ void SamplerInstrument::applyToBuffer (const te::PluginRenderContext& fc)
                 startNote (m.getNoteNumber(), m.getFloatVelocity());
             else if (m.isNoteOff())
                 stopNote (m.getNoteNumber());
+            else if (m.isPitchWheel())
+                bendRatio = std::pow (2.0, (m.getPitchWheelValue() - 8192) / 8192.0 * bendSemitones / 12.0);
+            else if (m.isSustainPedalOn())
+                pedalDown = true;
+            else if (m.isSustainPedalOff())
+            {
+                pedalDown = false;
+                releaseSustained();
+            }
             else if (m.isAllNotesOff() || m.isAllSoundOff())
             {
-                for (auto& v : voices) { v.held = false; v.adsr.noteOff(); }
+                for (auto& v : voices) { v.held = false; v.sustained = false; v.adsr.noteOff(); }
                 heldNotes.clear();
+                pedalDown = false;
             }
         }
     }

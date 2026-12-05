@@ -70,6 +70,7 @@ namespace imp
             double position = 0;              // in source samples
             double pitch = 1, targetPitch = 1;  // playback ratio, glides toward the target
             bool held = false;
+            bool sustained = false;           // key up while the sustain pedal is down
             juce::ADSR adsr;
             juce::uint32 startedAt = 0;
             bool isActive() const             { return adsr.isActive(); }
@@ -80,6 +81,10 @@ namespace imp
         Voice voices[maxVoices];
         juce::Array<int> heldNotes;           // mono mode: notes still down, newest last
         juce::uint32 voiceCounter = 0;
+        double bendRatio = 1.0;               // pitch wheel, +-2 semitones
+        bool pedalDown = false;               // sustain pedal (CC64)
+        static constexpr double bendSemitones = 2.0;
+        void releaseSustained();
 
         void loadFromPath();
         double pitchFor (int note) const;

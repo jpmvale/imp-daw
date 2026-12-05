@@ -71,6 +71,7 @@ set(CORE_SOURCES
     src/model/Patterns.cpp
     src/model/ClipEdit.cpp
     src/model/Takes.cpp
+    src/model/MidiEdit.cpp
 )
 
 set(UI_SOURCES

@@ -19,12 +19,17 @@ namespace imp
         void mouseUp (const juce::MouseEvent&) override;
         void mouseMove (const juce::MouseEvent&) override;
         void mouseDoubleClick (const juce::MouseEvent&) override;
+        void mouseExit (const juce::MouseEvent&) override;
         bool keyPressed (const juce::KeyPress&) override;
 
     private:
         PianoRoll& roll;
-        enum class Mode { none, move, resize, velocity } mode = Mode::none;
+        enum class Mode { none, move, resize, velocity, controller, eraseController } mode = Mode::none;
         te::MidiNote* dragNote = nullptr;
+        double lastCtrlBeat = 0;
+        int lastCtrlValue = 0;
+        int hoverValue = -1;
+        void paintControllerLane (juce::Graphics&, te::MidiClip&, juce::Rectangle<float> lane, juce::Colour);
         double dragStartBeat = 0, dragStartLen = 0;
         int dragStartPitch = 0, dragStartVel = 0;
 
@@ -63,7 +68,8 @@ namespace imp
         AppState& state;
 
         // Geometry
-        static constexpr int keysWidth = 60, velocityHeight = 64;
+        static constexpr int keysWidth = 60, velocityHeight = 84;
+        int laneType = -1;   ///< MidiEdit::velocityLane or a controller type
         double pixelsPerBeat = 80.0;
         float rowHeight = 14.0f;
         double scrollBeats = 0.0;
@@ -87,7 +93,7 @@ namespace imp
         NoteGrid grid { *this };
         PianoKeys keys { *this };
         juce::ScrollBar hScroll { false }, vScroll { true };
-        juce::ComboBox gridBox;
+        juce::ComboBox gridBox, laneBox;
         juce::TextButton quantiseButton { "Quantizar" }, lengthButton { "Tamanho do clipe" }, chordsButton { "Acordes" };
         juce::Label clipLabel, emptyLabel;
         TreeWatcher watcher;
@@ -96,7 +102,7 @@ namespace imp
         void timerCallback() override;
         void scrollBarMoved (juce::ScrollBar*, double) override;
         void updateScrollBars();
-        void quantise();
+        void showQuantiseMenu();
         void showLengthMenu();
         void showChordsMenu();
         friend class NoteGrid;

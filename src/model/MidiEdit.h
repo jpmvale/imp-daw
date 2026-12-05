@@ -1,0 +1,52 @@
+#pragma once
+#include <JuceHeader.h>
+
+namespace imp
+{
+    namespace te = tracktion;
+
+    /** Piano roll editing that isn't about single notes: controller lanes
+        (pitch bend, modulation, sustain...) and quantising with swing.
+        Beats are content beats of the clip, like note positions. */
+    namespace MidiEdit
+    {
+        /** A lane under the notes. type is a CC number (0-127), MidiControllerEvent::pitchWheelType,
+            or velocityLane. Values are 14-bit like Tracktion stores them (CC n is n << 7). */
+        struct Lane { int type; juce::String name; };
+        constexpr int velocityLane = -1;
+        const std::vector<Lane>& getLanes();
+
+        int getDefaultValue (int type);
+        float toNormalised (int type, int value);
+        int fromNormalised (int type, float);
+        juce::String describeValue (int type, int value);
+
+        /** The value in effect at a beat: the last event at or before it, or the default. */
+        int getValueAt (te::MidiClip&, int type, double beat);
+
+        /** Controller events of one type, in time order. */
+        juce::Array<te::MidiControllerEvent*> getEvents (te::MidiClip&, int type);
+
+        /** Draws a straight line between two points (either order), replacing what was there,
+            with one event every stepBeats. Dragging the mouse calls this for each movement. */
+        void drawLine (te::MidiClip&, int type, double beat1, int value1, double beat2, int value2,
+                       double stepBeats, juce::UndoManager*);
+
+        /** Removes the events of a type between two beats (inclusive). */
+        void erase (te::MidiClip&, int type, double from, double to, juce::UndoManager*);
+
+        struct QuantiseOptions
+        {
+            double gridBeats = 0.25;
+            double strength = 1.0;   ///< 1 = right on the grid, 0.5 = halfway there (keeps some feel)
+            double swing = 0.5;      ///< MPC style: 0.5 straight, 0.66 triplet feel, up to 0.75
+            bool lengths = true;     ///< also snap lengths (only at full strength)
+        };
+
+        /** Where a beat goes on a swung grid: every second step is pushed late. */
+        double swungGridPosition (double beat, double gridBeats, double swing);
+
+        /** Moves notes towards the (swung) grid. */
+        void quantise (te::MidiClip&, const QuantiseOptions&, juce::UndoManager*);
+    }
+}
