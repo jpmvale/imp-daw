@@ -732,6 +732,57 @@ namespace
             }
         }
 
+        std::cout << "Recuperacao apos travar" << std::endl;
+        {
+            auto dir = tmp.getChildFile ("recuperacao");
+            dir.deleteRecursively();
+            imp::Project::setRecoveryDirectory (dir);
+
+            juce::File recoveryFile;
+            {
+                imp::Project p (engine);
+                p.createNew (false);
+                check (! p.writeRecoveryCopy() && imp::Project::findRecoveryCopies().isEmpty(), "sem alteracoes, sem copia");
+
+                auto projDir = tmp.getChildFile ("proj-recuperar");
+                projDir.createDirectory();
+                check (p.saveAs (projDir.getChildFile ("Minha musica.impdaw")).wasOk(), "salvar projeto");
+                auto wav = projDir.getChildFile ("voz.wav");
+                writeWav (wav, 1.0, [] (double t) { return (float) (0.3 * std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * t)); });
+                auto a = p.addAudioTrack ("Voz");
+                p.importAudio (*a, wav, te::TimePosition());
+                p.addInstrumentTrack ("Teclado");
+                check (p.writeRecoveryCopy() && p.getRecoveryFile().existsAsFile(), "copia escrita com alteracoes");
+                check (! p.writeRecoveryCopy(), "nao reescreve sem mudanca nova");
+                p.setBpm (97.0);
+                check (p.writeRecoveryCopy(), "reescreve depois de mudar o BPM");
+                check (p.getFile().existsAsFile() && p.getEdit().hasChangedSinceSaved(), "copia nao mexe no arquivo nem no estado de salvo");
+
+                // Simulate a crash: keep the copy as the dead session would leave it
+                recoveryFile = dir.getChildFile ("sessao-que-travou.impdaw");
+                p.getRecoveryFile().copyFileTo (recoveryFile);
+            }
+            check (dir.findChildFiles (juce::File::findFiles, false, "*.impdaw").size() == 1, "fechar normalmente apaga a propria copia");
+
+            auto copies = imp::Project::findRecoveryCopies();
+            check (copies.size() == 1 && copies[0].name == "Minha musica" && copies[0].original.getFileName() == "Minha musica.impdaw",
+                   "copia encontrada com nome e arquivo original");
+            if (copies.size() == 1)
+            {
+                imp::Project r (engine);
+                r.createNew (false);
+                check (r.recover (copies[0]).wasOk(), "recuperar");
+                auto tracks = r.getTracks();
+                check (tracks.size() == 2 && tracks[0]->getName() == "Voz" && std::abs (r.getBpm() - 97.0) < 0.01, "faixas e BPM recuperados");
+                auto clip = tracks.size() > 0 ? dynamic_cast<te::WaveAudioClip*> (tracks[0]->getClips().getFirst()) : nullptr;
+                check (clip != nullptr && clip->getAudioFile().getFile().existsAsFile(), "audio da faixa continua encontrado");
+                check (r.getFile().getFileName() == "Minha musica.impdaw" && r.getEdit().hasChangedSinceSaved(), "volta ao arquivo original, marcado como nao salvo");
+                check (! recoveryFile.existsAsFile() && r.getRecoveryFile().existsAsFile(), "copia antiga trocada por uma nova ate salvar");
+                check (r.save().wasOk() && ! r.getRecoveryFile().existsAsFile(), "salvar apaga a copia");
+            }
+            imp::Project::setRecoveryDirectory ({});
+        }
+
         std::cout << "Grooves, progressoes e loops" << std::endl;
         {
             namespace P = imp::Patterns;

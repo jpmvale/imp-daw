@@ -66,6 +66,7 @@ Project::~Project()
 {
     if (edit != nullptr)
         edit->getTransport().stop (false, true);
+    clearRecoveryCopy();   // closed normally: nothing to recover
 }
 
 void Project::setEdit (std::unique_ptr<te::Edit> newEdit)
@@ -74,11 +75,18 @@ void Project::setEdit (std::unique_ptr<te::Edit> newEdit)
         midiLearn->cancelLearning();
 
     if (edit != nullptr)
+    {
         edit->getTransport().stop (false, true);
+        if (onEditAboutToChange)
+            onEditAboutToChange();
+    }
 
     midiTargetID = {};
+    clearRecoveryCopy();
+    recoveryID = juce::Uuid().toString();
     edit = std::move (newEdit);
     prepareEdit();
+    edit->resetChangedStatus();   // preparing a freshly opened Edit is not a change of the user's
 
     if (onEditChanged)
         onEditChanged();
@@ -236,6 +244,135 @@ juce::Result Project::saveAs (const juce::File& f)
     file = target;
     edit->editFileRetriever = [target] { return target; };
     edit->resetChangedStatus();
+    clearRecoveryCopy();
+    return juce::Result::ok();
+}
+
+//==============================================================================
+static juce::File& recoveryDirectoryOverride()
+{
+    static juce::File f;
+    return f;
+}
+
+juce::File Project::getRecoveryDirectory()
+{
+    if (recoveryDirectoryOverride() != juce::File())
+        return recoveryDirectoryOverride();
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+             .getChildFile ("Imp").getChildFile ("Recuperacao");
+}
+
+void Project::setRecoveryDirectory (const juce::File& f)   { recoveryDirectoryOverride() = f; }
+
+juce::File Project::getRecoveryFile() const
+{
+    return getRecoveryDirectory().getChildFile (recoveryID + fileExtension);
+}
+
+static const juce::Identifier recoveryOriginalID ("impRecoveryOriginal"), recoveryNameID ("impRecoveryName");
+
+bool Project::writeRecoveryCopy()
+{
+    if (edit == nullptr)
+        return false;
+    edit->getUndoManager().dispatchPendingMessages();   // the changed flag follows undoable edits asynchronously
+    if (! edit->hasChangedSinceSaved())
+        return false;
+
+    edit->flushState();
+    auto copy = edit->state.createCopy();
+
+    // Audio files are stored relative to the project file: the copy lives elsewhere, so make them absolute
+    std::function<void (juce::ValueTree)> absolutise = [&] (juce::ValueTree v)
+    {
+        auto src = v[te::IDs::source].toString();
+        if (src.isNotEmpty() && ! juce::File::isAbsolutePath (src) && ! te::ProjectItemID (src).isValid())
+        {
+            auto f = te::SourceFileReference::findFileFromString (*edit, src);
+            if (f.existsAsFile())
+                v.setProperty (te::IDs::source, f.getFullPathName(), nullptr);
+        }
+        for (auto child : v)
+            absolutise (child);
+    };
+    absolutise (copy);
+
+    copy.setProperty (recoveryOriginalID, file.getFullPathName(), nullptr);
+    copy.setProperty (recoveryNameID, getName(), nullptr);
+
+    auto xml = copy.createXml();
+    if (xml == nullptr)
+        return false;
+
+    const auto text = xml->toString();
+    // lastSignificantChange is a timestamp that moves on every undo message: leave it out of the comparison
+    xml->removeAttribute ("lastSignificantChange");
+    const auto hash = xml->toString().hashCode64();
+    if (hash == lastRecoveryHash && getRecoveryFile().existsAsFile())
+        return false;
+
+    auto target = getRecoveryFile();
+    target.getParentDirectory().createDirectory();
+    // Write next to it first, so a crash while writing never leaves a broken copy
+    auto temp = target.getSiblingFile (target.getFileName() + ".tmp");
+    if (! temp.replaceWithText (text) || ! temp.moveFileTo (target))
+        return false;
+
+    lastRecoveryHash = hash;
+    return true;
+}
+
+void Project::clearRecoveryCopy()
+{
+    getRecoveryFile().deleteFile();
+    lastRecoveryHash = 0;
+}
+
+juce::Array<Project::RecoveryCopy> Project::findRecoveryCopies()
+{
+    juce::Array<RecoveryCopy> result;
+    for (auto& f : getRecoveryDirectory().findChildFiles (juce::File::findFiles, false, juce::String ("*") + fileExtension))
+    {
+        RecoveryCopy rc;
+        rc.copy = f;
+        rc.time = f.getLastModificationTime();
+        if (auto xml = juce::XmlDocument::parse (f))
+        {
+            auto original = xml->getStringAttribute (recoveryOriginalID.toString());
+            rc.original = original.isNotEmpty() ? juce::File (original) : juce::File();
+            rc.name = xml->getStringAttribute (recoveryNameID.toString(), f.getFileNameWithoutExtension());
+            result.add (rc);
+        }
+        else
+        {
+            f.deleteFile();   // unreadable: nothing to offer
+        }
+    }
+    std::sort (result.begin(), result.end(), [] (const RecoveryCopy& a, const RecoveryCopy& b) { return a.time > b.time; });
+    return result;
+}
+
+juce::Result Project::recover (const RecoveryCopy& rc)
+{
+    auto loaded = te::loadEditFromFile (engine, rc.copy);
+    if (loaded == nullptr)
+        return juce::Result::fail (juce::String::fromUTF8 ("Não foi possível abrir a cópia de recuperação."));
+
+    loaded->state.removeProperty (recoveryOriginalID, nullptr);
+    loaded->state.removeProperty (recoveryNameID, nullptr);
+
+    file = rc.original;
+    setEdit (std::move (loaded));
+    edit->markAsChanged();
+    // A loaded Edit clears its changed flag 200 ms after opening: mark it again after that
+    juce::Timer::callAfterDelay (500, [weak = juce::WeakReference<Project> (this), e = edit.get()]
+    {
+        if (weak != nullptr && weak->edit.get() == e)
+            e->markAsChanged();
+    });
+    rc.copy.deleteFile();
+    writeRecoveryCopy();   // still protected until it is saved
     return juce::Result::ok();
 }
 

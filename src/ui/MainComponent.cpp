@@ -8,7 +8,15 @@ namespace imp
 MainComponent::MainComponent (te::Engine& e, Project& p) : engine (e), project (p)
 {
     setWantsKeyboardFocus (true);
-    project.onEditChanged = [this] { buildViews(); };
+    project.onEditChanged = [this]
+    {
+        // Building the views touches the Edit (MIDI routing, slots): that is not a change of the user's
+        const bool wasClean = ! project.getEdit().hasChangedSinceSaved();
+        buildViews();
+        if (wasClean)
+            project.getEdit().resetChangedStatus();
+    };
+    project.onEditAboutToChange = [this] { releaseViews(); };
     engine.getDeviceManager().addChangeListener (this);
 
     // Split between the arrangement (top) and the editors (bottom)
@@ -21,23 +29,64 @@ MainComponent::MainComponent (te::Engine& e, Project& p) : engine (e), project (
     browserVisible = engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("browser-hidden.txt").loadFileAsString().trim() != "1";
     buildViews();
     setSize (1400, 880);
+
+    // Crash recovery: a copy every minute while unsaved; offer copies left by a session that crashed
+    autosaveTimer.callback = [this] { project.writeRecoveryCopy(); };
+    const int seconds = juce::SystemStats::getEnvironmentVariable ("IMP_AUTOSAVE_SECONDS", "60").getIntValue();
+    autosaveTimer.startTimer (std::max (1, seconds) * 1000);
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        if (safe != nullptr) safe->offerRecovery();
+    });
+}
+
+void MainComponent::offerRecovery()
+{
+    auto copies = Project::findRecoveryCopies();
+    copies.removeIf ([this] (const Project::RecoveryCopy& c) { return c.copy == project.getRecoveryFile(); });
+    if (copies.isEmpty())
+        return;
+
+    auto rc = copies.getFirst();
+    auto when = rc.time.formatted ("%d/%m %H:%M");
+    auto text = juce::String::fromUTF8 ("O Imp não fechou direito da última vez.\n\nHá alterações não salvas de \"")
+                + rc.name + juce::String::fromUTF8 ("\" (de ") + when + juce::String::fromUTF8 (").\nQuer recuperá-las?");
+    if (copies.size() > 1)
+        text << juce::String::fromUTF8 ("\n\n(Há mais ") << (copies.size() - 1) << juce::String::fromUTF8 (" cópia(s); elas aparecem na próxima vez.)");
+
+    auto opts = juce::MessageBoxOptions::makeOptionsYesNoCancel (juce::MessageBoxIconType::WarningIcon,
+        juce::String::fromUTF8 ("Recuperar trabalho"), text, "Recuperar", "Descartar", "Depois", this);
+    juce::AlertWindow::showAsync (opts, [this, rc] (int r)
+    {
+        if (r == 1)
+        {
+            auto open = [this, rc]
+            {
+                auto result = project.recover (rc);
+                if (result.failed())
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Imp", result.getErrorMessage());
+            };
+            confirmDiscardChanges (open);
+        }
+        else if (r == 2)
+        {
+            rc.copy.deleteFile();
+        }
+    });
 }
 
 MainComponent::~MainComponent()
 {
     engine.getDeviceManager().removeChangeListener (this);
     project.onEditChanged = nullptr;
-    keyboard = nullptr;
-    tabs = nullptr;
-    browser = nullptr;
-    session = nullptr;
-    arrangement = nullptr;
-    transport = nullptr;
+    project.onEditAboutToChange = nullptr;
+    releaseViews();
     state = nullptr;
 }
 
-void MainComponent::buildViews()
+void MainComponent::releaseViews()
 {
+    // Views keep pointers to the Edit's tracks and plugins: they go before the Edit does
     keyboard = nullptr;
     tabs = nullptr;
     browser = nullptr;
@@ -46,6 +95,11 @@ void MainComponent::buildViews()
     transport = nullptr;
     pianoRoll = nullptr;
     stepSeq = nullptr;
+}
+
+void MainComponent::buildViews()
+{
+    releaseViews();
 
     state = std::make_unique<AppState> (project);
 

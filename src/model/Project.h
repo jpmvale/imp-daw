@@ -50,8 +50,30 @@ namespace imp
 
         static constexpr const char* fileExtension = ".impdaw";
 
+        //==============================================================================
+        // Crash recovery: while there are unsaved changes, a copy is written every minute.
+        // Saving, or closing without saving, removes it, so a copy left behind means Imp
+        // did not close properly and the work can be recovered at the next start.
+        struct RecoveryCopy
+        {
+            juce::File copy, original;   // original is empty for a project never saved
+            juce::String name;
+            juce::Time time;
+        };
+        static juce::File getRecoveryDirectory();
+        static void setRecoveryDirectory (const juce::File&);   // tests
+        /** Writes the copy if the project changed since the last one. Returns true if written. */
+        bool writeRecoveryCopy();
+        void clearRecoveryCopy();
+        juce::File getRecoveryFile() const;
+        static juce::Array<RecoveryCopy> findRecoveryCopies();
+        /** Opens a copy (marked as changed, so it must be saved) and removes it from the folder. */
+        juce::Result recover (const RecoveryCopy&);
+
         /** Called after a new Edit has been created/loaded, so UI can rebuild. */
         std::function<void()> onEditChanged;
+        /** Called just before the current Edit is replaced: anything holding its objects must let go. */
+        std::function<void()> onEditAboutToChange;
 
         //==============================================================================
         // Tracks
@@ -158,10 +180,13 @@ namespace imp
         std::unique_ptr<te::Edit> edit;
         std::unique_ptr<MidiLearn> midiLearn;
         juce::File file;
+        juce::String recoveryID { juce::Uuid().toString() };
+        juce::int64 lastRecoveryHash = 0;
         te::EditItemID midiTargetID;
         int trackCounter = 0;
 
         void setEdit (std::unique_ptr<te::Edit>);
+        JUCE_DECLARE_WEAK_REFERENCEABLE (Project)
         void prepareEdit();
         void addDemoContent();
         void ensureSends();

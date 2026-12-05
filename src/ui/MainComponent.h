@@ -70,7 +70,17 @@ namespace imp
         StepSequencerView* stepSeq = nullptr;
         enum Tab { pianoRollTab, stepSeqTab, audioTab, mixerTab, devicesTab };
 
+        /** Writes the crash-recovery copy every minute while there are unsaved changes. */
+        struct LambdaTimer : juce::Timer
+        {
+            std::function<void()> callback;
+            void timerCallback() override   { if (callback) callback(); }
+        };
+        LambdaTimer autosaveTimer;
+        void offerRecovery();
+
         void buildViews();
+        void releaseViews();
         void deleteSelection();
         void duplicateSelection();
         void updateMainView();
