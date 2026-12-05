@@ -25,11 +25,36 @@ namespace imp
             return selectedClip.isValid() ? te::findClipForID (edit(), selectedClip) : nullptr;
         }
 
+        /** A group (submix folder) picked in the mixer: its effects show in the device chain. */
+        te::FolderTrack* getSelectedGroup() const
+        {
+            if (! selectedGroup.isValid()) return nullptr;
+            return dynamic_cast<te::FolderTrack*> (te::findTrackForID (edit(), selectedGroup));
+        }
+
+        void selectGroup (te::FolderTrack* f)
+        {
+            auto id = f != nullptr ? f->itemID : te::EditItemID();
+            if (id == selectedGroup && ! selectedTrack.isValid()) return;
+            selectedGroup = id;
+            selectedTrack = {};
+            selectedClip = {};
+            sendChangeMessage();
+        }
+
+        /** The track whose plugins the device chain shows: the selected group, else the selected track. */
+        te::Track* getChainTrack() const
+        {
+            if (auto g = getSelectedGroup()) return g;
+            return getSelectedTrack();
+        }
+
         void selectTrack (te::AudioTrack* t)
         {
             auto id = t != nullptr ? t->itemID : te::EditItemID();
-            if (id == selectedTrack) return;
+            if (id == selectedTrack && ! selectedGroup.isValid()) return;
             selectedTrack = id;
+            selectedGroup = {};
             if (t != nullptr && isMidiTrack (*t))
                 project.routeMidiInputsTo (t);
             sendChangeMessage();
@@ -43,6 +68,7 @@ namespace imp
                     if (t->itemID != selectedTrack)
                     {
                         selectedTrack = t->itemID;
+                        selectedGroup = {};
                         if (isMidiTrack (*t))
                             project.routeMidiInputsTo (t);
                     }
@@ -56,6 +82,7 @@ namespace imp
         {
             selectedClip = {};
             selectedTrack = {};
+            selectedGroup = {};
             sendChangeMessage();
         }
 
@@ -83,7 +110,7 @@ namespace imp
         double arrangeGridBeats = 1.0;
 
     private:
-        te::EditItemID selectedTrack, selectedClip;
+        te::EditItemID selectedTrack, selectedClip, selectedGroup;
         bool sessionShowing = false;
     };
 }

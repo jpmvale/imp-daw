@@ -58,6 +58,7 @@ const std::vector<EffectType>& getBuiltInEffects()
 //==============================================================================
 Project::Project (te::Engine& e) : engine (e)
 {
+    midiLearn = std::make_unique<MidiLearn> (*this);
 }
 
 Project::~Project()
@@ -68,6 +69,9 @@ Project::~Project()
 
 void Project::setEdit (std::unique_ptr<te::Edit> newEdit)
 {
+    if (midiLearn != nullptr && midiLearn->getLearningParameter() != nullptr)
+        midiLearn->cancelLearning();
+
     if (edit != nullptr)
         edit->getTransport().stop (false, true);
 
@@ -390,6 +394,122 @@ juce::Array<te::AudioTrack*> Project::getTracks() const
 }
 
 //==============================================================================
+te::FolderTrack* Project::createGroup (const juce::Array<te::AudioTrack*>& toGroup, const juce::String& name)
+{
+    // Keep the tracks in song order, whatever order they were picked in
+    juce::Array<te::AudioTrack*> tracks;
+    for (auto t : getTracks())
+        if (toGroup.contains (t))
+            tracks.add (t);
+
+    if (tracks.isEmpty())
+        return nullptr;
+
+    auto first = tracks.getFirst();
+    // Grouping tracks that are already in a group: the new group goes where the first track was
+    auto folder = edit->insertNewFolderTrack (te::TrackInsertPoint (*first, true), nullptr, true);
+    if (folder == nullptr)
+        return nullptr;
+
+    int n = getGroups().size();
+    folder->setName (name.isNotEmpty() ? name : "Grupo " + juce::String (n));
+    static const juce::Colour groupColours[] = { juce::Colour (0xff90a4ae), juce::Colour (0xffb39ddb), juce::Colour (0xffa5d6a7),
+                                                 juce::Colour (0xffffcc80), juce::Colour (0xff80deea) };
+    folder->setColour (groupColours[(n - 1) % juce::numElementsInArray (groupColours)]);
+
+    te::Track* preceding = nullptr;
+    for (auto t : tracks)
+    {
+        edit->moveTrack (t, te::TrackInsertPoint (folder.get(), preceding));
+        preceding = t;
+    }
+    return folder.get();
+}
+
+void Project::ungroup (te::FolderTrack& group)
+{
+    te::FolderTrack::Ptr keep (&group);
+    auto parent = group.getParentTrack();
+    te::Track* preceding = &group;
+    for (auto t : group.getAllSubTracks (false))
+    {
+        edit->moveTrack (t, te::TrackInsertPoint (parent, preceding));
+        preceding = t;
+    }
+    edit->deleteTrack (&group);
+}
+
+void Project::moveToGroup (te::AudioTrack& track, te::FolderTrack* group)
+{
+    if (getGroup (track) == group)
+        return;
+
+    if (group != nullptr)
+    {
+        auto children = group->getAllSubTracks (false);
+        edit->moveTrack (&track, te::TrackInsertPoint (group, children.isEmpty() ? nullptr : children.getLast()));
+        return;
+    }
+
+    // Out of the group: right after it
+    auto current = getGroup (track);
+    edit->moveTrack (&track, te::TrackInsertPoint (current->getParentTrack(), current));
+}
+
+juce::Array<te::FolderTrack*> Project::getGroups() const
+{
+    juce::Array<te::FolderTrack*> result;
+    if (edit != nullptr)
+        for (auto t : te::getAllTracks (*edit))
+            if (auto f = dynamic_cast<te::FolderTrack*> (t))
+                if (f->isSubmixFolder())
+                    result.add (f);
+    return result;
+}
+
+te::FolderTrack* Project::getGroup (const te::AudioTrack& track)
+{
+    auto f = track.getParentFolderTrack();
+    return f != nullptr && f->isSubmixFolder() ? f : nullptr;
+}
+
+juce::Array<te::AudioTrack*> Project::getGroupTracks (te::FolderTrack& group)
+{
+    return group.getAllAudioSubTracks (true);
+}
+
+juce::Array<te::Track*> Project::getMixerTracks() const
+{
+    juce::Array<te::Track*> result;
+    if (edit != nullptr)
+        for (auto t : te::getAllTracks (*edit))
+        {
+            if (auto f = dynamic_cast<te::FolderTrack*> (t))
+            {
+                if (f->isSubmixFolder())
+                    result.add (f);
+            }
+            else if (dynamic_cast<te::AudioTrack*> (t) != nullptr)
+            {
+                result.add (t);
+            }
+        }
+    return result;
+}
+
+te::VolumeAndPanPlugin* Project::getVolumePlugin (te::Track& t)
+{
+    if (auto at = dynamic_cast<te::AudioTrack*> (&t))  return at->getVolumePlugin();
+    if (auto ft = dynamic_cast<te::FolderTrack*> (&t)) return ft->getVolumePlugin();
+    return nullptr;
+}
+
+te::LevelMeterPlugin* Project::getLevelMeter (te::Track& t)
+{
+    return t.pluginList.findFirstPluginOfType<te::LevelMeterPlugin>();
+}
+
+//==============================================================================
 te::MidiClip* Project::addMidiClip (te::AudioTrack& track, te::BeatPosition start, te::BeatDuration length)
 {
     auto& ts = edit->tempoSequence;
@@ -659,7 +779,7 @@ te::AudioTrack* Project::getSidechainSource (te::Plugin& plugin) const
     return nullptr;
 }
 
-te::Plugin* Project::addSidechainCompressor (te::AudioTrack& target, te::AudioTrack& source)
+te::Plugin* Project::addSidechainCompressor (te::Track& target, te::AudioTrack& source)
 {
     auto plugin = addEffect (target, te::CompressorPlugin::xmlTypeName);
     if (auto comp = dynamic_cast<te::CompressorPlugin*> (plugin))
@@ -702,7 +822,7 @@ void Project::setMasterLimiterEnabled (bool shouldBeOn)
 }
 
 //==============================================================================
-te::Plugin* Project::addEffect (te::AudioTrack& track, const juce::String& xmlTypeName)
+te::Plugin* Project::addEffect (te::Track& track, const juce::String& xmlTypeName)
 {
     auto plugin = edit->getPluginCache().createNewPlugin (xmlTypeName, {});
     if (plugin == nullptr)
@@ -710,18 +830,19 @@ te::Plugin* Project::addEffect (te::AudioTrack& track, const juce::String& xmlTy
 
     // Effects go after the instrument and before the volume/meter plugins
     int index = track.pluginList.size();
-    if (auto vol = track.getVolumePlugin())
+    if (auto vol = getVolumePlugin (track))
         index = track.pluginList.indexOf (vol);
 
     track.pluginList.insertPlugin (plugin, index, nullptr);
     return plugin.get();
 }
 
-juce::Array<te::Plugin*> Project::getUserPlugins (te::AudioTrack& track) const
+juce::Array<te::Plugin*> Project::getUserPlugins (te::Track& track) const
 {
     juce::Array<te::Plugin*> result;
     for (auto p : track.pluginList.getPlugins())
-        if (p != track.getVolumePlugin() && p != track.getLevelMeterPlugin()
+        if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr
+            && dynamic_cast<te::VCAPlugin*> (p) == nullptr
             && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr)
             result.add (p);
     return result;

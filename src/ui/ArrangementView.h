@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
+#include "ui/MidiLearnUI.h"
 
 namespace imp
 {
@@ -23,12 +24,14 @@ namespace imp
         AppState& state;
         juce::Label name;
         juce::TextButton muteButton { "M" }, soloButton { "S" }, armButton { "R" }, autoButton { "A" };
-        juce::Slider volume;
+        LearnableSlider volume;
         juce::ComboBox paramBox;
         juce::TextButton clearAutoButton { "Limpar" };
         juce::Array<te::AutomatableParameter*> paramList;
         juce::String paramSignature;
         void fillParamBox();
+        te::EditItemID groupID;      // the group this header was laid out for
+        int leftInset() const;
 
         void showMenu();
     };

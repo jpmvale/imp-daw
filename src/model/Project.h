@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "model/DrumKit.h"
 #include "model/SamplerInstrument.h"
+#include "model/MidiLearn.h"
 
 namespace imp
 {
@@ -76,6 +77,21 @@ namespace imp
         juce::Array<te::AudioTrack*> getTracks() const;
 
         //==============================================================================
+        // Groups: a folder whose tracks are summed into one bus (own volume, pan, effects)
+        te::FolderTrack* createGroup (const juce::Array<te::AudioTrack*>&, const juce::String& name = {});
+        /** Moves the tracks back out of the group and deletes the group (and its effects). */
+        void ungroup (te::FolderTrack&);
+        void moveToGroup (te::AudioTrack&, te::FolderTrack*);    // nullptr = out of any group
+        juce::Array<te::FolderTrack*> getGroups() const;
+        static te::FolderTrack* getGroup (const te::AudioTrack&);
+        static juce::Array<te::AudioTrack*> getGroupTracks (te::FolderTrack&);
+        /** Tracks and groups in mixer order (a group comes right before its tracks). */
+        juce::Array<te::Track*> getMixerTracks() const;
+
+        static te::VolumeAndPanPlugin* getVolumePlugin (te::Track&);
+        static te::LevelMeterPlugin* getLevelMeter (te::Track&);
+
+        //==============================================================================
         // Clips
         te::MidiClip* addMidiClip (te::AudioTrack&, te::BeatPosition start, te::BeatDuration length);
         te::StepClip* addStepClip (te::AudioTrack&, te::BeatPosition start, te::BeatDuration length);
@@ -91,15 +107,15 @@ namespace imp
 
         //==============================================================================
         // Effects / instruments
-        te::Plugin* addEffect (te::AudioTrack&, const juce::String& xmlTypeName);
-        juce::Array<te::Plugin*> getUserPlugins (te::AudioTrack&) const;   // instrument + effects (not volume/meter)
+        te::Plugin* addEffect (te::Track&, const juce::String& xmlTypeName);
+        juce::Array<te::Plugin*> getUserPlugins (te::Track&) const;   // instrument + effects (not volume/meter)
 
         /** Sidechain: the compressor reacts to another track (e.g. the kick ducks the bass).
             nullptr turns it back into a normal compressor. */
         void setSidechainSource (te::Plugin& compressor, te::AudioTrack* source);
         te::AudioTrack* getSidechainSource (te::Plugin&) const;
         /** Adds a compressor set up for ducking (fast attack, high ratio) fed by source. */
-        te::Plugin* addSidechainCompressor (te::AudioTrack& target, te::AudioTrack& source);
+        te::Plugin* addSidechainCompressor (te::Track& target, te::AudioTrack& source);
 
         /** The limiter on the master bus (new projects start with it on). */
         te::Plugin* getMasterLimiter() const;
@@ -134,8 +150,12 @@ namespace imp
         /** A level meter on the master bus (added to every Edit). */
         te::LevelMeterPlugin* getMasterMeter() const;
 
+        /** Controller knobs/faders mapped to parameters (saved with the project). */
+        MidiLearn& getMidiLearn()                     { return *midiLearn; }
+
     private:
         std::unique_ptr<te::Edit> edit;
+        std::unique_ptr<MidiLearn> midiLearn;
         juce::File file;
         te::EditItemID midiTargetID;
         int trackCounter = 0;

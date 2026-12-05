@@ -53,8 +53,11 @@ void LevelMeter::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-ChannelStrip::ChannelStrip (AppState& s, te::AudioTrack* t) : track (t), state (s)
+ChannelStrip::ChannelStrip (AppState& s, te::Track* t) : track (t), state (s)
 {
+    fader.onPopupMenu = [this] { if (auto v = getVolume()) MidiLearnUI::showMenu (state.project.getMidiLearn(), *v->volParam, &fader); };
+    pan.onPopupMenu = [this] { if (auto v = getVolume()) MidiLearnUI::showMenu (state.project.getMidiLearn(), *v->panParam, &pan); };
+    fader.setTooltip (juce::String::fromUTF8 ("Volume (duplo clique volta a 0 dB, botão direito: aprender MIDI)"));
     fader.setSliderStyle (juce::Slider::LinearVertical);
     fader.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     fader.setRange (-60.0, 6.0, 0.1);
@@ -71,7 +74,7 @@ ChannelStrip::ChannelStrip (AppState& s, te::AudioTrack* t) : track (t), state (
     pan.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     pan.setRange (-1.0, 1.0, 0.01);
     pan.setDoubleClickReturnValue (true, 0.0);
-    pan.setTooltip ("Pan (duplo clique centraliza)");
+    pan.setTooltip (juce::String::fromUTF8 ("Pan (duplo clique centraliza, botão direito: aprender MIDI)"));
     pan.onValueChange = [this] { if (auto v = getVolume()) v->setPan ((float) pan.getValue()); };
     addAndMakeVisible (pan);
 
@@ -88,7 +91,7 @@ ChannelStrip::ChannelStrip (AppState& s, te::AudioTrack* t) : track (t), state (
         soloButton.onClick = [this] { track->setSolo (! track->isSolo (false)); update(); };
         addAndMakeVisible (muteButton);
         addAndMakeVisible (soloButton);
-        if (auto lm = track->getLevelMeterPlugin())
+        if (auto lm = Project::getLevelMeter (*track))
             meter.attach (&lm->measurer);
     }
     else
@@ -112,7 +115,7 @@ ChannelStrip::ChannelStrip (AppState& s, te::AudioTrack* t) : track (t), state (
 void ChannelStrip::rebuildSends()
 {
     juce::Array<int> busses;
-    if (track != nullptr && getTrackKind (*track) != TrackKind::returnBus)
+    if (auto at = audioTrack(); at != nullptr && getTrackKind (*at) != TrackKind::returnBus)
         for (auto r : state.project.getReturnTracks())
             busses.add (state.project.getReturnBus (*r));
 
@@ -137,7 +140,7 @@ void ChannelStrip::rebuildSends()
         {
             const double pos = s->getValue();
             const float db = pos <= 0.0005 ? Project::sendOffDb : (float) (-60.0 + pos * 66.0);
-            if (track != nullptr) state.project.setSendDb (*track, bus, db);
+            if (auto at = audioTrack()) state.project.setSendDb (*at, bus, db);
             s->setTooltip (db <= Project::sendOffDb ? juce::String ("desligado") : juce::String (db, 1) + " dB");
         };
         addAndMakeVisible (s);
@@ -147,7 +150,7 @@ void ChannelStrip::rebuildSends()
 
 te::VolumeAndPanPlugin* ChannelStrip::getVolume() const
 {
-    if (track != nullptr) return track->getVolumePlugin();
+    if (track != nullptr) return Project::getVolumePlugin (*track);
     return state.edit().getMasterVolumePlugin().get();
 }
 
@@ -167,7 +170,7 @@ void ChannelStrip::update()
         for (int i = 0; i < sends.size(); ++i)
             if (! sends[i]->isMouseButtonDown())
             {
-                const float db = state.project.getSendDb (*track, sendBusses[i]);
+                const float db = state.project.getSendDb (*audioTrack(), sendBusses[i]);
                 sends[i]->setValue (db <= -60.0f ? 0.0 : (db + 60.0) / 66.0, juce::dontSendNotification);
             }
 
@@ -183,11 +186,35 @@ void ChannelStrip::update()
         limiterButton.setButtonText (gr < -0.5f ? "Lim " + juce::String (gr, 1) : juce::String ("Limiter"));
     }
     meter.update();
+    updateMidiLearn();
+}
+
+void ChannelStrip::updateMidiLearn()
+{
+    auto v = getVolume();
+    if (v == nullptr) return;
+    juce::String ft, pt;
+    auto& learn = state.project.getMidiLearn();
+    const auto fs = MidiLearnUI::getStatus (learn, *v->volParam, ft);
+    const auto ps = MidiLearnUI::getStatus (learn, *v->panParam, pt);
+    if (fs != faderLearn || ps != panLearn || ft != faderLearnText || pt != panLearnText)
+    {
+        faderLearn = fs; panLearn = ps; faderLearnText = ft; panLearnText = pt;
+        repaint();
+    }
+}
+
+void ChannelStrip::paintOverChildren (juce::Graphics& g)
+{
+    MidiLearnUI::drawBadge (g, fader.getBounds().withHeight (14).translated (0, -2), faderLearn,
+                            faderLearnText);
+    MidiLearnUI::drawBadge (g, pan.getBounds().withTrimmedTop (pan.getHeight() - 13), panLearn,
+                            panLearnText);
 }
 
 void ChannelStrip::paint (juce::Graphics& g)
 {
-    const bool selected = track != nullptr && state.getSelectedTrack() == track.get();
+    const bool selected = track != nullptr && state.getChainTrack() == track.get();
     auto r = getLocalBounds().toFloat().reduced (2.0f);
     g.setColour (selected ? Colours::panelLight : Colours::panel.brighter (0.03f));
     g.fillRoundedRectangle (r, 5.0f);
@@ -207,11 +234,28 @@ void ChannelStrip::paint (juce::Graphics& g)
                     juce::Justification::centred);
     }
 
-    if (track != nullptr && getTrackKind (*track) == TrackKind::returnBus)
+    if (auto at = audioTrack(); at != nullptr && getTrackKind (*at) == TrackKind::returnBus)
     {
         g.setColour (Colours::accentBlue);
         g.setFont (juce::FontOptions (10.0f));
         g.drawText ("retorno", getLocalBounds().withTrimmedTop (24).removeFromTop (14), juce::Justification::centred);
+    }
+    else if (auto group = groupTrack())
+    {
+        g.setColour (group->getColour().brighter (0.4f));
+        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        auto n = Project::getGroupTracks (*group).size();
+        g.drawText ("grupo (" + juce::String (n) + (n == 1 ? " faixa)" : " faixas)"), getLocalBounds().withTrimmedTop (24).removeFromTop (14),
+                    juce::Justification::centred);
+    }
+    else if (auto at2 = audioTrack())
+    {
+        // Tracks inside a group carry the group's colour at the bottom
+        if (auto group = Project::getGroup (*at2))
+        {
+            g.setColour (group->getColour());
+            g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f).removeFromBottom (4.0f), 2.0f);
+        }
     }
 
     if (track != nullptr)
@@ -227,8 +271,8 @@ void ChannelStrip::resized()
 {
     auto r = getLocalBounds().reduced (6, 4);
     r.removeFromTop (24);
-    if (track != nullptr && getTrackKind (*track) == TrackKind::returnBus)
-        r.removeFromTop (12);   // room for the "retorno" caption
+    if (groupTrack() != nullptr || (audioTrack() != nullptr && getTrackKind (*audioTrack()) == TrackKind::returnBus))
+        r.removeFromTop (12);   // room for the "retorno" / "grupo" caption
 
     if (! sends.isEmpty())
     {
@@ -258,10 +302,43 @@ void ChannelStrip::resized()
     fader.setBounds (faderArea);
 }
 
-void ChannelStrip::mouseDown (const juce::MouseEvent&)
+void ChannelStrip::mouseDown (const juce::MouseEvent& e)
 {
-    if (track != nullptr)
-        state.selectTrack (track.get());
+    if (auto at = audioTrack())
+        state.selectTrack (at);
+    else if (auto group = groupTrack())
+    {
+        state.selectGroup (group);
+        if (e.mods.isPopupMenu())
+            showGroupMenu();
+    }
+}
+
+void ChannelStrip::showGroupMenu()
+{
+    te::FolderTrack::Ptr group = groupTrack();
+    if (group == nullptr) return;
+
+    juce::PopupMenu m;
+    m.addItem ("Renomear grupo", [this, group]
+    {
+        auto w = std::make_shared<juce::AlertWindow> ("Renomear grupo", juce::String(), juce::MessageBoxIconType::NoIcon);
+        w->addTextEditor ("name", group->getName());
+        w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([w, group] (int r)
+        {
+            if (r == 1 && w->getTextEditorContents ("name").trim().isNotEmpty())
+                group->setName (w->getTextEditorContents ("name").trim());
+        }));
+    });
+    m.addItem ("Desfazer grupo (as faixas continuam)", [this, group]
+    {
+        state.clearSelection();
+        state.edit().getUndoManager().beginNewTransaction();
+        state.project.ungroup (*group);
+    });
+    m.showMenuAsync ({});
 }
 
 //==============================================================================
@@ -303,7 +380,7 @@ MixerView::~MixerView()
 void MixerView::rebuild()
 {
     watcher.watch (state.edit().state);
-    auto tracks = state.project.getTracks();
+    auto tracks = state.project.getMixerTracks();
 
     bool same = tracks.size() == strips.size();
     for (int i = 0; same && i < tracks.size(); ++i)

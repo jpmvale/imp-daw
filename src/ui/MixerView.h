@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
+#include "ui/MidiLearnUI.h"
 
 namespace imp
 {
@@ -24,18 +25,25 @@ namespace imp
     class ChannelStrip : public juce::Component
     {
     public:
-        ChannelStrip (AppState&, te::AudioTrack*);   // nullptr = master
+        ChannelStrip (AppState&, te::Track*);   // an audio track or a group; nullptr = master
         void paint (juce::Graphics&) override;
         void resized() override;
         void mouseDown (const juce::MouseEvent&) override;
+        void paintOverChildren (juce::Graphics&) override;
         void update();
 
-        te::AudioTrack::Ptr track;
+        te::Track::Ptr track;
         LevelMeter meter;
 
     private:
+        te::AudioTrack* audioTrack() const        { return dynamic_cast<te::AudioTrack*> (track.get()); }
+        te::FolderTrack* groupTrack() const       { return dynamic_cast<te::FolderTrack*> (track.get()); }
+        void showGroupMenu();
         AppState& state;
-        juce::Slider fader, pan;
+        LearnableSlider fader, pan;
+        MidiLearnUI::Status faderLearn = MidiLearnUI::Status::none, panLearn = MidiLearnUI::Status::none;
+        juce::String faderLearnText, panLearnText;
+        void updateMidiLearn();
         juce::TextButton muteButton { "M" }, soloButton { "S" }, limiterButton { "Limiter" };
         juce::Label dbLabel;
         juce::OwnedArray<juce::Slider> sends;

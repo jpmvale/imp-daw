@@ -6,8 +6,9 @@
 
 namespace imp
 {
-ParamKnob::ParamKnob (te::AutomatableParameter& p) : param (&p)
+ParamKnob::ParamKnob (te::AutomatableParameter& p, MidiLearn& ml) : param (&p), midiLearn (ml)
 {
+    slider.onPopupMenu = [this] { MidiLearnUI::showMenu (midiLearn, *param, this); };
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     auto range = p.getValueRange();
@@ -42,6 +43,22 @@ void ParamKnob::update()
     if (! slider.isMouseButtonDown() && std::abs (slider.getValue() - param->getCurrentValue()) > 1e-6)
         slider.setValue (param->getCurrentValue(), juce::dontSendNotification);
     value.setText (param->getCurrentValueAsString(), juce::dontSendNotification);
+
+    juce::String text;
+    const auto status = MidiLearnUI::getStatus (midiLearn, *param, text);
+    if (status != learnStatus || text != learnText)
+    {
+        learnStatus = status;
+        learnText = text;
+        slider.setTooltip (status == MidiLearnUI::Status::mapped ? "MIDI: " + text + juce::String::fromUTF8 (" (botão direito para remover)")
+                                                                 : juce::String::fromUTF8 ("Botão direito: aprender MIDI"));
+        repaint();
+    }
+}
+
+void ParamKnob::paintOverChildren (juce::Graphics& g)
+{
+    MidiLearnUI::drawBadge (g, value.getBounds(), learnStatus, learnText);
 }
 
 void ParamKnob::resized()
@@ -71,13 +88,14 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     {
         auto list = plugin->getOwnerList();
         if (list == nullptr) return;
-        auto track = dynamic_cast<te::AudioTrack*> (plugin->getOwnerTrack());
+        auto track = plugin->getOwnerTrack();
         auto plugins = list->getPlugins();
         const int index = plugins.indexOf (plugin.get());
         const int target = index + delta;
         if (track == nullptr || ! juce::isPositiveAndBelow (target, plugins.size())) return;
         auto other = plugins[target];
-        if (other == track->getVolumePlugin() || other == track->getLevelMeterPlugin()) return;
+        if (other == Project::getVolumePlugin (*track) || other == Project::getLevelMeter (*track)
+            || dynamic_cast<te::VCAPlugin*> (other.get()) != nullptr) return;
         state.edit().getUndoManager().beginNewTransaction();
         te::Plugin::Ptr keep = plugin;
         keep->removeFromParent();
@@ -107,7 +125,7 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     for (auto param : params)
     {
         if (knobs.size() >= maxKnobs) break;
-        addAndMakeVisible (knobs.add (new ParamKnob (*param)));
+        addAndMakeVisible (knobs.add (new ParamKnob (*param, state.project.getMidiLearn())));
     }
 }
 
@@ -459,13 +477,13 @@ DeviceChainView::~DeviceChainView()
 
 void DeviceChainView::changeListenerCallback (juce::ChangeBroadcaster*)
 {
-    if (state.getSelectedTrack() != track.get())
+    if (state.getChainTrack() != track.get())
         rebuild();
 }
 
 void DeviceChainView::rebuild()
 {
-    track = state.getSelectedTrack();
+    track = state.getChainTrack();
     emptyLabel.setVisible (track == nullptr);
     addButton.setEnabled (track != nullptr);
 
@@ -478,7 +496,8 @@ void DeviceChainView::rebuild()
     }
 
     watcher.watch (track->pluginList.state);
-    title.setText (track->getName(), juce::dontSendNotification);
+    title.setText (dynamic_cast<te::FolderTrack*> (track.get()) != nullptr ? "Grupo: " + track->getName() : track->getName(),
+                   juce::dontSendNotification);
 
     auto plugins = state.project.getUserPlugins (*track);
     bool same = plugins.size() == cards.size();
@@ -498,7 +517,8 @@ void DeviceChainView::showAddMenu()
 {
     if (track == nullptr) return;
     juce::PopupMenu m;
-    te::AudioTrack::Ptr t = track;
+    te::Track::Ptr t = track;
+    const bool isAudioTrack = dynamic_cast<te::AudioTrack*> (t.get()) != nullptr;
 
     for (auto& e : getBuiltInEffects())
         m.addItem (juce::String::fromUTF8 (e.displayName.toRawUTF8()), [this, t, type = e.xmlTypeName]
@@ -520,7 +540,6 @@ void DeviceChainView::showAddMenu()
         sidechain.addItem ("Crie outra faixa primeiro (ex.: a bateria)", false, false, nullptr);
     m.addSubMenu ("Compressor com sidechain", sidechain);
 
-    m.addSeparator();
     juce::PopupMenu instruments;
     instruments.addItem ("Sintetizador 4OSC", [this, t]
     {
@@ -534,12 +553,17 @@ void DeviceChainView::showAddMenu()
         if (auto p = state.edit().getPluginCache().createNewPlugin (SamplerInstrument::xmlTypeName, {}))
             t->pluginList.insertPlugin (p, 0, nullptr);
     });
-    m.addSubMenu ("Instrumentos internos", instruments);
+    if (isAudioTrack)
+    {
+        m.addSeparator();
+        m.addSubMenu ("Instrumentos internos", instruments);
+    }
 
     // Third-party plugins found by the scanner
     auto& known = state.edit().engine.getPluginManager().knownPluginList;
     juce::PopupMenu external;
     for (auto& desc : known.getTypes())
+        if (isAudioTrack || ! desc.isInstrument)
         external.addItem (desc.manufacturerName + " - " + desc.name + " (" + desc.pluginFormatName + ")", [this, t, desc]
         {
             state.edit().getUndoManager().beginNewTransaction();
@@ -551,7 +575,7 @@ void DeviceChainView::showAddMenu()
                 else
                 {
                     int index = t->pluginList.size();
-                    if (auto v = t->getVolumePlugin()) index = t->pluginList.indexOf (v);
+                    if (auto v = Project::getVolumePlugin (*t)) index = t->pluginList.indexOf (v);
                     t->pluginList.insertPlugin (p, index, nullptr);
                 }
                 p->showWindowExplicitly();

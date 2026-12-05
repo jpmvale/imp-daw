@@ -89,6 +89,11 @@ TrackHeader::TrackHeader (AppState& s, te::AudioTrack& t) : track (&t), state (s
     };
     addChildComponent (clearAutoButton);
 
+    volume.onPopupMenu = [this]
+    {
+        if (auto v = track->getVolumePlugin())
+            MidiLearnUI::showMenu (state.project.getMidiLearn(), *v->volParam, &volume);
+    };
     volume.setSliderStyle (juce::Slider::LinearHorizontal);
     volume.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     volume.setRange (-60.0, 6.0, 0.1);
@@ -125,7 +130,20 @@ void TrackHeader::refresh()
     if (laneVisible)
         fillParamBox();
 
+    auto group = Project::getGroup (*track);
+    const auto gid = group != nullptr ? group->itemID : te::EditItemID();
+    if (gid != groupID)
+    {
+        groupID = gid;
+        resized();
+    }
+
     repaint();
+}
+
+int TrackHeader::leftInset() const
+{
+    return groupID.isValid() ? 12 : 0;
 }
 
 void TrackHeader::fillParamBox()
@@ -194,17 +212,34 @@ void TrackHeader::paint (juce::Graphics& g)
 {
     const bool selected = state.getSelectedTrack() == track.get();
     g.fillAll (selected ? Colours::panelLight : Colours::panel);
+    const int inset = leftInset();
+    if (auto group = Project::getGroup (*track))
+    {
+        // Group strip: the group's colour, with its name on the first track of the group
+        g.setColour (group->getColour());
+        g.fillRect (0, 0, inset - 2, getHeight());
+        auto tracks = Project::getGroupTracks (*group);
+        if (tracks.getFirst() == track.get())
+        {
+            juce::Graphics::ScopedSaveState save (g);
+            g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, 0.0f, 0.0f)
+                                .translated (0.0f, (float) ArrangementView::trackHeight));
+            g.setColour (juce::Colours::black.withAlpha (0.8f));
+            g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+            g.drawFittedText (group->getName(), 2, 0, ArrangementView::trackHeight - 4, inset - 2, juce::Justification::centred, 1, 0.6f);
+        }
+    }
     g.setColour (track->getColour());
-    g.fillRect (0, 0, 5, getHeight());
+    g.fillRect (inset, 0, 5, getHeight());
     g.setColour (Colours::outline);
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
     if (getHeight() > ArrangementView::trackHeight)
     {
         g.setColour (Colours::background.withAlpha (0.5f));
-        g.fillRect (5, ArrangementView::trackHeight, getWidth() - 5, getHeight() - ArrangementView::trackHeight);
+        g.fillRect (5 + inset, ArrangementView::trackHeight, getWidth() - 5 - inset, getHeight() - ArrangementView::trackHeight);
         g.setColour (Colours::textDim);
         g.setFont (juce::FontOptions (10.0f));
-        g.drawText ("Automação"_u, 14, ArrangementView::trackHeight + 4, 100, 12, juce::Justification::left);
+        g.drawText ("Automação"_u, 14 + inset, ArrangementView::trackHeight + 4, 100, 12, juce::Justification::left);
     }
 
     g.setColour (Colours::textDim);
@@ -212,12 +247,12 @@ void TrackHeader::paint (juce::Graphics& g)
     auto kind = kindLabel (getTrackKind (*track));
     if (state.project.getMidiTargetTrack() == track.get())
         kind << juce::String::fromUTF8 ("  \xe2\x80\xa2 teclado");
-    g.drawText (kind, 14, 24, getWidth() - 20, 14, juce::Justification::centredLeft);
+    g.drawText (kind, 14 + inset, 24, getWidth() - 20 - inset, 14, juce::Justification::centredLeft);
 }
 
 void TrackHeader::resized()
 {
-    auto all = getLocalBounds();
+    auto all = getLocalBounds().withTrimmedLeft (leftInset());
     auto r = all.removeFromTop (ArrangementView::trackHeight).reduced (8, 4);
     r.removeFromLeft (4);
     auto top = r.removeFromTop (20);
@@ -272,6 +307,41 @@ void TrackHeader::showMenu()
     for (int i = 0; i < 8; ++i)
         colours.addItem (names[i], [this, c = palette[i]] { track->setColour (c); });
     m.addSubMenu ("Cor", colours);
+
+    // Groups: tracks summed into one bus with its own volume and effects
+    m.addSeparator();
+    te::AudioTrack::Ptr t = track;
+    auto current = Project::getGroup (*track);
+    auto tracks = state.project.getTracks();
+    const int index = tracks.indexOf (track.get());
+    auto undoable = [this] { state.edit().getUndoManager().beginNewTransaction(); };
+
+    if (current == nullptr && index + 1 < tracks.size() && Project::getGroup (*tracks[index + 1]) == nullptr)
+        m.addItem ("Agrupar com a faixa de baixo (" + tracks[index + 1]->getName() + ")", [this, t, next = te::AudioTrack::Ptr (tracks[index + 1]), undoable]
+        {
+            undoable();
+            state.project.createGroup ({ t.get(), next.get() });
+        });
+    if (current == nullptr)
+        m.addItem ("Criar grupo com esta faixa", [this, t, undoable] { undoable(); state.project.createGroup ({ t.get() }); });
+
+    juce::PopupMenu groups;
+    for (auto g : state.project.getGroups())
+        if (g != current)
+            groups.addItem (g->getName(), [this, t, grp = te::FolderTrack::Ptr (g), undoable] { undoable(); state.project.moveToGroup (*t, grp.get()); });
+    if (groups.getNumItems() > 0)
+        m.addSubMenu ("Mover para o grupo", groups);
+
+    if (current != nullptr)
+    {
+        m.addItem ("Tirar do grupo " + current->getName(), [this, t, undoable] { undoable(); state.project.moveToGroup (*t, nullptr); });
+        m.addItem ("Desfazer o grupo " + current->getName(), [this, grp = te::FolderTrack::Ptr (current), undoable]
+        {
+            undoable();
+            state.project.ungroup (*grp);
+        });
+        m.addItem ("Efeitos do grupo " + current->getName(), [this, grp = te::FolderTrack::Ptr (current)] { state.selectGroup (grp.get()); });
+    }
 
     m.addSeparator();
     m.addItem ("Apagar faixa", [this]

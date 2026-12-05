@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "ui/MidiLearnUI.h"
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
 
@@ -9,13 +10,17 @@ namespace imp
     class ParamKnob : public juce::Component
     {
     public:
-        explicit ParamKnob (te::AutomatableParameter&);
+        ParamKnob (te::AutomatableParameter&, MidiLearn&);
         void resized() override;
+        void paintOverChildren (juce::Graphics&) override;
         void update();
     private:
         te::AutomatableParameter::Ptr param;
-        juce::Slider slider;
+        MidiLearn& midiLearn;
+        LearnableSlider slider;
         juce::Label name, value;
+        MidiLearnUI::Status learnStatus = MidiLearnUI::Status::none;
+        juce::String learnText { "?" };
     };
 
     /** One plugin in the chain: title bar + its parameters. */
@@ -61,7 +66,7 @@ namespace imp
 
     private:
         AppState& state;
-        te::AudioTrack::Ptr track;
+        te::Track::Ptr track;
         juce::OwnedArray<PluginCard> cards;
         juce::Viewport viewport;
         juce::Component content;

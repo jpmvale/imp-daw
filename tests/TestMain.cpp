@@ -467,6 +467,137 @@ namespace
             check (l808 != nullptr && l808->voiceMode.get() == 1 && std::abs (l808->glideParam->getCurrentValue() - 60.0f) < 0.5f, "modo mono e glide preservados");
         }
 
+        std::cout << "MIDI learn" << std::endl;
+        {
+            imp::Project p (engine);
+            p.createNew (true);
+            auto tracks = p.getTracks();
+            auto synth = tracks[1]->pluginList.findFirstPluginOfType<te::FourOscPlugin>();
+            auto& learn = p.getMidiLearn();
+            auto cutoff = synth != nullptr ? synth->filterFreq.get() : nullptr;
+            auto volume = tracks[0]->getVolumePlugin()->volParam;
+            check (cutoff != nullptr, "parametro de filtro do synth");
+
+            if (cutoff != nullptr)
+            {
+                learn.startLearning (*cutoff);
+                check (learn.getLearningParameter() == cutoff, "aprendendo o filtro");
+                learn.handleMidi (juce::MidiMessage::controllerEvent (1, 21, 64));
+                int ch = 0, cc = 0;
+                check (learn.getLearningParameter() == nullptr && learn.getMapping (*cutoff, ch, cc) && ch == 1 && cc == 21, "CC 21 mapeado no filtro");
+                check (std::abs (cutoff->getCurrentNormalisedValue() - 64.0f / 127.0f) < 0.01f, "valor do knob vai para o filtro");
+                learn.handleMidi (juce::MidiMessage::controllerEvent (1, 21, 127));
+                check (std::abs (cutoff->getCurrentNormalisedValue() - 1.0f) < 0.001f, "knob no maximo");
+                const float before = cutoff->getCurrentNormalisedValue();
+                learn.handleMidi (juce::MidiMessage::controllerEvent (2, 21, 0));
+                learn.handleMidi (juce::MidiMessage::controllerEvent (1, 22, 0));
+                check (juce::approximatelyEqual (cutoff->getCurrentNormalisedValue(), before), "outro canal ou CC nao mexe");
+            }
+
+            learn.startLearning (*volume);
+            learn.handleMidi (juce::MidiMessage::controllerEvent (1, 7, 0));
+            check (tracks[0]->getVolumePlugin()->getVolumeDb() < -60.0f, "fader do controlador abaixa o volume da bateria");
+            check (learn.getNumMappings() == 2, "2 mapeamentos");
+
+            // The same controller learnt again moves to the new parameter
+            learn.startLearning (*volume);
+            learn.handleMidi (juce::MidiMessage::controllerEvent (1, 21, 100));
+            check (learn.getNumMappings() == 1, "um CC controla um parametro so");
+
+            auto f = tmp.getChildFile ("midilearn");
+            check (p.saveAs (f).wasOk(), "salvar com MIDI learn");
+            imp::Project loaded (engine);
+            check (loaded.load (p.getFile()).wasOk(), "abrir com MIDI learn");
+            auto lv = loaded.getTracks()[0]->getVolumePlugin();
+            loaded.getMidiLearn().handleMidi (juce::MidiMessage::controllerEvent (1, 21, 127));
+            check (lv->getVolumeDb() > 5.0f, "mapeamento preservado ao abrir (" + juce::String (lv->getVolumeDb(), 1) + " dB)");
+            loaded.getMidiLearn().removeMapping (*lv->volParam);
+            loaded.getMidiLearn().handleMidi (juce::MidiMessage::controllerEvent (1, 21, 0));
+            check (lv->getVolumeDb() > 5.0f && loaded.getMidiLearn().getNumMappings() == 0, "remover mapeamento");
+        }
+
+        std::cout << "Grupos de faixas" << std::endl;
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setMasterLimiterEnabled (false);
+            auto sine = [&] (const juce::String& name, double hz)
+            {
+                auto f = tmp.getChildFile (name + ".wav");
+                writeWav (f, 2.0, [hz] (double t) { return (float) (0.25 * std::sin (2.0 * juce::MathConstants<double>::pi * hz * t)); });
+                auto t = p.addAudioTrack (name);
+                p.importAudio (*t, f, te::TimePosition());
+                return t;
+            };
+            auto a = sine ("Kick", 110.0), b = sine ("Caixa", 330.0), c = sine ("Baixo", 55.0);
+            auto out = tmp.getChildFile ("grupo.wav");
+            auto rmsNow = [&]
+            {
+                out.deleteFile();
+                check (p.exportWav (out).wasOk(), "exportar com grupo");
+                return analyse (engine, out, 0.2, 1.8).rms;
+            };
+            const float before = rmsNow();
+
+            auto g = p.createGroup ({ b, a });
+            check (g != nullptr && g->isSubmixFolder(), "grupo criado como bus (submix)");
+            check (imp::Project::getGroup (*a) == g && imp::Project::getGroup (*b) == g && imp::Project::getGroup (*c) == nullptr, "faixas dentro do grupo");
+            auto order = p.getTracks();
+            check (order.size() == 3 && order[0] == a && order[1] == b && order[2] == c, "ordem das faixas mantida");
+            auto mixer = p.getMixerTracks();
+            check (mixer.size() == 4 && mixer[0] == g && mixer[1] == a, "mixer: grupo antes das faixas dele");
+            check (g->getName() == "Grupo 1", "nome do grupo (" + g->getName() + ")");
+
+            const float grouped = rmsNow();
+            check (std::abs (grouped - before) < 0.01f * before + 0.001f, "agrupar nao muda o som (" + juce::String (before, 4) + " / " + juce::String (grouped, 4) + ")");
+
+            g->setMute (true);
+            const float groupMuted = rmsNow();
+            g->setMute (false);
+            a->setMute (true); b->setMute (true);
+            const float tracksMuted = rmsNow();
+            a->setMute (false); b->setMute (false);
+            check (groupMuted > 0.01f && std::abs (groupMuted - tracksMuted) < 0.01f * tracksMuted + 0.001f,
+                   "mudo no grupo cala as faixas dele (" + juce::String (groupMuted, 4) + " / " + juce::String (tracksMuted, 4) + ")");
+
+            imp::Project::getVolumePlugin (*g)->setVolumeDb (-20.0f);
+            const float quieter = rmsNow();
+            check (quieter < grouped * 0.8f && quieter > groupMuted * 0.99f, "volume do grupo abaixa as faixas dele (" + juce::String (quieter, 4) + ")");
+            imp::Project::getVolumePlugin (*g)->setVolumeDb (0.0f);
+
+            check (p.addEffect (*g, te::ReverbPlugin::xmlTypeName) != nullptr && p.getUserPlugins (*g).size() == 1, "efeito no grupo");
+            check (imp::Project::getLevelMeter (*g) != nullptr, "grupo tem medidor");
+
+            p.moveToGroup (*c, g);
+            check (imp::Project::getGroupTracks (*g).size() == 3 && p.getTracks().getLast() == c, "mover faixa para o grupo");
+            p.moveToGroup (*c, nullptr);
+            check (imp::Project::getGroup (*c) == nullptr && p.getTracks().size() == 3, "tirar faixa do grupo");
+
+            // Stems still come out per track
+            auto stemsDir = tmp.getChildFile ("stems-grupo");
+            imp::Export::Settings st;
+            st.stems = true;
+            juce::Array<juce::File> written;
+            check (imp::Export::render (p, stemsDir, st, &written).wasOk() && written.size() == 3, "stems com grupo (" + juce::String (written.size()) + ")");
+            if (written.size() == 3)
+                check (analyse (engine, written[0], 0.2, 1.8).rms > 0.05f, "stem de faixa do grupo tem som");
+
+            auto f = tmp.getChildFile ("grupo.impdaw");
+            check (p.saveAs (f).wasOk(), "salvar com grupo");
+            imp::Project loaded (engine);
+            check (loaded.load (f).wasOk() && loaded.getGroups().size() == 1, "abrir com grupo");
+            if (loaded.getGroups().size() == 1)
+            {
+                auto lg = loaded.getGroups()[0];
+                check (imp::Project::getGroupTracks (*lg).size() == 2 && loaded.getUserPlugins (*lg).size() == 1, "grupo preservado com faixas e efeito");
+            }
+
+            p.ungroup (*g);
+            order = p.getTracks();
+            check (p.getGroups().isEmpty() && order.size() == 3 && order[0] == a && order[1] == b && order[2] == c, "desfazer grupo devolve as faixas");
+            check (imp::Project::getGroup (*a) == nullptr && std::abs (rmsNow() - before) < 0.01f * before + 0.001f, "som igual depois de desfazer");
+        }
+
         std::cout << "Presets do sintetizador" << std::endl;
         {
             auto synth = tracks[1]->pluginList.findFirstPluginOfType<te::FourOscPlugin>();

@@ -33,6 +33,10 @@ namespace imp
 
         void showWarningMessage (const juce::String& message) override
         {
+            // Creating a group adds its volume plugin to a folder: that is how a group is made, not news
+            if (message == TRANS ("Converted to submix track"))
+                return;
+
             if (headless)
                 std::cerr << "Aviso: " << message << std::endl;
             else
