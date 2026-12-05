@@ -6,9 +6,17 @@ on:
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Tag de uma release já publicada para anexar os builds (ex.: v0.1.0). Vazio = só compilar.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write   # the Release step attaches the builds to the release
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.release }}
   cancel-in-progress: true
 
 jobs:
@@ -31,6 +39,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release || github.ref }}
 
       - name: Fetch Tracktion Engine and JUCE
         shell: bash
@@ -97,9 +107,10 @@ jobs:
           if-no-files-found: error
 
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release || github.ref_name }}
           files: |
             Imp-*.zip
             Imp-*.tar.gz
