@@ -65,6 +65,7 @@ set(CORE_SOURCES
     src/model/AudioClips.cpp
     src/model/Exporter.cpp
     src/model/LimiterPlugin.cpp
+    src/model/SamplerInstrument.cpp
 )
 
 set(UI_SOURCES

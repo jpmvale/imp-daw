@@ -383,6 +383,90 @@ namespace
             check (loaded.getMasterLimiter() != nullptr && loaded.getMasterLimiter()->isEnabled(), "limiter preservado");
         }
 
+        std::cout << "Sampler de instrumento" << std::endl;
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setBpm (120.0);
+            p.setMasterLimiterEnabled (false);
+            auto& um = p.getUndoManager();
+
+            auto a4 = tmp.getChildFile ("la440.wav");
+            writeWav (a4, 1.0, [] (double t) { return (float) (0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * t)); });
+
+            auto t = p.addSamplerTrack (a4, 69);
+            auto sampler = t != nullptr ? imp::Project::getSampler (*t) : nullptr;
+            check (sampler != nullptr && sampler->hasSound(), "faixa de sampler com o som carregado");
+            check (t != nullptr && t->getName() == "la440", "faixa leva o nome do som");
+            check (t != nullptr && imp::isMidiTrack (*t), "sampler toca pelo teclado (faixa MIDI)");
+
+            // A4 at beat 0, A5 at beat 2 (1.0 s), E5 at beat 4 (2.0 s)
+            auto clip = t != nullptr ? p.addMidiClip (*t, te::BeatPosition(), te::BeatDuration::fromBeats (8.0)) : nullptr;
+            if (clip != nullptr)
+            {
+                clip->getSequence().addNote (69, te::BeatPosition::fromBeats (0.0), te::BeatDuration::fromBeats (1.0), 100, 0, &um);
+                clip->getSequence().addNote (81, te::BeatPosition::fromBeats (2.0), te::BeatDuration::fromBeats (1.0), 100, 0, &um);
+                clip->getSequence().addNote (76, te::BeatPosition::fromBeats (4.0), te::BeatDuration::fromBeats (1.0), 100, 0, &um);
+            }
+
+            auto out = tmp.getChildFile ("sampler.wav");
+            check (p.exportWav (out).wasOk(), "exportar sampler");
+            const auto f1 = zeroCrossingHz (engine, out, 0.1, 0.4);
+            const auto f2 = zeroCrossingHz (engine, out, 1.1, 1.4);
+            const auto f3 = zeroCrossingHz (engine, out, 2.1, 2.4);
+            check (std::abs (f1 - 440.0) < 5.0, "nota raiz toca na altura original (" + juce::String (f1, 1) + " Hz)");
+            check (std::abs (f2 - 880.0) < 8.0, "uma oitava acima dobra (" + juce::String (f2, 1) + " Hz)");
+            check (std::abs (f3 - 659.3) < 7.0, "quinta acima (" + juce::String (f3, 1) + " Hz)");
+            check (analyse (engine, out, 0.7, 0.95).rms < 0.01f, "solta a tecla e o som para (release curto)");
+
+            // Release: a long one keeps sounding after the key goes up
+            sampler->releaseParam->setParameter (800.0f, juce::sendNotification);
+            p.exportWav (out);
+            check (analyse (engine, out, 0.55, 0.7).rms > 0.02f, "release longo continua soando");
+            sampler->releaseParam->setParameter (150.0f, juce::sendNotification);
+
+            // Loop: a 0.2 s sound held for 0.5 s only keeps going when looped
+            auto shortSound = tmp.getChildFile ("curto.wav");
+            writeWav (shortSound, 0.2, [] (double t) { return (float) (0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * t)); });
+            sampler->loadSound (shortSound, 69);
+            p.exportWav (out);
+            check (analyse (engine, out, 0.3, 0.45).rms < 0.005f, "sem loop o som curto acaba");
+            sampler->loopOn = true;
+            p.exportWav (out);
+            check (analyse (engine, out, 0.3, 0.45).rms > 0.1f, "com loop o som curto continua");
+            sampler->loopOn = false;
+            sampler->loadSound (a4, 69);
+
+            // 808: mono with glide, the second (overlapping) note slides instead of restarting
+            auto bass = p.add808Track();
+            auto s808 = bass != nullptr ? imp::Project::getSampler (*bass) : nullptr;
+            check (s808 != nullptr && s808->hasSound() && s808->voiceMode.get() == (int) imp::SamplerInstrument::VoiceMode::mono, "faixa 808 mono com som");
+            t->setMute (true);
+            if (auto c808 = bass != nullptr ? p.addMidiClip (*bass, te::BeatPosition(), te::BeatDuration::fromBeats (8.0)) : nullptr)
+            {
+                c808->getSequence().addNote (36, te::BeatPosition::fromBeats (0.0), te::BeatDuration::fromBeats (2.5), 110, 0, &um);   // C2 (65.4 Hz)
+                c808->getSequence().addNote (43, te::BeatPosition::fromBeats (2.0), te::BeatDuration::fromBeats (2.0), 110, 0, &um);   // G2 (98 Hz)
+            }
+            auto out808 = tmp.getChildFile ("808.wav");
+            check (p.exportWav (out808).wasOk(), "exportar 808");
+            const auto low = zeroCrossingHz (engine, out808, 0.3, 0.9);
+            const auto high = zeroCrossingHz (engine, out808, 1.4, 1.9);
+            check (std::abs (low - 65.4) < 3.0, "808 em C2 (" + juce::String (low, 1) + " Hz)");
+            check (std::abs (high - 98.0) < 4.0, "glide leva a G2 (" + juce::String (high, 1) + " Hz)");
+            check (analyse (engine, out808, 1.0, 1.05).rms > 0.05f, "legato: o som nao recomeca do zero na troca");
+
+            // Survives save and load
+            auto f = tmp.getChildFile ("sampler-projeto");
+            check (p.saveAs (f).wasOk(), "salvar com sampler");
+            imp::Project loaded (engine);
+            check (loaded.load (p.getFile()).wasOk(), "abrir com sampler");
+            auto lt = loaded.getTracks();
+            auto ls = lt.size() == 2 ? imp::Project::getSampler (*lt[0]) : nullptr;
+            check (ls != nullptr && ls->hasSound() && ls->rootNote.get() == 69 && ls->getSoundFile() == a4, "som e nota raiz preservados");
+            auto l808 = lt.size() == 2 ? imp::Project::getSampler (*lt[1]) : nullptr;
+            check (l808 != nullptr && l808->voiceMode.get() == 1 && std::abs (l808->glideParam->getCurrentValue() - 60.0f) < 0.5f, "modo mono e glide preservados");
+        }
+
         std::cout << "Presets do sintetizador" << std::endl;
         {
             auto synth = tracks[1]->pluginList.findFirstPluginOfType<te::FourOscPlugin>();

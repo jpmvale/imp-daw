@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "model/DrumKit.h"
+#include "model/SamplerInstrument.h"
 
 namespace imp
 {
@@ -56,6 +57,11 @@ namespace imp
         te::AudioTrack* addInstrumentTrack (const juce::String& name = {});
         te::AudioTrack* addDrumTrack (const juce::String& name = {});
         te::AudioTrack* addAudioTrack (const juce::String& name = {});
+        /** An instrument track that plays a sound across the keyboard (empty until a sound is loaded). */
+        te::AudioTrack* addSamplerTrack (const juce::File& sound = {}, int rootNote = 60, const juce::String& name = {});
+        /** A sampler track with the built-in 808 bass, mono with glide. */
+        te::AudioTrack* add808Track (const juce::String& name = {});
+        static SamplerInstrument* getSampler (te::AudioTrack&);
         void deleteTrack (te::AudioTrack&);
 
         /** A return (aux) track: every other track gets a send to it, starting silent.

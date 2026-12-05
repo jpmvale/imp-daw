@@ -892,6 +892,15 @@ void TrackLanes::filesDropped (const juce::StringArray& files, int x, int y)
         }
         else if (BrowserPanel::isAudioFile (f))
         {
+            // Dropped on a sampler track: the sound goes into the sampler
+            if (dropTrack != nullptr)
+                if (auto sampler = Project::getSampler (*dropTrack))
+                {
+                    sampler->loadSound (f, sampler->rootNote.get());
+                    state.selectTrack (dropTrack);
+                    continue;
+                }
+
             if (audioTrack == nullptr)
                 audioTrack = dropTrack != nullptr && getTrackKind (*dropTrack) == TrackKind::audio
                                ? dropTrack : state.project.addAudioTrack (f.getFileNameWithoutExtension());

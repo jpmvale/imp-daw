@@ -41,6 +41,10 @@ namespace imp
         juce::Array<te::AudioTrack::Ptr> sidechainTracks;
         void addSidechainControl();
         void refreshSidechainBox();
+        std::unique_ptr<juce::TextButton> loadSoundButton;   // sampler: pick a sound file
+        std::unique_ptr<juce::Component> waveform;
+        std::shared_ptr<juce::FileChooser> chooser;
+        void addSamplerControls (SamplerInstrument&);
         static constexpr int knobW = 66, knobH = 78;
         int rows = 2;
     };

@@ -176,6 +176,14 @@ void MainComponent::addFileFromBrowser (const juce::File& f)
     const bool midi = BrowserPanel::isMidiFile (f);
     auto track = state->getSelectedTrack();
 
+    // An audio file on a sampler track becomes its sound
+    if (! midi && track != nullptr)
+        if (auto sampler = Project::getSampler (*track))
+        {
+            sampler->loadSound (f, sampler->rootNote.get());
+            return;
+        }
+
     if (track == nullptr || isMidiTrack (*track) != midi)
         track = midi ? project.addInstrumentTrack (f.getFileNameWithoutExtension())
                      : project.addAudioTrack (f.getFileNameWithoutExtension());
@@ -345,6 +353,8 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
     {
         item ("Nova faixa de instrumento", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addInstrumentTrack()); });
         item ("Nova faixa de bateria", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addDrumTrack()); });
+        item ("Nova faixa de sampler (um som no teclado)", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addSamplerTrack()); if (tabs != nullptr) tabs->setCurrentTabIndex (4); });
+        item ("Nova faixa de baixo 808", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.add808Track()); });
         item ("Nova faixa de áudio"_u, {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addAudioTrack()); });
         item ("Nova faixa de retorno (reverb)", {}, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::ReverbPlugin::xmlTypeName, "Reverb"); });
         item ("Nova faixa de retorno (delay)", {}, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::DelayPlugin::xmlTypeName, "Delay"); });
@@ -602,6 +612,8 @@ void MainComponent::addTrackMenu()
     juce::PopupMenu m;
     m.addItem ("Instrumento (sintetizador)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addInstrumentTrack()); });
     m.addItem ("Bateria (step sequencer)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addDrumTrack()); });
+    m.addItem ("Sampler (um som tocado no teclado)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addSamplerTrack()); if (tabs != nullptr) tabs->setCurrentTabIndex (4); });
+    m.addItem ("Baixo 808 (com glide)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.add808Track()); });
     m.addItem ("Áudio (gravar ou importar)"_u, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addAudioTrack()); });
     m.addItem ("Retorno com reverb (envios no mixer)", [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::ReverbPlugin::xmlTypeName, "Reverb"); });
     m.addItem ("Retorno com delay (envios no mixer)", [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::DelayPlugin::xmlTypeName, "Delay"); });

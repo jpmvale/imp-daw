@@ -1,4 +1,5 @@
 #include "model/LimiterPlugin.h"
+#include "model/SamplerInstrument.h"
 
 namespace imp
 {
@@ -130,5 +131,6 @@ void LimiterPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 void registerImpPlugins (te::Engine& engine)
 {
     engine.getPluginManager().createBuiltInType<LimiterPlugin>();
+    engine.getPluginManager().createBuiltInType<SamplerInstrument>();
 }
 }

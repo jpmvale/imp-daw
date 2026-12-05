@@ -297,6 +297,44 @@ te::AudioTrack* Project::addInstrumentTrack (const juce::String& name)
     return track;
 }
 
+te::AudioTrack* Project::addSamplerTrack (const juce::File& sound, int rootNote, const juce::String& name)
+{
+    auto trackName = name.isNotEmpty() ? name
+                   : sound.existsAsFile() ? sound.getFileNameWithoutExtension()
+                   : nextTrackName ("Sampler");
+    auto track = insertTrack (trackName, TrackKind::instrument);
+    if (track == nullptr)
+        return nullptr;
+
+    if (auto p = edit->getPluginCache().createNewPlugin (SamplerInstrument::xmlTypeName, {}))
+    {
+        track->pluginList.insertPlugin (p, 0, nullptr);
+        if (auto sampler = dynamic_cast<SamplerInstrument*> (p.get()); sampler != nullptr && sound.existsAsFile())
+            sampler->loadSound (sound, rootNote);
+    }
+
+    return track;
+}
+
+te::AudioTrack* Project::add808Track (const juce::String& name)
+{
+    auto track = addSamplerTrack (DrumKit::getOrCreate808 (DrumKit::getDefaultDirectory()), DrumKit::bass808RootNote,
+                                  name.isNotEmpty() ? name : juce::String ("Baixo 808"));
+    if (track != nullptr)
+        if (auto s = getSampler (*track))
+        {
+            s->voiceMode = (int) SamplerInstrument::VoiceMode::mono;
+            s->glideParam->setParameter (60.0f, juce::sendNotification);
+            s->releaseParam->setParameter (80.0f, juce::sendNotification);
+        }
+    return track;
+}
+
+SamplerInstrument* Project::getSampler (te::AudioTrack& t)
+{
+    return t.pluginList.findFirstPluginOfType<SamplerInstrument>();
+}
+
 te::AudioTrack* Project::addDrumTrack (const juce::String& name)
 {
     auto track = insertTrack (name.isNotEmpty() ? name : nextTrackName ("Bateria"), TrackKind::drums);
