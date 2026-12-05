@@ -111,11 +111,25 @@ src/ui      Interface: transporte, linha do tempo, piano roll, step sequencer, m
 tests       Testes que criam projetos, renderizam WAV e conferem o resultado
             (com IMP_TEST_AUDIO=JACK e `jackd -d dummy` também testam a reprodução ao vivo)
 libs        Tracktion Engine (submódulo), que traz o JUCE
+web         Imp LITE: a versão do navegador (TypeScript, Vite, Web Audio)
 ```
+
+## Imp LITE (no navegador)
+
+A pasta `web/` tem uma versão leve do Imp que roda no navegador, sem instalar nada: linha do tempo, step sequencer, piano roll, sintetizador com os mesmos 14 presets, bateria, loop, desfazer e exportar WAV. Ela abre e salva arquivos `.impdaw`: um projeto começado no navegador abre no app completo (que completa os instrumentos, o kit e os faders) e vice-versa (clipes de áudio só tocam no app).
+
+```bash
+cd web
+npm install
+npm run dev      # abre em http://localhost:5173
+npm test
+```
+
+A cada push na `main`, o GitHub Actions testa e publica a versão web no GitHub Pages.
 
 ## Próximos passos
 
-- Versão web "lite"
+- Colaboração ao vivo na versão web
 
 ## Licença
 

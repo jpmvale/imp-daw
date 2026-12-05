@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Imp LITE</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%23ff8a3d'/></svg>" />
+</head>
+<body>
+  <header id="bar">
+    <span class="logo">imp <small>LITE</small></span>
+    <button id="new" title="Novo projeto">Novo</button>
+    <button id="open" title="Abrir um projeto .impdaw">Abrir</button>
+    <button id="save" title="Baixar o projeto (.impdaw), que também abre no app">Salvar</button>
+    <button id="export" title="Baixar a música em WAV">Exportar WAV</button>
+    <input id="file" type="file" accept=".impdaw,.xml" hidden />
+    <span class="sep"></span>
+    <button id="toStart" title="Voltar ao início">|&lt;</button>
+    <button id="play" class="play">Play</button>
+    <button id="stop">Stop</button>
+    <button id="loop" title="Repetir o trecho marcado na régua">Loop</button>
+    <div id="position">001 . 1 . 1</div>
+    <label class="bpm">BPM <input id="bpm" type="number" min="40" max="240" step="1" /></label>
+    <span class="sep"></span>
+    <span id="name" class="name"></span>
+    <a class="desktop" href="https://github.com/jpmvale/imp-daw/releases" target="_blank" rel="noopener">Baixar o app completo</a>
+  </header>
+  <main>
+    <section id="arrangement">
+      <div id="headers">
+        <div class="ruler-space">
+          <button id="addInstrument">+ Instrumento</button>
+          <button id="addDrums">+ Bateria</button>
+        </div>
+        <div id="trackHeaders"></div>
+      </div>
+      <div id="lanesScroll"><canvas id="lanes"></canvas></div>
+    </section>
+    <section id="editor">
+      <div id="editorTitle"></div>
+      <div id="editorBody"></div>
+    </section>
+  </main>
+  <footer id="hint">Dois cliques numa faixa criam um clipe. Arraste para mover, a borda direita muda o tamanho, Delete apaga. Espaço toca e para.</footer>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

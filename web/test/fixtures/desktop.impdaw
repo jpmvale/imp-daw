@@ -1,0 +1,314 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<EDIT appVersion="Unknown" projectID="0/2be33b2" creationTime="1796453951478"
+      lastSignificantChange="1a244ffe7fc" modifiedBy="root">
+  <TRANSPORT loopPoint1="0.0" loopPoint2="8.0" recordPunchInOut="0" looping="1"
+             endToEnd="1"/>
+  <PITCHSEQUENCE>
+    <PITCH startBeat="0.0" pitch="60"/>
+  </PITCHSEQUENCE>
+  <TEMPOSEQUENCE>
+    <TEMPO startBeat="0.0" bpm="120.0" curve="1.0"/>
+    <TIMESIG numerator="4" denominator="4" startBeat="0.0"/>
+  </TEMPOSEQUENCE>
+  <VIDEO/>
+  <CLICKTRACK level="0.6000000238418579" emphasiseBars="1"/>
+  <MASTERVOLUME>
+    <PLUGIN type="volume" volume="0.6376281380653381" id="1001" enabled="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+  </MASTERVOLUME>
+  <RACKS/>
+  <MASTERPLUGINS>
+    <PLUGIN type="impLimiter" id="1055" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="level" id="1056" enabled="1" remapOnTempoChange="1"/>
+  </MASTERPLUGINS>
+  <INPUTDEVICES>
+    <INPUTDEVICE deviceID="all_midi_in" name="All MIDI Ins">
+      <INPUTDEVICEDESTINATION targetID="1010" targetIndex="0"/>
+    </INPUTDEVICE>
+    <INPUTDEVICE deviceID="vmidiin_d36fa6c5" name="Teclado do Imp">
+      <INPUTDEVICEDESTINATION targetID="1010" targetIndex="0"/>
+    </INPUTDEVICE>
+    <INPUTDEVICE deviceID="wavein_10716007" name="capture_ 1 + 2"/>
+  </INPUTDEVICES>
+  <TRACKCOMPS/>
+  <ARRANGERTRACK name="Arranger" id="1006"/>
+  <CHORDTRACK name="Chord" id="1008"/>
+  <MARKERTRACK id="1002" name="Marker"/>
+  <TEMPOTRACK name="Global" id="1007">
+    <MODIFIERS/>
+  </TEMPOTRACK>
+  <MASTERTRACK name="Master" id="1009">
+    <MODIFIERS/>
+  </MASTERTRACK>
+  <TRACK id="1010" name="Bateria" impKind="drums" colour="ffff7a59">
+    <MODIFIERS/>
+    <OUTPUTDEVICES>
+      <DEVICE name="(default audio output)"/>
+    </OUTPUTDEVICES>
+    <CLIPSLOTS>
+      <CLIPSLOT id="1027">
+        <STEPCLIP name="Padr&#227;o" start="0.0" length="8.0" offset="0.0" id="1051"
+                  sequence="0" colour="ffff3300" originalLength="16.0" loopStartBeats="0.0"
+                  loopLengthBeats="16.0">
+          <AUTOMATIONCURVES/>
+          <CHANNELS>
+            <CHANNEL channel="1" note="36" velocity="96" name="Bumbo"/>
+            <CHANNEL channel="1" note="38" velocity="96" name="Caixa"/>
+            <CHANNEL channel="1" note="39" velocity="96" name="Palmas"/>
+            <CHANNEL channel="1" note="42" velocity="96" name="Chimbal"/>
+            <CHANNEL channel="1" note="46" velocity="96" name="Chimbal aberto"/>
+            <CHANNEL channel="1" note="45" velocity="96" name="Tom"/>
+            <CHANNEL channel="1" note="37" velocity="96" name="Aro"/>
+            <CHANNEL channel="1" note="49" velocity="96" name="Prato"/>
+          </CHANNELS>
+          <PATTERNS>
+            <PATTERN numNotes="16" noteLength="0.25">
+              <CHANNEL pattern="1000100010001"/>
+              <CHANNEL pattern="1000000010000"/>
+              <CHANNEL/>
+              <CHANNEL pattern="101010101010101"/>
+            </PATTERN>
+          </PATTERNS>
+        </STEPCLIP>
+      </CLIPSLOT>
+      <CLIPSLOT id="1028">
+        <STEPCLIP name="Padr&#227;o" start="0.0" length="8.0" offset="0.0" id="1052"
+                  sequence="0" colour="ffff3300" originalLength="16.0" loopStartBeats="0.0"
+                  loopLengthBeats="16.0">
+          <AUTOMATIONCURVES/>
+          <CHANNELS>
+            <CHANNEL channel="1" note="36" velocity="96" name="Bumbo"/>
+            <CHANNEL channel="1" note="38" velocity="96" name="Caixa"/>
+            <CHANNEL channel="1" note="39" velocity="96" name="Palmas"/>
+            <CHANNEL channel="1" note="42" velocity="96" name="Chimbal"/>
+            <CHANNEL channel="1" note="46" velocity="96" name="Chimbal aberto"/>
+            <CHANNEL channel="1" note="45" velocity="96" name="Tom"/>
+            <CHANNEL channel="1" note="37" velocity="96" name="Aro"/>
+            <CHANNEL channel="1" note="49" velocity="96" name="Prato"/>
+          </CHANNELS>
+          <PATTERNS>
+            <PATTERN numNotes="16" noteLength="0.25">
+              <CHANNEL pattern="1000100010001"/>
+              <CHANNEL pattern="1000000010000"/>
+              <CHANNEL pattern="1000000010000"/>
+              <CHANNEL pattern="1111111111111111"/>
+              <CHANNEL pattern="100010001000100"/>
+            </PATTERN>
+          </PATTERNS>
+        </STEPCLIP>
+      </CLIPSLOT>
+      <CLIPSLOT id="1029"/>
+      <CLIPSLOT id="1030"/>
+      <CLIPSLOT id="1031"/>
+      <CLIPSLOT id="1032"/>
+      <CLIPSLOT id="1033"/>
+      <CLIPSLOT id="1034"/>
+    </CLIPSLOTS>
+    <PLUGIN type="sampler" id="1014" enabled="1" remapOnTempoChange="1">
+      <SOUND source="/root/.config/Imp/DrumKit/kick.wav" name="Bumbo" startTime="0.0"
+             length="0.0" keyNote="36" minNote="36" maxNote="36" gainDb="0.0"
+             pan="0.0"/>
+      <SOUND source="/root/.config/Imp/DrumKit/snare.wav" name="Caixa" startTime="0.0"
+             length="0.0" keyNote="38" minNote="38" maxNote="38" gainDb="0.0"
+             pan="0.0"/>
+      <SOUND source="/root/.config/Imp/DrumKit/clap.wav" name="Palmas" startTime="0.0"
+             length="0.0" keyNote="39" minNote="39" maxNote="39" gainDb="0.0"
+             pan="0.0"/>
+      <SOUND source="/root/.config/Imp/DrumKit/hat_closed.wav" name="Chimbal"
+             startTime="0.0" length="0.0" keyNote="42" minNote="42" maxNote="42"
+             gainDb="0.0" pan="0.0"/>
+      <SOUND source="/root/.config/Imp/DrumKit/hat_open.wav" name="Chimbal aberto"
+             startTime="0.0" length="0.0" keyNote="46" minNote="46" maxNote="46"
+             gainDb="0.0" pan="0.0"/>
+      <SOUND source="/root/.config/Imp/DrumKit/tom.wav" name="Tom" startTime="0.0"
+             length="0.0" keyNote="45" minNote="45" maxNote="45" gainDb="0.0"
+             pan="0.0"/>
+      <SOUND source="/root/.config/Imp/DrumKit/rim.wav" name="Aro" startTime="0.0"
+             length="0.0" keyNote="37" minNote="37" maxNote="37" gainDb="0.0"
+             pan="0.0"/>
+      <SOUND source="/root/.config/Imp/DrumKit/crash.wav" name="Prato" startTime="0.0"
+             length="0.0" keyNote="49" minNote="49" maxNote="49" gainDb="0.0"
+             pan="0.0"/>
+    </PLUGIN>
+    <PLUGIN type="volume" id="1011" enabled="1" remapOnTempoChange="1" volume="0.787401556968689">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="level" id="1012" enabled="1"/>
+    <PLUGIN type="auxsend" id="1025" enabled="1" quickParamName="send level"
+            remapOnTempoChange="1" busNum="0" auxSendSliderPos="0.0">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <STEPCLIP name="Padr&#227;o" start="0.0" length="8.0" offset="0.0" id="1013"
+              sequence="0" colour="ffff3300">
+      <AUTOMATIONCURVES/>
+      <CHANNELS>
+        <CHANNEL channel="1" note="36" velocity="96" name="Bumbo"/>
+        <CHANNEL channel="1" note="38" velocity="96" name="Caixa"/>
+        <CHANNEL channel="1" note="39" velocity="96" name="Palmas"/>
+        <CHANNEL channel="1" note="42" velocity="96" name="Chimbal"/>
+        <CHANNEL channel="1" note="46" velocity="96" name="Chimbal aberto"/>
+        <CHANNEL channel="1" note="45" velocity="96" name="Tom"/>
+        <CHANNEL channel="1" note="37" velocity="96" name="Aro"/>
+        <CHANNEL channel="1" note="49" velocity="96" name="Prato"/>
+      </CHANNELS>
+      <PATTERNS>
+        <PATTERN numNotes="16" noteLength="0.25">
+          <CHANNEL pattern="1000100010001"/>
+          <CHANNEL pattern="1000000010000"/>
+          <CHANNEL/>
+          <CHANNEL pattern="101010101010101"/>
+        </PATTERN>
+      </PATTERNS>
+    </STEPCLIP>
+  </TRACK>
+  <TRACK id="1015" name="Sintetizador" impKind="instrument" colour="ff4fc3f7">
+    <MODIFIERS/>
+    <OUTPUTDEVICES>
+      <DEVICE name="(default audio output)"/>
+    </OUTPUTDEVICES>
+    <CLIPSLOTS>
+      <CLIPSLOT id="1035">
+        <MIDICLIP name="MIDI" start="0.0" length="8.0" offset="0.0" id="1053" sync="0"
+                  currentTake="0" speed="1.0" colour="ff00b0ff" proxyAllowed="0"
+                  originalLength="16.0" loopStartBeats="0.0" loopLengthBeats="16.0">
+          <AUTOMATIONCURVES/>
+          <QUANTISATION/>
+          <GROOVE/>
+          <SEQUENCE ver="1" channelNumber="1">
+            <NOTE p="60" b="0.0" l="3.5" v="90" c="0"/>
+            <NOTE p="64" b="0.0" l="3.5" v="90" c="0"/>
+            <NOTE p="67" b="0.0" l="3.5" v="90" c="0"/>
+            <NOTE p="57" b="4.0" l="3.5" v="90" c="0"/>
+            <NOTE p="60" b="4.0" l="3.5" v="90" c="0"/>
+            <NOTE p="64" b="4.0" l="3.5" v="90" c="0"/>
+            <NOTE p="53" b="8.0" l="3.5" v="90" c="0"/>
+            <NOTE p="57" b="8.0" l="3.5" v="90" c="0"/>
+            <NOTE p="60" b="8.0" l="3.5" v="90" c="0"/>
+            <NOTE p="55" b="12.0" l="3.5" v="90" c="0"/>
+            <NOTE p="59" b="12.0" l="3.5" v="90" c="0"/>
+            <NOTE p="62" b="12.0" l="3.5" v="90" c="0"/>
+          </SEQUENCE>
+        </MIDICLIP>
+      </CLIPSLOT>
+      <CLIPSLOT id="1036">
+        <MIDICLIP name="MIDI" start="0.0" length="8.0" offset="0.0" id="1054" sync="0"
+                  currentTake="0" speed="1.0" colour="ff00b0ff" proxyAllowed="0"
+                  originalLength="16.0" loopStartBeats="0.0" loopLengthBeats="16.0">
+          <AUTOMATIONCURVES/>
+          <QUANTISATION/>
+          <GROOVE/>
+          <SEQUENCE ver="1" channelNumber="1">
+            <NOTE p="60" b="0.0" l="3.5" v="90" c="0"/>
+            <NOTE p="64" b="0.0" l="3.5" v="90" c="0"/>
+            <NOTE p="67" b="0.0" l="3.5" v="90" c="0"/>
+            <NOTE p="57" b="4.0" l="3.5" v="90" c="0"/>
+            <NOTE p="60" b="4.0" l="3.5" v="90" c="0"/>
+            <NOTE p="64" b="4.0" l="3.5" v="90" c="0"/>
+            <NOTE p="53" b="8.0" l="3.5" v="90" c="0"/>
+            <NOTE p="57" b="8.0" l="3.5" v="90" c="0"/>
+            <NOTE p="60" b="8.0" l="3.5" v="90" c="0"/>
+            <NOTE p="55" b="12.0" l="3.5" v="90" c="0"/>
+            <NOTE p="59" b="12.0" l="3.5" v="90" c="0"/>
+            <NOTE p="62" b="12.0" l="3.5" v="90" c="0"/>
+          </SEQUENCE>
+        </MIDICLIP>
+      </CLIPSLOT>
+      <CLIPSLOT id="1037"/>
+      <CLIPSLOT id="1038"/>
+      <CLIPSLOT id="1039"/>
+      <CLIPSLOT id="1040"/>
+      <CLIPSLOT id="1041"/>
+      <CLIPSLOT id="1042"/>
+    </CLIPSLOTS>
+    <PLUGIN type="4osc" id="1018" enabled="1" remapOnTempoChange="1" waveShape1="3"
+            voices1="1" tune1="0.0" fineTune1="0.0" level1="0.0" detune1="0.0"
+            spread1="0.0" pan1="0.0" pulseWidth1="0.5" waveShape2="3" voices2="1"
+            tune2="0.0" fineTune2="12.0" level2="-3.0" detune2="0.0" spread2="0.0"
+            pan2="0.0" pulseWidth2="0.5" waveShape3="1" voices3="1" tune3="-12.0"
+            fineTune3="0.0" level3="-8.0" detune3="0.0" spread3="0.0" pan3="0.0"
+            pulseWidth3="0.5" waveShape4="0" voices4="1" tune4="0.0" fineTune4="0.0"
+            level4="0.0" detune4="0.0" spread4="0.0" pan4="0.0" pulseWidth4="0.5"
+            voiceMode="2" filterType="1" distortionOn="0" reverbOn="1" delayOn="0"
+            chorusOn="0" ampAttack="0.3499999940395355" ampDecay="0.300000011920929"
+            ampSustain="90.0" ampRelease="1.200000047683716" filterFreq="135.0762329101562"
+            filterResonance="15.0" filterAmount="0.0" masterLevel="-10.0"
+            reverbMix="0.300000011920929" reverbSize="0.699999988079071">
+      <MODIFIERASSIGNMENTS/>
+      <MODMATRIX/>
+    </PLUGIN>
+    <PLUGIN type="volume" id="1016" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="level" id="1017" enabled="1"/>
+    <PLUGIN type="auxsend" id="1026" enabled="1" quickParamName="send level"
+            remapOnTempoChange="1" busNum="0" auxSendSliderPos="0.4065696597099304">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <MIDICLIP name="MIDI" start="0.0" length="8.0" offset="0.0" id="1019" sync="0"
+              currentTake="0" speed="1.0" colour="ff00b0ff">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="0.0" l="3.5" v="90" c="0"/>
+        <NOTE p="64" b="0.0" l="3.5" v="90" c="0"/>
+        <NOTE p="67" b="0.0" l="3.5" v="90" c="0"/>
+        <NOTE p="57" b="4.0" l="3.5" v="90" c="0"/>
+        <NOTE p="60" b="4.0" l="3.5" v="90" c="0"/>
+        <NOTE p="64" b="4.0" l="3.5" v="90" c="0"/>
+        <NOTE p="53" b="8.0" l="3.5" v="90" c="0"/>
+        <NOTE p="57" b="8.0" l="3.5" v="90" c="0"/>
+        <NOTE p="60" b="8.0" l="3.5" v="90" c="0"/>
+        <NOTE p="55" b="12.0" l="3.5" v="90" c="0"/>
+        <NOTE p="59" b="12.0" l="3.5" v="90" c="0"/>
+        <NOTE p="62" b="12.0" l="3.5" v="90" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+  </TRACK>
+  <TRACK id="1020" name="Reverb" impKind="return" colour="ff9aa3b5">
+    <MODIFIERS/>
+    <OUTPUTDEVICES>
+      <DEVICE name="(default audio output)"/>
+    </OUTPUTDEVICES>
+    <CLIPSLOTS>
+      <CLIPSLOT id="1043"/>
+      <CLIPSLOT id="1044"/>
+      <CLIPSLOT id="1045"/>
+      <CLIPSLOT id="1046"/>
+      <CLIPSLOT id="1047"/>
+      <CLIPSLOT id="1048"/>
+      <CLIPSLOT id="1049"/>
+      <CLIPSLOT id="1050"/>
+    </CLIPSLOTS>
+    <PLUGIN type="auxreturn" id="1023" enabled="1" remapOnTempoChange="1"
+            busNum="0"/>
+    <PLUGIN type="reverb" id="1024" enabled="1" remapOnTempoChange="1" wet="1.0"
+            dry="0.0">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="volume" id="1021" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="level" id="1022" enabled="1"/>
+  </TRACK>
+  <SCENES>
+    <SCENE name="Verso"/>
+    <SCENE name="Refr&#227;o"/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+  </SCENES>
+  <AUXBUSNAMES>
+    <NAME bus="0" name="Reverb"/>
+  </AUXBUSNAMES>
+  <IMPMIDILEARN>
+    <MAPPING channel="1" cc="21" owner="1011" param="volume"/>
+  </IMPMIDILEARN>
+</EDIT>

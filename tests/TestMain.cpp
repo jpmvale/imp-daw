@@ -1550,6 +1550,44 @@ namespace
             }
         }
 
+        std::cout << "Projeto do Imp LITE (web)" << std::endl;
+        {
+            // The web version writes only what it knows: the app fills in instruments, kit and faders
+            auto src = juce::File (IMP_SOURCE_DIR).getChildFile ("web/test/fixtures/lite.impdaw");
+            auto f = tmp.getChildFile ("lite.impdaw");
+            check (src.copyFileTo (f), "arquivo da versao web");
+            imp::Project p (engine);
+            check (p.load (f).wasOk(), "abre o projeto da web");
+            auto tracks = p.getTracks();
+            check (tracks.size() == 2, "2 faixas");
+            if (tracks.size() == 2)
+            {
+                auto drums = tracks[0], synth = tracks[1];
+                check (imp::getTrackKind (*drums) == imp::TrackKind::drums && imp::getTrackKind (*synth) == imp::TrackKind::instrument, "tipos das faixas");
+                auto kit = drums->pluginList.findFirstPluginOfType<te::SamplerPlugin>();
+                check (kit != nullptr && kit->getNumSounds() == 8, "bateria ganha o kit");
+                check (synth->pluginList.findFirstPluginOfType<te::FourOscPlugin>() != nullptr, "instrumento ganha o sintetizador");
+                check (drums->pluginList.findFirstPluginOfType<te::VolumeAndPanPlugin>() != nullptr
+                       && synth->pluginList.findFirstPluginOfType<te::LevelMeterPlugin>() != nullptr, "fader e medidor");
+                check (drums->pluginList.getPlugins().getFirst() == kit, "kit antes do fader");
+                auto step = dynamic_cast<te::StepClip*> (drums->getClips().getFirst());
+                check (step != nullptr && step->getPattern (0).getNote (0, 0) && step->getPattern (0).getNote (0, 4)
+                       && ! step->getPattern (0).getNote (0, 1) && step->getPattern (0).getNote (3, 2), "padrao de bateria");
+                auto mc = dynamic_cast<te::MidiClip*> (synth->getClips().getFirst());
+                check (mc != nullptr && mc->getSequence().getNumNotes() == 12, "12 notas do sintetizador");
+                check (juce::approximatelyEqual (p.getBpm(), 120.0), "120 BPM");
+                auto out = tmp.getChildFile ("lite.wav");
+                check (p.exportWav (out).wasOk() && analyse (engine, out, 0.0, 4.0).rms > 0.02f, "toca no app");
+                check (analyse (engine, out, 0.0, 0.1).peak > 0.1f, "bumbo no inicio");
+                // Saved again by the app, it keeps working
+                auto again = tmp.getChildFile ("lite2.impdaw");
+                check (p.saveAs (again).wasOk(), "salvar pelo app");
+                imp::Project q (engine);
+                check (q.load (again).wasOk() && q.getTracks().size() == 2
+                       && q.getTracks()[0]->pluginList.findFirstPluginOfType<te::SamplerPlugin>()->getNumSounds() == 8, "reabre sem duplicar o kit");
+            }
+        }
+
         std::cout << "Grooves, progressoes e loops" << std::endl;
         {
             namespace P = imp::Patterns;

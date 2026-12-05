@@ -217,6 +217,8 @@ namespace imp
         void setEdit (std::unique_ptr<te::Edit>);
         JUCE_DECLARE_WEAK_REFERENCEABLE (Project)
         void prepareEdit();
+        void completeTracks();
+        void addDrumKit (te::AudioTrack&, te::StepClip*);
         void addDemoContent();
         void ensureSends();
         juce::String nextTrackName (const juce::String& base);

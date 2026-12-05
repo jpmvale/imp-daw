@@ -184,6 +184,7 @@ void Project::prepareEdit()
         if (auto meter = edit->getPluginCache().createNewPlugin (te::LevelMeterPlugin::xmlTypeName, {}))
             edit->getMasterPluginList().insertPlugin (meter, -1, nullptr);
 
+    completeTracks();
     applyLoopRecordMode();
     Session::ensureSlots (*edit);
     ensureSends();
@@ -557,10 +558,15 @@ te::AudioTrack* Project::addDrumTrack (const juce::String& name)
         return nullptr;
 
     auto clip = addStepClip (*track, 0_bp, 16_bd);
+    addDrumKit (*track, clip);
+    return track;
+}
 
+void Project::addDrumKit (te::AudioTrack& track, te::StepClip* clip)
+{
     if (auto plugin = edit->getPluginCache().createNewPlugin (te::SamplerPlugin::xmlTypeName, {}))
     {
-        track->pluginList.insertPlugin (plugin, 0, nullptr);
+        track.pluginList.insertPlugin (plugin, 0, nullptr);
 
         if (auto sampler = dynamic_cast<te::SamplerPlugin*> (plugin.get()))
         {
@@ -581,8 +587,42 @@ te::AudioTrack* Project::addDrumTrack (const juce::String& name)
             }
         }
     }
+}
 
-    return track;
+void Project::completeTracks()
+{
+    // Projects written by Imp LITE (the web version) only say what each track is:
+    // give them the instrument, the drum kit, the fader and the meter the app expects
+    for (auto t : getTracks())
+    {
+        const auto kind = getTrackKind (*t);
+        if (kind == TrackKind::returnBus)
+            continue;
+
+        if (kind == TrackKind::instrument)
+        {
+            bool hasInstrument = false;
+            for (auto p : t->pluginList)
+                hasInstrument = hasInstrument || p->isSynth();
+            if (! hasInstrument)
+                if (auto synth = edit->getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}))
+                {
+                    t->pluginList.insertPlugin (synth, 0, nullptr);
+                    const int preset = SynthPresets::getNames().indexOf (t->state.getProperty ("impPreset").toString());
+                    if (auto fourOsc = dynamic_cast<te::FourOscPlugin*> (synth.get()))
+                        SynthPresets::apply (*fourOsc, preset >= 0 ? preset : SynthPresets::defaultPreset);
+                }
+        }
+        else if (kind == TrackKind::drums && t->pluginList.findFirstPluginOfType<te::SamplerPlugin>() == nullptr)
+            addDrumKit (*t, nullptr);
+
+        if (t->pluginList.findFirstPluginOfType<te::VolumeAndPanPlugin>() == nullptr)
+            if (auto v = edit->getPluginCache().createNewPlugin (te::VolumeAndPanPlugin::xmlTypeName, {}))
+                t->pluginList.insertPlugin (v, -1, nullptr);
+        if (t->pluginList.findFirstPluginOfType<te::LevelMeterPlugin>() == nullptr)
+            if (auto m = edit->getPluginCache().createNewPlugin (te::LevelMeterPlugin::xmlTypeName, {}))
+                t->pluginList.insertPlugin (m, -1, nullptr);
+    }
 }
 
 te::AudioTrack* Project::addAudioTrack (const juce::String& name)
