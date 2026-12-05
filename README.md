@@ -15,6 +15,8 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Automação**: botão A de cada faixa abre uma linha onde se desenha a curva de volume, pan ou de qualquer knob de instrumento/efeito (clique cria ponto, arraste move, clique duplo apaga, Alt desliga o ímã).
 - **Session View** estilo Ableton (Tab alterna): grade de clipes por faixa e cena, lançamento sincronizado ao compasso (quantização ajustável), tocar cenas inteiras, arrastar clipes entre slots, copiar clipes do arranjo para a sessão e cenas da sessão para o fim do arranjo, "Voltar ao arranjo".
 - **Áudio no andamento (warp)**: loops importados são detectados (BPM pelo nome ou por análise) e passam a seguir o BPM do projeto sem mudar a altura. Na aba Áudio: BPM de origem (detectar, /2, x2), transpor ±24 semitons, ganho, fades, repetir, tocar ao contrário e qualidade do algoritmo (Signalsmith ou SoundTouch).
+- **Navegador de sons** (tecla B): pastas de sons (kit do Imp, Música, Downloads ou qualquer pasta), clique para ouvir, arraste para uma faixa ou um slot da Session View, clique duplo adiciona à faixa selecionada.
+- **Importar MIDI** (.mid): arraste para uma faixa de instrumento ou use Arquivo > Importar.
 - **Mixer** com volume, pan, mute, solo e medidores por faixa e no master.
 - **Teclado MIDI**: qualquer teclado USB/MIDI toca a faixa selecionada; também há um teclado na tela (dá para tocar com o teclado do computador).
 - **Gravação** de MIDI e áudio nas faixas armadas (botão R da faixa + Gravar).

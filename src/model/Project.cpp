@@ -413,6 +413,50 @@ te::WaveAudioClip* Project::importAudio (te::AudioTrack& track, const juce::File
     return clip.get();
 }
 
+te::MidiClip* Project::importMidi (te::AudioTrack& track, const juce::File& f, te::BeatPosition start)
+{
+    juce::FileInputStream in (f);
+    juce::MidiFile mf;
+    if (! in.openedOk() || ! mf.readFrom (in) || mf.getTimeFormat() <= 0)
+        return nullptr;
+
+    const double ticksPerBeat = mf.getTimeFormat();
+    juce::MidiMessageSequence all;
+    for (int i = 0; i < mf.getNumTracks(); ++i)
+        all.addSequence (*mf.getTrack (i), 0.0);
+    all.updateMatchedPairs();
+
+    struct Note { int pitch, velocity; double start, length; };
+    std::vector<Note> notes;
+    double lastBeat = 0.0;
+
+    for (auto* e : all)
+    {
+        if (! e->message.isNoteOn() || e->noteOffObject == nullptr)
+            continue;
+
+        const double s0 = e->message.getTimeStamp() / ticksPerBeat;
+        const double s1 = e->noteOffObject->message.getTimeStamp() / ticksPerBeat;
+        notes.push_back ({ e->message.getNoteNumber(), e->message.getVelocity(), s0, std::max (1.0 / 32.0, s1 - s0) });
+        lastBeat = std::max (lastBeat, s0 + std::max (1.0 / 32.0, s1 - s0));
+    }
+
+    if (notes.empty())
+        return nullptr;
+
+    const double length = std::max (4.0, std::ceil (lastBeat / 4.0 - 1.0e-6) * 4.0);
+    auto clip = addMidiClip (track, start, te::BeatDuration::fromBeats (length));
+    if (clip == nullptr)
+        return nullptr;
+
+    clip->setName (f.getFileNameWithoutExtension());
+    auto& seq = clip->getSequence();
+    for (auto& n : notes)
+        seq.addNote (n.pitch, te::BeatPosition::fromBeats (n.start), te::BeatDuration::fromBeats (n.length), n.velocity, 0, nullptr);
+
+    return clip;
+}
+
 te::Clip* Project::addDefaultClip (te::AudioTrack& track, te::BeatPosition start)
 {
     switch (getTrackKind (track))

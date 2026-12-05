@@ -35,6 +35,9 @@ namespace imp
             replacing what was there. The copy starts at 0 and loops. */
         te::Clip* copyClipToSlot (te::Clip&, te::AudioTrack&, int sceneIndex);
 
+        /** Imports an audio or MIDI file straight into a slot. */
+        te::Clip* importFileToSlot (Project&, te::AudioTrack&, int sceneIndex, const juce::File&);
+
         /** Moves a slot clip to another slot (copy + delete). */
         te::Clip* moveClipToSlot (te::Clip&, te::AudioTrack&, int sceneIndex);
 
