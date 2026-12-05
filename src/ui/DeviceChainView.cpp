@@ -2,6 +2,7 @@
 #include "model/MidiEffects.h"
 #include "model/VocalTuner.h"
 #include "model/PitchDetect.h"
+#include "model/InstrumentLibrary.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/SynthPresets.h"
@@ -197,7 +198,9 @@ namespace
 
             g.setColour (Colours::text);
             g.setFont (juce::FontOptions (10.5f));
-            g.drawText (s->getSoundFile().getFileName() + (s->loopOn.get() ? "  (loop)" : ""), getLocalBounds().reduced (5, 2), juce::Justification::topLeft);
+            g.drawText (s->isInstrument() ? s->getInstrumentName() + juce::String::fromUTF8 ("  (instrumento do Imp, Dó4)")
+                                          : s->getSoundFile().getFileName() + (s->loopOn.get() ? "  (loop)" : ""),
+                        getLocalBounds().reduced (5, 2), juce::Justification::topLeft);
         }
 
         bool isInterestedInFileDrag (const juce::StringArray& files) override   { return BrowserPanel::isAudioFile (juce::File (files[0])); }
@@ -331,6 +334,26 @@ void PluginCard::addSamplerControls (SamplerInstrument& sampler)
         l->setColour (juce::Label::textColourId, Colours::textDim);
         addAndMakeVisible (l);
     };
+
+    juce::StringArray instruments { "Som do arquivo" };
+    int current = 0;
+    for (auto& info : InstrumentLibrary::getInstruments())
+    {
+        instruments.add (info.name);
+        if (sampler.isInstrument() && info.id == sampler.instrumentId.get()) current = instruments.size() - 1;
+    }
+    addCombo ("Instrumento", instruments, current, [this, keep] (int i)
+    {
+        auto s = dynamic_cast<SamplerInstrument*> (keep.get());
+        if (s == nullptr || i <= 0) return;
+        juce::MouseCursor::showWaitCursor();
+        state.edit().getUndoManager().beginNewTransaction();
+        s->loadInstrument (InstrumentLibrary::getInstruments()[(size_t) i - 1].id);
+        juce::MouseCursor::hideWaitCursor();
+        if (waveform != nullptr) waveform->repaint();
+        for (auto k : knobs) k->update();
+    });
+    combos.getLast()->setTooltip ("Piano, cordas, violão, baixo e marimba do Imp, ou o som que você carregar"_u);
 
     addCombo ("Vozes", { "Poli", "Mono (glide)" }, sampler.voiceMode.get(), [keep] (int i)
     {

@@ -18,6 +18,7 @@
 #include "model/PitchDetect.h"
 #include "model/AudioToMidi.h"
 #include "model/DrumKit.h"
+#include "model/InstrumentLibrary.h"
 #include "model/Shortcuts.h"
 
 using namespace std::literals;
@@ -1585,6 +1586,124 @@ namespace
                 imp::Project q (engine);
                 check (q.load (again).wasOk() && q.getTracks().size() == 2
                        && q.getTracks()[0]->pluginList.findFirstPluginOfType<te::SamplerPlugin>()->getNumSounds() == 8, "reabre sem duplicar o kit");
+            }
+        }
+
+        std::cout << "Instrumentos do Imp" << std::endl;
+        {
+            namespace IL = imp::InstrumentLibrary;
+            namespace PD = imp::PitchDetect;
+            // Median pitch of a file between two times
+            auto pitchOf = [&engine] (const juce::File& f, double from, double to, float minHz = 25.0f)
+            {
+                std::unique_ptr<juce::AudioFormatReader> rd (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f));
+                if (rd == nullptr) return 0.0;
+                const int n = (int) ((to - from) * rd->sampleRate);
+                juce::AudioBuffer<float> b (1, n);
+                rd->read (&b, 0, n, (juce::int64) (from * rd->sampleRate), true, false);
+                std::vector<double> found;
+                const int frame = 4096;
+                for (int pos = 0; pos + frame <= n; pos += 1024)
+                    if (auto hz = PD::detect (b.getReadPointer (0, pos), frame, rd->sampleRate, minHz, 4500.0f, 0.2f); hz > 0.0f)
+                        found.push_back (hz);
+                if (found.empty()) return 0.0;
+                std::sort (found.begin(), found.end());
+                return found[found.size() / 2];
+            };
+
+            check (IL::getInstruments().size() == 5, "5 instrumentos");
+            auto dir = tmp.getChildFile ("instrumentos");
+            for (auto& info : IL::getInstruments())
+            {
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                auto xmlFile = IL::getOrCreate (info.id, dir);
+                const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
+                std::cout << "    " << info.id << ": " << juce::roundToInt (ms) << " ms" << std::endl;
+                auto xml = juce::parseXML (xmlFile);
+                check (xml != nullptr && xml->hasTagName ("IMPINSTRUMENT") && IL::getNameFor (xmlFile) == info.name, "instrumento escrito: " + info.id);
+                if (xml == nullptr) continue;
+                int zones = 0, inTune = 0, previousHigh = -1;
+                bool covers = true;
+                juce::StringArray off;
+                for (auto* z : xml->getChildWithTagNameIterator ("ZONE"))
+                {
+                    ++zones;
+                    covers = covers && z->getIntAttribute ("low") == previousHigh + 1;
+                    previousHigh = z->getIntAttribute ("high");
+                    const int root = z->getIntAttribute ("root");
+                    const double want = PD::midiToHz (root);
+                    const double got = pitchOf (xmlFile.getSiblingFile (z->getStringAttribute ("file")), 0.15, 0.6);
+                    const double cents = got > 0 ? 1200.0 * std::log2 (got / want) : 9999.0;
+                    if (std::abs (cents) < 15.0) ++inTune;
+                    else off.add (juce::String (root) + ":" + juce::String (juce::roundToInt (cents)));
+                }
+                check (zones >= 10 && covers && previousHigh == 127, "zonas cobrem o teclado: " + info.id);
+                check (inTune == zones, "zonas afinadas: " + info.id + " (" + off.joinIntoString (" ") + ")");
+                check (IL::getOrCreate (info.id, dir) == xmlFile, "nao refaz o que ja existe");
+            }
+
+            // Strings loop without a jump
+            if (auto xml = juce::parseXML (IL::getOrCreate ("cordas", dir)))
+                if (auto* z = xml->getChildByName ("ZONE"))
+                {
+                    std::unique_ptr<juce::AudioFormatReader> rd (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (dir.getChildFile ("cordas").getChildFile (z->getStringAttribute ("file"))));
+                    const int ls = z->getIntAttribute ("loopStart"), le = z->getIntAttribute ("loopEnd");
+                    check (rd != nullptr && ls > 0 && le > ls, "cordas tem loop");
+                    if (rd != nullptr && le > ls)
+                    {
+                        juce::AudioBuffer<float> b (1, (int) rd->lengthInSamples);
+                        rd->read (&b, 0, b.getNumSamples(), 0, true, false);
+                        float maxStep = 0.0f;
+                        for (int i = ls; i < le; ++i) maxStep = std::max (maxStep, std::abs (b.getSample (0, i) - b.getSample (0, i - 1)));
+                        const float jump = std::abs (b.getSample (0, ls) - b.getSample (0, le - 1));
+                        check (jump <= maxStep * 1.05f, "loop das cordas sem estalo (" + juce::String (jump, 4) + " / " + juce::String (maxStep, 4) + ")");
+                    }
+                }
+
+            // In the sampler
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setMasterLimiterEnabled (false);
+            auto t = p.addSamplerTrack ({}, 60, "Piano");
+            auto sampler = t != nullptr ? imp::Project::getSampler (*t) : nullptr;
+            check (sampler != nullptr && sampler->loadInstrument ("piano") && sampler->isInstrument() && sampler->getInstrumentName() == "Piano", "sampler com o piano");
+            if (sampler != nullptr && t != nullptr)
+            {
+                check (sampler->attackParam->getCurrentValue() < 5.0f && sampler->instrumentId.get() == "piano", "envelope e nome do instrumento");
+                auto& um = p.getUndoManager();
+                auto clip = p.addMidiClip (*t, te::BeatPosition(), te::BeatDuration::fromBeats (16.0));
+                auto& seq = clip->getSequence();
+                seq.addNote (60, te::BeatPosition::fromBeats (0.0), te::BeatDuration::fromBeats (3.0), 120, 0, &um);   // C4 loud
+                seq.addNote (60, te::BeatPosition::fromBeats (4.0), te::BeatDuration::fromBeats (3.0), 30, 0, &um);    // C4 soft
+                seq.addNote (62, te::BeatPosition::fromBeats (8.0), te::BeatDuration::fromBeats (3.0), 100, 0, &um);   // D4 (between zones)
+                seq.addNote (33, te::BeatPosition::fromBeats (12.0), te::BeatDuration::fromBeats (3.0), 100, 0, &um);  // A1
+                auto out = tmp.getChildFile ("piano.wav");
+                check (p.exportWav (out).wasOk(), "exportar piano");
+                const double c4 = pitchOf (out, 0.1, 1.0, 60.0f), d4 = pitchOf (out, 4.1, 5.0, 60.0f), a1 = pitchOf (out, 6.1, 7.2);
+                check (std::abs (1200.0 * std::log2 (c4 / 261.63)) < 15.0, "piano: Do4 (" + juce::String (c4, 1) + " Hz)");
+                check (std::abs (1200.0 * std::log2 (d4 / 293.66)) < 15.0, "piano: Re4 de outra zona (" + juce::String (d4, 1) + " Hz)");
+                check (std::abs (1200.0 * std::log2 (a1 / 55.0)) < 20.0, "piano: La1 grave (" + juce::String (a1, 1) + " Hz)");
+                const auto loud = analyse (engine, out, 0.0, 1.0), soft = analyse (engine, out, 2.0, 3.0);
+                check (soft.rms < loud.rms * 0.5f, "nota fraca mais baixa");
+                check (zeroCrossingHz (engine, out, 2.05, 2.3) <= zeroCrossingHz (engine, out, 0.05, 0.3) * 1.02, "nota fraca mais escura");
+
+                // Strings hold while the key is down (loop)
+                check (sampler->loadInstrument ("cordas") && sampler->attackParam->getCurrentValue() > 100.0f, "troca para cordas");
+                seq.clear (&um);
+                seq.addNote (57, te::BeatPosition(), te::BeatDuration::fromBeats (14.0), 100, 0, &um);   // 7 s
+                check (p.exportWav (out).wasOk() && analyse (engine, out, 6.0, 6.8).rms > analyse (engine, out, 1.0, 2.0).rms * 0.5f, "cordas sustentam com o loop");
+                const double a3 = pitchOf (out, 5.0, 6.5, 60.0f);
+                check (std::abs (1200.0 * std::log2 (a3 / 220.0)) < 15.0, "cordas afinadas no loop (" + juce::String (a3, 1) + " Hz)");
+
+                // Another computer: the instrument folder is missing, the name brings it back
+                auto saved = tmp.getChildFile ("instrumento.impdaw");
+                check (p.saveAs (saved).wasOk(), "salvar com instrumento");
+                auto xmlText = saved.loadFileAsString().replace (IL::getDefaultDirectory().getFullPathName(), "/nao/existe");
+                saved.replaceWithText (xmlText);
+                imp::Project q (engine);
+                check (q.load (saved).wasOk(), "abrir em outro computador");
+                auto qs = q.getTracks().size() == 1 ? imp::Project::getSampler (*q.getTracks()[0]) : nullptr;
+                check (qs != nullptr && qs->hasSound() && qs->isInstrument() && qs->getSoundFile().existsAsFile(), "instrumento refeito pelo nome");
             }
         }
 

@@ -1,4 +1,5 @@
 #include "ui/MainComponent.h"
+#include "model/InstrumentLibrary.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Session.h"
@@ -500,6 +501,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         item ("Nova faixa de bateria", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addDrumTrack()); });
         item ("Nova faixa de sampler (um som no teclado)", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addSamplerTrack()); if (tabs != nullptr) tabs->setCurrentTabIndex (4); });
         item ("Nova faixa de baixo 808", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.add808Track()); });
+        m.addSubMenu ("Nova faixa com instrumento do Imp", libraryInstrumentsMenu());
         item ("Nova faixa de áudio"_u, {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addAudioTrack()); });
         item ("Nova faixa de retorno (reverb)", {}, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::ReverbPlugin::xmlTypeName, "Reverb"); });
         item ("Nova faixa de retorno (delay)", {}, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::DelayPlugin::xmlTypeName, "Delay"); });
@@ -750,6 +752,21 @@ void MainComponent::importAudio()
     });
 }
 
+juce::PopupMenu MainComponent::libraryInstrumentsMenu()
+{
+    juce::PopupMenu sub;
+    for (auto& info : InstrumentLibrary::getInstruments())
+        sub.addItem (info.name + "  -  " + info.description, [this, id = info.id]
+        {
+            // The first time, the app makes the samples (about a second for the piano)
+            juce::MouseCursor::showWaitCursor();
+            project.getUndoManager().beginNewTransaction();
+            state->selectTrack (project.addLibraryInstrumentTrack (id));
+            juce::MouseCursor::hideWaitCursor();
+        });
+    return sub;
+}
+
 void MainComponent::addTrackMenu()
 {
     juce::PopupMenu m;
@@ -757,6 +774,7 @@ void MainComponent::addTrackMenu()
     m.addItem ("Bateria (step sequencer)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addDrumTrack()); });
     m.addItem ("Sampler (um som tocado no teclado)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addSamplerTrack()); if (tabs != nullptr) tabs->setCurrentTabIndex (4); });
     m.addItem ("Baixo 808 (com glide)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.add808Track()); });
+    m.addSubMenu ("Instrumentos do Imp (piano, cordas...)", libraryInstrumentsMenu());
     m.addItem ("Áudio (gravar ou importar)"_u, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addAudioTrack()); });
     m.addItem ("Retorno com reverb (envios no mixer)", [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::ReverbPlugin::xmlTypeName, "Reverb"); });
     m.addItem ("Retorno com delay (envios no mixer)", [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::DelayPlugin::xmlTypeName, "Delay"); });

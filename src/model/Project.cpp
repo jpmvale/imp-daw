@@ -8,6 +8,7 @@
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
 #include "model/Timeline.h"
+#include "model/InstrumentLibrary.h"
 #include "model/SynthPresets.h"
 
 namespace imp
@@ -543,6 +544,21 @@ te::AudioTrack* Project::add808Track (const juce::String& name)
             s->glideParam->setParameter (60.0f, juce::sendNotification);
             s->releaseParam->setParameter (80.0f, juce::sendNotification);
         }
+    return track;
+}
+
+te::AudioTrack* Project::addLibraryInstrumentTrack (const juce::String& id)
+{
+    juce::String name;
+    for (auto& i : InstrumentLibrary::getInstruments())
+        if (i.id == id) name = i.name;
+    if (name.isEmpty())
+        return nullptr;
+
+    auto track = addSamplerTrack ({}, 60, name);
+    if (track != nullptr)
+        if (auto s = getSampler (*track))
+            s->loadInstrument (id);
     return track;
 }
 

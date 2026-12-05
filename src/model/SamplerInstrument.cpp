@@ -1,4 +1,5 @@
 #include "model/SamplerInstrument.h"
+#include "model/InstrumentLibrary.h"
 
 namespace imp
 {
@@ -6,7 +7,7 @@ const char* SamplerInstrument::xmlTypeName = "impSampler";
 
 namespace ids
 {
-    static const juce::Identifier sound ("sound"), root ("rootNote"), mode ("voiceMode"), loop ("loop"),
+    static const juce::Identifier sound ("sound"), instrument ("instrument"), root ("rootNote"), mode ("voiceMode"), loop ("loop"),
                                   attack ("attackMs"), decay ("decayMs"), sustain ("sustain"), release ("releaseMs"),
                                   gain ("gainDb"), tune ("tune"), start ("start"), end ("end"), glide ("glideMs");
 }
@@ -18,6 +19,7 @@ SamplerInstrument::SamplerInstrument (te::PluginCreationInfo info) : te::Plugin 
 {
     auto um = getUndoManager();
     soundPath.referTo (state, ids::sound, um);
+    instrumentId.referTo (state, ids::instrument, um);
     rootNote.referTo (state, ids::root, um, 60);
     voiceMode.referTo (state, ids::mode, um, (int) VoiceMode::poly);
     loopOn.referTo (state, ids::loop, um, false);
@@ -64,7 +66,7 @@ SamplerInstrument::~SamplerInstrument()
 
 void SamplerInstrument::restorePluginStateFromValueTree (const juce::ValueTree& v)
 {
-    te::copyPropertiesToCachedValues (v, soundPath, rootNote, voiceMode, loopOn, attackValue, decayValue, sustainValue,
+    te::copyPropertiesToCachedValues (v, soundPath, instrumentId, rootNote, voiceMode, loopOn, attackValue, decayValue, sustainValue,
                                       releaseValue, gainValue, tuneValue, startValue, endValue, glideValue);
     for (auto p : getAutomatableParameters())
         p->updateFromAttachedValue();
@@ -72,19 +74,61 @@ void SamplerInstrument::restorePluginStateFromValueTree (const juce::ValueTree& 
 }
 
 //==============================================================================
-bool SamplerInstrument::loadSound (const juce::File& f, int root)
+std::shared_ptr<SamplerInstrument::Sound> SamplerInstrument::readSound (const juce::File& f) const
 {
-    std::unique_ptr<juce::AudioFormatReader> reader (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f));
-    if (reader == nullptr || reader->lengthInSamples <= 0)
-        return false;
+    auto readZone = [this] (const juce::File& file, Zone& z)
+    {
+        std::unique_ptr<juce::AudioFormatReader> reader (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (file));
+        if (reader == nullptr || reader->lengthInSamples <= 0)
+            return false;
+        const int n = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) (reader->sampleRate * 60.0));
+        z.sampleRate = reader->sampleRate;
+        z.audio.setSize (2, n);
+        reader->read (&z.audio, 0, n, 0, true, true);
+        if (reader->numChannels == 1)
+            z.audio.copyFrom (1, 0, z.audio, 0, 0, n);
+        return true;
+    };
 
     auto s = std::make_shared<Sound>();
-    const int n = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) (reader->sampleRate * 60.0));
-    s->sampleRate = reader->sampleRate;
-    s->audio.setSize (2, n);
-    reader->read (&s->audio, 0, n, 0, true, true);
-    if (reader->numChannels == 1)
-        s->audio.copyFrom (1, 0, s->audio, 0, 0, n);
+    if (f.hasFileExtension ("xml"))
+    {
+        auto xml = juce::parseXML (f);
+        if (xml == nullptr || ! xml->hasTagName ("IMPINSTRUMENT"))
+            return nullptr;
+        s->multi = true;
+        s->name = xml->getStringAttribute ("name");
+        s->velocityTone = xml->getBoolAttribute ("velocityTone");
+        for (auto* e : xml->getChildWithTagNameIterator ("ZONE"))
+        {
+            Zone z;
+            if (! readZone (f.getSiblingFile (e->getStringAttribute ("file")), z))
+                return nullptr;
+            z.root = e->getIntAttribute ("root", 60);
+            z.low = e->getIntAttribute ("low", 0);
+            z.high = e->getIntAttribute ("high", 127);
+            z.loopStart = e->getIntAttribute ("loopStart", -1);
+            z.loopEnd = e->getIntAttribute ("loopEnd", -1);
+            s->zones.push_back (std::move (z));
+        }
+        if (s->zones.empty())
+            return nullptr;
+        return s;
+    }
+
+    Zone z;
+    if (! readZone (f, z))
+        return nullptr;
+    s->name = f.getFileNameWithoutExtension();
+    s->zones.push_back (std::move (z));
+    return s;
+}
+
+bool SamplerInstrument::loadSound (const juce::File& f, int root)
+{
+    auto s = readSound (f);
+    if (s == nullptr)
+        return false;
 
     {
         const juce::ScopedLock sl (lock);
@@ -93,37 +137,65 @@ bool SamplerInstrument::loadSound (const juce::File& f, int root)
     }
 
     soundPath = f.getFullPathName();
-    rootNote = juce::jlimit (0, 127, root);
+    if (s->multi)
+    {
+        // The instrument's own envelope (a piano doesn't fade in, strings do)
+        if (auto xml = juce::parseXML (f))
+        {
+            attackParam->setParameter ((float) xml->getDoubleAttribute ("attack", 2.0), juce::sendNotification);
+            releaseParam->setParameter ((float) xml->getDoubleAttribute ("release", 150.0), juce::sendNotification);
+            sustainParam->setParameter (1.0f, juce::sendNotification);
+        }
+        loopOn = false;
+        startParam->setParameter (0.0f, juce::sendNotification);
+        endParam->setParameter (1.0f, juce::sendNotification);
+        // Remember which built-in instrument it is, so the project opens on another computer
+        instrumentId = f.getParentDirectory().getParentDirectory() == InstrumentLibrary::getDefaultDirectory()
+                         ? f.getParentDirectory().getFileName() : juce::String();
+    }
+    else
+    {
+        instrumentId = juce::String();
+        rootNote = juce::jlimit (0, 127, root);
+    }
+    return true;
+}
+
+bool SamplerInstrument::loadInstrument (const juce::String& id)
+{
+    auto f = InstrumentLibrary::getOrCreate (id);
+    if (! f.existsAsFile() || ! loadSound (f))
+        return false;
+    instrumentId = id;
     return true;
 }
 
 void SamplerInstrument::loadFromPath()
 {
-    juce::File f (soundPath.get());
-    if (soundPath.get().isEmpty() || ! f.existsAsFile())
-        return;
-
     if (sound != nullptr)
         return;
 
-    std::unique_ptr<juce::AudioFormatReader> reader (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f));
-    if (reader == nullptr)
+    juce::File f (soundPath.get());
+    if ((soundPath.get().isEmpty() || ! f.existsAsFile()) && instrumentId.get().isNotEmpty())
+    {
+        f = InstrumentLibrary::getOrCreate (instrumentId.get());   // made on this computer if needed
+        if (f.existsAsFile())
+            soundPath = f.getFullPathName();
+    }
+    if (! f.existsAsFile())
         return;
 
-    auto s = std::make_shared<Sound>();
-    const int n = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) (reader->sampleRate * 60.0));
-    s->sampleRate = reader->sampleRate;
-    s->audio.setSize (2, n);
-    reader->read (&s->audio, 0, n, 0, true, true);
-    if (reader->numChannels == 1)
-        s->audio.copyFrom (1, 0, s->audio, 0, 0, n);
-
-    const juce::ScopedLock sl (lock);
-    sound = s;
+    if (auto s = readSound (f))
+    {
+        const juce::ScopedLock sl (lock);
+        sound = s;
+    }
 }
 
 juce::File SamplerInstrument::getSoundFile() const   { return soundPath.get().isNotEmpty() ? juce::File (soundPath.get()) : juce::File(); }
 bool SamplerInstrument::hasSound() const               { const juce::ScopedLock sl (lock); return sound != nullptr; }
+bool SamplerInstrument::isInstrument() const           { const juce::ScopedLock sl (lock); return sound != nullptr && sound->multi; }
+juce::String SamplerInstrument::getInstrumentName() const { const juce::ScopedLock sl (lock); return sound != nullptr ? sound->name : juce::String(); }
 
 juce::AudioBuffer<float> SamplerInstrument::getWaveformForDisplay (int maxPoints) const
 {
@@ -132,15 +204,18 @@ juce::AudioBuffer<float> SamplerInstrument::getWaveformForDisplay (int maxPoints
 
     juce::AudioBuffer<float> result (1, std::max (1, maxPoints));
     result.clear();
-    if (s == nullptr || s->audio.getNumSamples() == 0)
+    if (s == nullptr || s->zones.empty())
         return result;
 
-    const int n = s->audio.getNumSamples();
+    const auto& audio = s->zones[(size_t) zoneFor (*s, 60)].audio;
+    const int n = audio.getNumSamples();
+    if (n == 0)
+        return result;
     for (int i = 0; i < maxPoints; ++i)
     {
         const int from = (int) ((juce::int64) n * i / maxPoints);
         const int to = std::max (from + 1, (int) ((juce::int64) n * (i + 1) / maxPoints));
-        result.setSample (0, i, std::max (s->audio.getMagnitude (0, from, to - from), s->audio.getMagnitude (1, from, to - from)));
+        result.setSample (0, i, std::max (audio.getMagnitude (0, from, to - from), audio.getMagnitude (1, from, to - from)));
     }
     return result;
 }
@@ -182,14 +257,40 @@ juce::ADSR::Parameters SamplerInstrument::getAdsr() const
              std::max (0.005f, releaseParam->getCurrentValue() / 1000.0f) };
 }
 
-double SamplerInstrument::pitchFor (int note) const
+int SamplerInstrument::zoneFor (const Sound& s, int note) const
 {
-    return std::pow (2.0, (note - rootNote.get() + tuneParam->getCurrentValue()) / 12.0);
+    if (! s.multi)
+        return 0;
+    int best = 0, bestDist = 1000;
+    for (size_t i = 0; i < s.zones.size(); ++i)
+    {
+        const auto& z = s.zones[i];
+        if (note >= z.low && note <= z.high)
+            return (int) i;
+        const int dist = std::abs (note - z.root);
+        if (dist < bestDist) { bestDist = dist; best = (int) i; }
+    }
+    return best;
+}
+
+double SamplerInstrument::pitchFor (int note, int zone) const
+{
+    int root = rootNote.get();
+    if (sound != nullptr && sound->multi && zone < (int) sound->zones.size())
+        root = sound->zones[(size_t) zone].root;
+    return std::pow (2.0, (note - root + tuneParam->getCurrentValue()) / 12.0);
 }
 
 void SamplerInstrument::startNote (int note, float velocity)
 {
     const bool mono = voiceMode.get() == (int) VoiceMode::mono;
+    const int zone = sound != nullptr ? zoneFor (*sound, note) : 0;
+    float toneCoef = 1.0f;
+    if (sound != nullptr && sound->velocityTone)
+    {
+        const double cutoff = 1200.0 * std::pow (2.0, velocity * 4.0);
+        toneCoef = cutoff >= 16000.0 ? 1.0f : (float) (1.0 - std::exp (-juce::MathConstants<double>::twoPi * cutoff / sampleRate));
+    }
 
     if (mono)
     {
@@ -200,7 +301,9 @@ void SamplerInstrument::startNote (int note, float velocity)
         const bool legato = v.isActive() && v.held;
         v.note = note;
         v.held = true;
-        v.targetPitch = pitchFor (note);
+        if (! legato)
+            v.zone = zone;
+        v.targetPitch = pitchFor (note, v.zone);
 
         if (legato)
         {
@@ -213,6 +316,8 @@ void SamplerInstrument::startNote (int note, float velocity)
             v.pitch = v.targetPitch;
         v.velocity = velocity;
         v.position = 0;
+        v.toneCoef = toneCoef;
+        v.lpL = v.lpR = 0.0f;
         v.adsr.setParameters (getAdsr());
         v.adsr.reset();
         v.adsr.noteOn();
@@ -235,7 +340,10 @@ void SamplerInstrument::startNote (int note, float velocity)
     chosen->sustained = false;
     chosen->velocity = velocity;
     chosen->position = 0;
-    chosen->pitch = chosen->targetPitch = pitchFor (note);
+    chosen->zone = zone;
+    chosen->toneCoef = toneCoef;
+    chosen->lpL = chosen->lpR = 0.0f;
+    chosen->pitch = chosen->targetPitch = pitchFor (note, zone);
     chosen->startedAt = ++voiceCounter;
     chosen->adsr.setParameters (getAdsr());
     chosen->adsr.reset();
@@ -255,7 +363,7 @@ void SamplerInstrument::stopNote (int note)
         {
             // Back to the last key still held, gliding like a mono synth
             v.note = heldNotes.getLast();
-            v.targetPitch = pitchFor (v.note);
+            v.targetPitch = pitchFor (v.note, v.zone);
             if (glideParam->getCurrentValue() <= 0.0f)
                 v.pitch = v.targetPitch;
             return;
@@ -278,22 +386,15 @@ void SamplerInstrument::stopNote (int note)
 
 void SamplerInstrument::renderVoices (juce::AudioBuffer<float>& out, int start, int num, const Sound& s)
 {
-    const int len = s.audio.getNumSamples();
-    if (len < 2 || num <= 0)
+    if (num <= 0 || s.zones.empty())
         return;
 
     const float gain = juce::Decibels::decibelsToGain (gainParam->getCurrentValue());
-    const double rateRatio = s.sampleRate / sampleRate;
     const float startFrac = juce::jlimit (0.0f, 1.0f, startParam->getCurrentValue());
     const float endFrac = juce::jlimit (startFrac, 1.0f, endParam->getCurrentValue());
-    const double first = startFrac * (len - 1);
-    const double last = std::max (first + 1.0, (double) endFrac * (len - 1));
-    const bool loop = loopOn.get();
     const float glideMs = glideParam->getCurrentValue();
     const double glideCoef = glideMs > 0.0f ? 1.0 - std::exp (-1.0 / (0.001 * glideMs * sampleRate)) : 1.0;
 
-    const float* srcL = s.audio.getReadPointer (0);
-    const float* srcR = s.audio.getReadPointer (1);
     float* dstL = out.getWritePointer (0, start);
     float* dstR = out.getNumChannels() > 1 ? out.getWritePointer (1, start) : nullptr;
 
@@ -301,6 +402,33 @@ void SamplerInstrument::renderVoices (juce::AudioBuffer<float>& out, int start, 
     {
         if (! v.isActive())
             continue;
+
+        const auto& z = s.zones[(size_t) juce::jlimit (0, (int) s.zones.size() - 1, v.zone)];
+        const int len = z.audio.getNumSamples();
+        if (len < 2) { v.adsr.reset(); continue; }
+
+        // A plain sound uses the start/end/loop knobs; an instrument zone its own loop
+        double first = 0.0, last = len - 1.0;
+        bool loop = false;
+        if (s.multi)
+        {
+            if (z.loopStart >= 0 && z.loopEnd > z.loopStart + 1 && z.loopEnd < len)
+            {
+                loop = true;
+                last = z.loopEnd;
+            }
+        }
+        else
+        {
+            first = startFrac * (len - 1);
+            last = std::max (first + 1.0, (double) endFrac * (len - 1));
+            loop = loopOn.get();
+        }
+        const double loopFrom = s.multi ? (double) z.loopStart : first;
+        const double rateRatio = z.sampleRate / sampleRate;
+
+        const float* srcL = z.audio.getReadPointer (0);
+        const float* srcR = z.audio.getReadPointer (1);
 
         if (v.position < first)
             v.position = first;
@@ -310,7 +438,7 @@ void SamplerInstrument::renderVoices (juce::AudioBuffer<float>& out, int start, 
             if (v.position >= last)
             {
                 if (loop)
-                    v.position = first + std::fmod (v.position - first, last - first);
+                    v.position = loopFrom + std::fmod (v.position - loopFrom, last - loopFrom);
                 else
                 {
                     v.adsr.reset();
@@ -322,9 +450,16 @@ void SamplerInstrument::renderVoices (juce::AudioBuffer<float>& out, int start, 
             const float frac = (float) (v.position - idx);
             const int next = std::min (idx + 1, len - 1);
             const float env = v.adsr.getNextSample() * v.velocity * gain;
-            dstL[i] += (srcL[idx] + (srcL[next] - srcL[idx]) * frac) * env;
+            float l = srcL[idx] + (srcL[next] - srcL[idx]) * frac;
+            float r = srcR[idx] + (srcR[next] - srcR[idx]) * frac;
+            if (v.toneCoef < 1.0f)
+            {
+                v.lpL += (l - v.lpL) * v.toneCoef; l = v.lpL;
+                v.lpR += (r - v.lpR) * v.toneCoef; r = v.lpR;
+            }
+            dstL[i] += l * env;
             if (dstR != nullptr)
-                dstR[i] += (srcR[idx] + (srcR[next] - srcR[idx]) * frac) * env;
+                dstR[i] += r * env;
 
             v.pitch += (v.targetPitch - v.pitch) * glideCoef;
             v.position += v.pitch * bendRatio * rateRatio;

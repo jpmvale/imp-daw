@@ -35,17 +35,24 @@ namespace imp
         void restorePluginStateFromValueTree (const juce::ValueTree&) override;
 
         //==============================================================================
-        /** Loads a sound file (any format the engine reads). Returns false if it can't be read. */
+        /** Loads a sound file (any format the engine reads), or a multi-sampled instrument
+            (an instrument.xml from InstrumentLibrary). Returns false if it can't be read. */
         bool loadSound (const juce::File&, int rootNote = 60);
         juce::File getSoundFile() const;
         bool hasSound() const;
+
+        /** Loads one of the built-in instruments (InstrumentLibrary id: "piano", "cordas"...). */
+        bool loadInstrument (const juce::String& id);
+        /** True when a multi-sampled instrument is loaded (root, start/end and loop don't apply). */
+        bool isInstrument() const;
+        juce::String getInstrumentName() const;
 
         /** A copy of the loaded audio (mono mix), for drawing the waveform. */
         juce::AudioBuffer<float> getWaveformForDisplay (int maxPoints) const;
 
         enum class VoiceMode { poly = 0, mono = 1 };
 
-        juce::CachedValue<juce::String> soundPath;
+        juce::CachedValue<juce::String> soundPath, instrumentId;
         juce::CachedValue<int> rootNote, voiceMode;
         juce::CachedValue<bool> loopOn;
         juce::CachedValue<float> attackValue, decayValue, sustainValue, releaseValue, gainValue,
@@ -57,10 +64,20 @@ namespace imp
         static constexpr int maxVoices = 16;
 
     private:
-        struct Sound
+        struct Zone
         {
             juce::AudioBuffer<float> audio;   // stereo
             double sampleRate = 44100.0;
+            int root = 60, low = 0, high = 127;
+            int loopStart = -1, loopEnd = -1; // in samples; -1 = plays once
+        };
+
+        struct Sound
+        {
+            std::vector<Zone> zones;          // one for a plain sound file
+            bool multi = false;               // an instrument: zones have their own roots
+            bool velocityTone = false;        // softer notes are darker (piano, guitar...)
+            juce::String name;
         };
 
         struct Voice
@@ -73,6 +90,8 @@ namespace imp
             bool sustained = false;           // key up while the sustain pedal is down
             juce::ADSR adsr;
             juce::uint32 startedAt = 0;
+            int zone = 0;
+            float toneCoef = 1.0f, lpL = 0.0f, lpR = 0.0f;   // velocity tone: one-pole low-pass
             bool isActive() const             { return adsr.isActive(); }
         };
 
@@ -87,7 +106,9 @@ namespace imp
         void releaseSustained();
 
         void loadFromPath();
-        double pitchFor (int note) const;
+        std::shared_ptr<Sound> readSound (const juce::File&) const;
+        int zoneFor (const Sound&, int note) const;
+        double pitchFor (int note, int zone) const;
         void startNote (int note, float velocity);
         void stopNote (int note);
         void renderVoices (juce::AudioBuffer<float>&, int start, int num, const Sound&);

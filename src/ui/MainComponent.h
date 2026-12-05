@@ -46,6 +46,7 @@ namespace imp
         void showAudioSettings();
         void showPluginScanner();
         void addTrackMenu();
+        juce::PopupMenu libraryInstrumentsMenu();
         void importAudio();
 
     private:

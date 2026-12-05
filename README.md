@@ -10,6 +10,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Step sequencer** estilo FL Studio: 8, 16 ou 32 passos, pintar arrastando, intensidade com a roda do mouse, trocar o som de cada linha por qualquer sample.
 - **Sintetizador 4OSC** com 7 presets (Pad, Baixo, Lead, Pluck, Órgão, Supersaw...), forma de onda por oscilador, filtro, modo de vozes e todos os parâmetros em knobs.
 - **Sampler**: qualquer som tocado no teclado (Faixa > Nova faixa de sampler, ou arraste um som para uma faixa de sampler), com nota raiz, início/fim, loop, ADSR, afinação e modo mono com glide.
+- **Instrumentos do Imp** (Faixa > Nova faixa com instrumento do Imp, ou o menu "Instrumento" do sampler): piano de cauda, cordas, violão de nylon, baixo elétrico e marimba, multi-amostrados e gerados pelo próprio app na primeira vez (sem samples de terceiros). No piano, violão, baixo e marimba as notas fracas soam mais escuras, como no instrumento de verdade.
 - **Baixo 808** pronto (Faixa > Nova faixa de baixo 808): sampler mono com glide e um 808 gerado pelo app.
 - **Kit de bateria** gerado pelo próprio app (bumbo, caixa, palmas, chimbal, tom, aro, prato), sem samples de terceiros.
 - **Efeitos**: equalizador, compressor, reverb, delay, chorus, phaser, filtro e pitch shift, com knobs e ordem ajustável.
