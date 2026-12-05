@@ -4,6 +4,7 @@
 #include "model/Exporter.h"
 #include "model/LimiterPlugin.h"
 #include "model/MidiEffects.h"
+#include "model/VocalTuner.h"
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
 #include "model/Timeline.h"
@@ -55,6 +56,7 @@ const std::vector<EffectType>& getBuiltInEffects()
         { "Filtro",          te::LowPassPlugin::xmlTypeName },
         { "Pitch shift",     te::PitchShiftPlugin::xmlTypeName },
         { "Limiter",         LimiterPlugin::xmlTypeName },
+        { "Afinador (voz)",  VocalTunerPlugin::xmlTypeName },
     };
     return effects;
 }

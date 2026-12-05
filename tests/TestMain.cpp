@@ -14,6 +14,8 @@
 #include "model/Takes.h"
 #include "model/MidiEdit.h"
 #include "model/Timeline.h"
+#include "model/VocalTuner.h"
+#include "model/PitchDetect.h"
 #include "model/Shortcuts.h"
 
 using namespace std::literals;
@@ -1272,6 +1274,140 @@ namespace
             check (third.getCommandFor (KP ('M')) == "metronome" && third.getCommandFor (KP ('K')) == "addMarker", "restaurar os padroes");
             sc.setKey ("split", KP ('s'));
             check (sc.isDefault ("split"), "voltar ao padrao nao guarda nada");
+        }
+
+        std::cout << "Afinador de voz" << std::endl;
+        {
+            namespace PD = imp::PitchDetect;
+            const double sr = 44100.0;
+            std::vector<float> frame (2048);
+            for (double hzIn : { 110.0, 220.0, 440.0, 659.3 })
+            {
+                for (size_t i = 0; i < frame.size(); ++i)
+                    frame[i] = (float) (0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * hzIn * (double) i / sr)
+                                        + 0.2 * std::sin (4.0 * juce::MathConstants<double>::pi * hzIn * (double) i / sr));
+                const auto hz = PD::detect (frame.data(), (int) frame.size(), sr);
+                check (std::abs (hz - hzIn) < hzIn * 0.005, "detecta " + juce::String (hzIn, 1) + " Hz (" + juce::String (hz, 1) + ")");
+            }
+            juce::Random rnd (7);
+            for (auto& x : frame) x = rnd.nextFloat() * 2.0f - 1.0f;
+            check (PD::detect (frame.data(), (int) frame.size(), sr) == 0.0f, "ruido nao tem nota");
+            std::fill (frame.begin(), frame.end(), 0.0f);
+            check (PD::detect (frame.data(), (int) frame.size(), sr) == 0.0f, "silencio nao tem nota");
+            check (std::abs (PD::hzToMidi (440.0) - 69.0) < 1e-9 && std::abs (PD::midiToHz (81.0) - 880.0) < 1e-6, "Hz <-> MIDI");
+            check (PD::getScaleNames().size() == 6, "6 escalas");
+            check (PD::nearestInScale (69.4, 0, 0) == 69 && PD::nearestInScale (69.6, 0, 0) == 70, "cromatica: nota mais perto");
+            check (PD::nearestInScale (69.6, 0, 1) == 69 && PD::nearestInScale (70.6, 0, 1) == 71, "do maior pula o La#");
+            check (PD::nearestInScale (61.2, 2, 1) == 61, "re maior tem Do#");
+            check (PD::nearestInScale (64.3, 9, 2) == 64 && (PD::nearestInScale (61.0, 9, 2) == 60 || PD::nearestInScale (61.0, 9, 2) == 62), "la menor");
+
+            imp::Project p (engine);
+            p.createNew (false);
+            auto voice = p.addAudioTrack ("Voz");
+            auto toneFile = tmp.getChildFile ("voz_455.wav");
+            writeWav (toneFile, 3.0, [] (double t)
+            {
+                const double ph = 2.0 * juce::MathConstants<double>::pi * 455.0 * t;
+                return (float) (0.4 * std::sin (ph) + 0.15 * std::sin (2 * ph) + 0.08 * std::sin (3 * ph));
+            });
+            auto clip = p.importAudio (*voice, toneFile, te::TimePosition());
+            auto tuner = dynamic_cast<imp::VocalTunerPlugin*> (p.addEffect (*voice, imp::VocalTunerPlugin::xmlTypeName));
+            check (clip != nullptr && tuner != nullptr, "afinador na faixa de voz");
+            check (tuner != nullptr && tuner->getLatencySeconds() > 0.01 && tuner->getLatencySeconds() < 0.2, "latencia informada");
+            if (clip != nullptr && tuner != nullptr)
+            {
+                auto out = tmp.getChildFile ("voz_afinada.wav");
+                // Median pitch (YIN) of the render between 1 and 2.5 s
+                auto renderHz = [&]
+                {
+                    p.exportWav (out);
+                    std::unique_ptr<juce::AudioFormatReader> rd (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (out));
+                    if (rd == nullptr) return 0.0;
+                    juce::AudioBuffer<float> b (1, (int) (1.5 * rd->sampleRate));
+                    rd->read (&b, 0, b.getNumSamples(), (juce::int64) rd->sampleRate, true, false);
+                    std::vector<double> found;
+                    for (int pos = 0; pos + 2048 <= b.getNumSamples(); pos += 1024)
+                        if (auto hz = PD::detect (b.getReadPointer (0, pos), 2048, rd->sampleRate); hz > 0.0f)
+                            found.push_back (hz);
+                    if (found.empty()) return 0.0;
+                    std::sort (found.begin(), found.end());
+                    return found[found.size() / 2];
+                };
+                tuner->amountParam->setParameter (0.0f, juce::sendNotification);
+                const auto dry = renderHz();
+                check (std::abs (dry - 455.0) < 1.0, "sem correcao fica em 455 Hz (" + juce::String (dry, 1) + ")");
+
+                tuner->amountParam->setParameter (1.0f, juce::sendNotification);
+                tuner->speedParam->setParameter (0.0f, juce::sendNotification);
+                tuner->scaleParam->setParameter (0.0f, juce::sendNotification);
+                const auto chromatic = renderHz();
+                check (std::abs (chromatic - 466.16) < 1.5, "cromatica leva 455 Hz para La# 466 (" + juce::String (chromatic, 1) + ")");
+
+                tuner->scaleParam->setParameter (1.0f, juce::sendNotification);   // C major
+                tuner->keyParam->setParameter (0.0f, juce::sendNotification);
+                const auto major = renderHz();
+                check (std::abs (major - 440.0) < 1.5, "do maior leva 455 Hz para La 440 (" + juce::String (major, 1) + ")");
+
+                tuner->speedParam->setParameter (120.0f, juce::sendNotification);
+                const auto slow = renderHz();
+                check (std::abs (slow - 440.0) < 2.0, "correcao suave chega na nota (" + juce::String (slow, 1) + ")");
+
+                tuner->amountParam->setParameter (0.5f, juce::sendNotification);
+                const auto half = renderHz();
+                check (std::abs (half - 447.4) < 1.5, "correcao 50% fica no meio (" + juce::String (half, 1) + ")");
+
+                // Latency is compensated: the tone still starts at 0 s
+                tuner->amountParam->setParameter (1.0f, juce::sendNotification);
+                p.exportWav (out);
+                check (analyse (engine, out, 0.0, 0.05).rms > 0.05f, "sem atraso no inicio");
+                check (tuner->getTargetMidi() >= -1, "nota alvo para a tela");
+
+                // A sliding, wobbly voice ends up on one steady note, without clicks
+                tuner->speedParam->setParameter (0.0f, juce::sendNotification);
+                auto slideFile = tmp.getChildFile ("voz_deslizando.wav");
+                double phase = 0.0;
+                writeWav (slideFile, 3.0, [&phase] (double t)
+                {
+                    const double hz = 428.0 + 12.0 * t + 4.0 * std::sin (2.0 * juce::MathConstants<double>::pi * 5.5 * t);
+                    phase += 2.0 * juce::MathConstants<double>::pi * hz / 44100.0;
+                    return (float) (0.4 * std::sin (phase) + 0.15 * std::sin (2 * phase) + 0.08 * std::sin (3 * phase));
+                });
+                clip->removeFromParent();
+                clip = p.importAudio (*voice, slideFile, te::TimePosition());
+                if (clip != nullptr && imp::AudioClips::isFollowingTempo (*clip))
+                    imp::AudioClips::setFollowTempo (*clip, false);   // the wobble can look like a beat
+                p.exportWav (out);
+                std::unique_ptr<juce::AudioFormatReader> rd (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (out));
+                std::unique_ptr<juce::AudioFormatReader> rdIn (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (slideFile));
+                if (rd != nullptr && rdIn != nullptr)
+                {
+                    juce::AudioBuffer<float> b (1, (int) (2.6 * rd->sampleRate)), in (1, b.getNumSamples());
+                    rd->read (&b, 0, b.getNumSamples(), (juce::int64) (0.2 * rd->sampleRate), true, false);
+                    rdIn->read (&in, 0, in.getNumSamples(), (juce::int64) (0.2 * rd->sampleRate), true, false);
+                    int onNote = 0, frames = 0;
+                    for (int pos = 0; pos + 2048 <= b.getNumSamples(); pos += 512, ++frames)
+                        if (std::abs (PD::detect (b.getReadPointer (0, pos), 2048, rd->sampleRate) - 440.0) < 3.0) ++onNote;
+                    check (onNote > frames * 0.85, "voz deslizando fica no La (" + juce::String (onNote) + "/" + juce::String (frames) + ")");
+                    auto maxStep = [] (const juce::AudioBuffer<float>& x)
+                    {
+                        float m = 0.0f;
+                        for (int i = 1; i < x.getNumSamples(); ++i) m = std::max (m, std::abs (x.getSample (0, i) - x.getSample (0, i - 1)));
+                        return m;
+                    };
+                    check (maxStep (b) < maxStep (in) * 1.3f, "sem estalos (" + juce::String (maxStep (b), 3) + " / " + juce::String (maxStep (in), 3) + ")");
+                }
+                tuner->speedParam->setParameter (120.0f, juce::sendNotification);
+                if (auto keep = juce::SystemStats::getEnvironmentVariable ("IMP_TEST_KEEP_DIR", {}); keep.isNotEmpty())
+                {
+                    juce::File (keep).createDirectory();
+                    slideFile.copyFileTo (juce::File (keep).getChildFile (slideFile.getFileName()));
+                    p.saveAs (juce::File (keep).getChildFile ("afinador.impdaw"));
+                }
+
+                // Saved with the project
+                auto state = tuner->state.createCopy();
+                check ((int) state.getProperty ("scale") == 1 && std::abs ((float) state.getProperty ("speedMs") - 120.0f) < 0.01f, "ajustes salvos");
+            }
         }
 
         std::cout << "Grooves, progressoes e loops" << std::endl;

@@ -6,6 +6,7 @@
 
 namespace imp
 {
+    class VocalTunerPlugin;
     /** A knob bound to one automatable parameter of a plugin. */
     class ParamKnob : public juce::Component
     {
@@ -50,6 +51,7 @@ namespace imp
         std::unique_ptr<juce::Component> waveform;
         std::shared_ptr<juce::FileChooser> chooser;
         void addSamplerControls (SamplerInstrument&);
+        void addTunerControls (VocalTunerPlugin&);
         static constexpr int knobW = 66, knobH = 78;
         int rows = 2;
     };

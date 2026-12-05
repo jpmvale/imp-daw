@@ -1,5 +1,7 @@
 #include "ui/DeviceChainView.h"
 #include "model/MidiEffects.h"
+#include "model/VocalTuner.h"
+#include "model/PitchDetect.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/SynthPresets.h"
@@ -120,12 +122,17 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     if (auto sampler = dynamic_cast<SamplerInstrument*> (&p))
         addSamplerControls (*sampler);
 
+    auto tuner = dynamic_cast<VocalTunerPlugin*> (&p);
+    if (tuner != nullptr)
+        addTunerControls (*tuner);
+
     // Built-in plugins get knobs for their parameters; external plugins show their own UI
     auto params = p.getAutomatableParameters();
     const int maxKnobs = dynamic_cast<te::ExternalPlugin*> (&p) != nullptr ? 16 : 200;
     for (auto param : params)
     {
         if (knobs.size() >= maxKnobs) break;
+        if (tuner != nullptr && (param == tuner->keyParam || param == tuner->scaleParam)) continue;   // menus instead
         addAndMakeVisible (knobs.add (new ParamKnob (*param, state.project.getMidiLearn())));
     }
 }
@@ -133,7 +140,8 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
 int PluginCard::getPreferredWidth() const
 {
     const int cols = (knobs.size() + rows - 1) / std::max (1, rows);
-    const int extra = waveform != nullptr ? 110 + 280 : 0;
+    const int extra = dynamic_cast<VocalTunerPlugin*> (plugin.get()) != nullptr ? 190
+                    : waveform != nullptr ? 110 + 280 : 0;
     return std::max (combos.isEmpty() ? 250 : std::max (combos.size(), 2) * 118 + 16 + extra, cols * knobW + 16);
 }
 
@@ -220,6 +228,92 @@ namespace
             names.add (juce::MidiMessage::getMidiNoteName (n, true, true, 4));
         return names;
     }
+}
+
+namespace
+{
+    /** What the tuner hears: the sung note, how far off it is, and the note it goes to. */
+    class TunerMeter : public juce::Component
+    {
+    public:
+        explicit TunerMeter (VocalTunerPlugin& t) : tuner (&t) {}
+
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat();
+            g.setColour (Colours::background);
+            g.fillRoundedRectangle (r, 4.0f);
+            auto t = dynamic_cast<VocalTunerPlugin*> (tuner.get());
+            if (t == nullptr) return;
+
+            const float heard = t->getDetectedMidi();
+            const int target = t->getTargetMidi();
+            auto text = r.reduced (6.0f, 2.0f);
+            g.setFont (juce::FontOptions (10.5f));
+            if (heard < 0.0f || target < 0)
+            {
+                g.setColour (Colours::textDim);
+                g.drawText ("Esperando a voz..."_u, text, juce::Justification::centred);
+                return;
+            }
+
+            const int heardNote = juce::roundToInt (heard);
+            const int cents = juce::roundToInt ((heard - (float) heardNote) * 100.0f);
+            auto name = [] (int n) { return juce::MidiMessage::getMidiNoteName (n, true, true, 4); };
+            g.setColour (Colours::text);
+            g.drawText ("Ouvindo " + name (heardNote) + (cents >= 0 ? " +" : " ") + juce::String (cents) + " cents", text.removeFromTop (14), juce::Justification::left);
+            g.setColour (Colours::accent);
+            g.drawText (juce::String::fromUTF8 ("→ ") + name (target), text.removeFromTop (14), juce::Justification::left);
+
+            // Needle: distance to the target note, +-100 cents
+            auto bar = text.removeFromBottom (6.0f);
+            g.setColour (Colours::panel.brighter (0.1f));
+            g.fillRoundedRectangle (bar, 2.0f);
+            g.setColour (Colours::textDim);
+            g.drawVerticalLine ((int) bar.getCentreX(), bar.getY() - 2, bar.getBottom() + 2);
+            const float off = juce::jlimit (-1.0f, 1.0f, heard - (float) target);
+            g.setColour (std::abs (off) < 0.1f ? juce::Colours::lightgreen : Colours::accent);
+            g.fillEllipse (bar.getCentreX() + off * bar.getWidth() * 0.5f - 4.0f, bar.getCentreY() - 4.0f, 8.0f, 8.0f);
+        }
+
+    private:
+        te::Plugin::Ptr tuner;
+    };
+}
+
+void PluginCard::addTunerControls (VocalTunerPlugin& tuner)
+{
+    te::Plugin::Ptr keep = &tuner;
+    auto addCombo = [this] (const juce::String& label, const juce::StringArray& items, int selected, std::function<void (int)> onChange)
+    {
+        auto c = combos.add (new juce::ComboBox());
+        c->addItemList (items, 1);
+        c->setSelectedItemIndex (selected, juce::dontSendNotification);
+        c->onChange = [c, onChange] { onChange (c->getSelectedItemIndex()); };
+        addAndMakeVisible (c);
+        auto l = comboLabels.add (new juce::Label ({}, label));
+        l->setFont (juce::FontOptions (10.5f));
+        l->setColour (juce::Label::textColourId, Colours::textDim);
+        addAndMakeVisible (l);
+    };
+    addCombo ("Tom", ChordPlugin::getKeyNames(), juce::roundToInt (tuner.keyParam->getCurrentValue()), [this, keep] (int i)
+    {
+        if (auto t = dynamic_cast<VocalTunerPlugin*> (keep.get()); t != nullptr && i >= 0)
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            t->keyParam->setParameter ((float) i, juce::sendNotification);
+        }
+    });
+    addCombo ("Escala", PitchDetect::getScaleNames(), juce::roundToInt (tuner.scaleParam->getCurrentValue()), [this, keep] (int i)
+    {
+        if (auto t = dynamic_cast<VocalTunerPlugin*> (keep.get()); t != nullptr && i >= 0)
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            t->scaleParam->setParameter ((float) i, juce::sendNotification);
+        }
+    });
+    waveform = std::make_unique<TunerMeter> (tuner);
+    addAndMakeVisible (*waveform);
 }
 
 void PluginCard::addSamplerControls (SamplerInstrument& sampler)
@@ -444,6 +538,14 @@ void PluginCard::update()
                 combos[i + 1]->setSelectedItemIndex (s->oscParams[i]->waveShapeValue.get(), juce::dontSendNotification);
         combos[5]->setSelectedItemIndex (s->filterTypeValue.get(), juce::dontSendNotification);
         combos[6]->setSelectedItemIndex (s->voiceModeValue.get(), juce::dontSendNotification);
+    }
+
+    if (auto t = dynamic_cast<VocalTunerPlugin*> (plugin.get()); t != nullptr && combos.size() >= 2)
+    {
+        if (! combos[0]->isPopupActive())
+            combos[0]->setSelectedItemIndex (juce::roundToInt (t->keyParam->getCurrentValue()), juce::dontSendNotification);
+        if (! combos[1]->isPopupActive())
+            combos[1]->setSelectedItemIndex (juce::roundToInt (t->scaleParam->getCurrentValue()), juce::dontSendNotification);
     }
 }
 
