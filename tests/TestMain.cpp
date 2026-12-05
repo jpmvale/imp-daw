@@ -8,6 +8,7 @@
 #include "model/AudioClips.h"
 #include "model/Exporter.h"
 #include "model/LimiterPlugin.h"
+#include "model/ImpEffects.h"
 #include "model/MidiEffects.h"
 #include "model/Patterns.h"
 #include "model/ClipEdit.h"
@@ -1748,6 +1749,214 @@ namespace
             p.saveAs (saved);
             imp::Project q (engine);
             check (q.load (saved).wasOk() && q.getDrumKit (*q.getTracks()[0]) == "808", "kit salvo no projeto");
+        }
+
+        std::cout << "Saturacao e reverb" << std::endl;
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            static constexpr double rate = 44100.0;
+
+            // Runs a stereo buffer through an effect in blocks of `block` samples
+            auto process = [&] (te::Plugin& fx, juce::AudioBuffer<float>& b, int block)
+            {
+                fx.initialise ({ te::TimePosition(), rate, block });
+                for (int start = 0; start < b.getNumSamples(); start += block)
+                {
+                    const int n = std::min (block, b.getNumSamples() - start);
+                    te::PluginRenderContext fc (&b, start, n, nullptr, 0.0,
+                                                te::TimeRange (te::TimePosition::fromSeconds (start / rate), te::TimeDuration::fromSeconds (n / rate)),
+                                                true, false, true, false);
+                    fx.applyToBuffer (fc);
+                }
+            };
+            auto sine = [] (double hz, double seconds, float amp)
+            {
+                juce::AudioBuffer<float> b (2, (int) (seconds * rate));
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                    b.setSample (0, i, amp * (float) std::sin (juce::MathConstants<double>::twoPi * hz * i / rate)),
+                    b.setSample (1, i, b.getSample (0, i));
+                return b;
+            };
+            // Amplitude of one frequency in [from, from+len) (Goertzel)
+            auto level = [] (const juce::AudioBuffer<float>& b, int ch, double hz, int from, int len)
+            {
+                const double w = juce::MathConstants<double>::twoPi * hz / rate, k = 2.0 * std::cos (w);
+                double s1 = 0, s2 = 0;
+                for (int i = from; i < from + len; ++i) { const double s0 = b.getSample (ch, i) + k * s1 - s2; s2 = s1; s1 = s0; }
+                return std::sqrt (s1 * s1 + s2 * s2 - k * s1 * s2) * 2.0 / len;
+            };
+            auto finite = [] (const juce::AudioBuffer<float>& b)
+            {
+                for (int c = 0; c < b.getNumChannels(); ++c)
+                    for (int i = 0; i < b.getNumSamples(); ++i)
+                        if (! std::isfinite (b.getSample (c, i))) return false;
+                return true;
+            };
+
+            check (imp::getBuiltInEffects().size() > 0, "lista de efeitos");
+            bool hasSat = false, hasRev = false;
+            for (auto& e : imp::getBuiltInEffects())
+            {
+                hasSat = hasSat || e.xmlTypeName == imp::SaturatorPlugin::xmlTypeName;
+                hasRev = hasRev || e.xmlTypeName == imp::ImpReverbPlugin::xmlTypeName;
+            }
+            check (hasSat && hasRev, "Saturacao e Reverb do Imp na lista de efeitos");
+
+            using Sat = imp::SaturatorPlugin;
+            bool bounded = true, monotonic = true;
+            for (int t = 0; t < 4; ++t)
+            {
+                float prev = -10.0f;
+                for (float x = -8.0f; x <= 8.0f; x += 0.01f)
+                {
+                    const float y = Sat::shape ((Sat::Type) t, x);
+                    bounded = bounded && std::abs (y) < 1.6f;
+                    monotonic = monotonic && y >= prev - 1e-6f;
+                    prev = y;
+                }
+            }
+            check (bounded && monotonic, "curvas de saturacao limitadas e monotonas");
+
+            te::Plugin::Ptr satPtr = p.getEdit().getPluginCache().createNewPlugin (Sat::xmlTypeName, {});
+            auto sat = dynamic_cast<Sat*> (satPtr.get());
+            check (sat != nullptr, "criar saturacao");
+            if (sat != nullptr)
+            {
+                sat->initialise ({ te::TimePosition(), rate, 512 });
+                const int lat = juce::roundToInt (sat->getLatencySeconds() * rate);
+                check (lat > 0 && lat < 200, "saturacao informa latencia (" + juce::String (lat) + " amostras)");
+
+                // Mix 0: the dry signal, delayed by exactly the reported latency (odd block size on purpose)
+                sat->mixParam->setParameter (0.0f, juce::sendNotification);
+                auto in = sine (220.0, 0.5, 0.5f);
+                auto b = in;
+                process (*sat, b, 300);
+                float err = 0.0f;
+                for (int i = lat; i < b.getNumSamples(); ++i)
+                    err = std::max (err, std::abs (b.getSample (0, i) - in.getSample (0, i - lat)));
+                check (err < 1e-5f, "mistura 0 = sinal seco alinhado com a latencia");
+
+                sat->mixParam->setParameter (1.0f, juce::sendNotification);
+                sat->driveParam->setParameter (0.0f, juce::sendNotification);
+                const auto names = Sat::getTypeNames();
+                for (int t = 0; t < 4; ++t)
+                {
+                    sat->typeParam->setParameter ((float) t, juce::sendNotification);
+                    sat->driveParam->setParameter (18.0f, juce::sendNotification);
+                    b = in;
+                    process (*sat, b, 512);
+                    const int from = 4410, len = 17640;
+                    const double f1 = level (b, 0, 220.0, from, len);
+                    const double h2 = level (b, 0, 440.0, from, len), h3 = level (b, 0, 660.0, from, len);
+                    const double ratio = (h2 + h3) / std::max (1e-9, f1);
+                    check (finite (b) && ratio > 0.03, names[t] + " com drive 18 dB gera harmonicos (" + juce::String (ratio * 100.0, 1) + "%)");
+                    check (f1 > 0.5 * 0.25 && f1 < 0.5 * 2.5, names[t] + ": nivel parecido com o da entrada (" + juce::String (f1, 2) + ")");
+                }
+                sat->typeParam->setParameter (1.0f, juce::sendNotification);   // tube: even harmonics
+                b = in;
+                process (*sat, b, 512);
+                check (level (b, 0, 440.0, 4410, 17640) > 0.01, "valvula gera harmonicos pares");
+            }
+
+            using Rev = imp::ImpReverbPlugin;
+            te::Plugin::Ptr revPtr = p.getEdit().getPluginCache().createNewPlugin (Rev::xmlTypeName, {});
+            auto rev = dynamic_cast<Rev*> (revPtr.get());
+            check (rev != nullptr, "criar reverb");
+            if (rev != nullptr)
+            {
+                auto impulse = [] (double seconds)
+                {
+                    juce::AudioBuffer<float> b (2, (int) (seconds * rate));
+                    b.clear();
+                    b.setSample (0, 100, 1.0f);
+                    b.setSample (1, 100, 1.0f);
+                    return b;
+                };
+                auto rmsDb = [] (const juce::AudioBuffer<float>& b, double from, double to)
+                {
+                    const int a = (int) (from * rate), n = (int) ((to - from) * rate);
+                    const float r = 0.5f * (b.getRMSLevel (0, a, n) + b.getRMSLevel (1, a, n));
+                    return juce::Decibels::gainToDecibels (r, -200.0f);
+                };
+
+                rev->mixParam->setParameter (0.0f, juce::sendNotification);
+                auto in = sine (330.0, 0.3, 0.4f);
+                auto b = in;
+                process (*rev, b, 512);
+                float err = 0.0f;
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                    err = std::max (err, std::abs (b.getSample (1, i) - in.getSample (1, i)));
+                check (err < 1e-6f, "reverb com mistura 0 deixa o som intacto");
+
+                rev->mixParam->setParameter (1.0f, juce::sendNotification);
+                rev->predelayParam->setParameter (0.0f, juce::sendNotification);
+                float drops[2] {};
+                int k = 0;
+                for (float decay : { 2.0f, 0.6f })
+                {
+                    rev->decayParam->setParameter (decay, juce::sendNotification);
+                    b = impulse (3.0);
+                    process (*rev, b, 512);
+                    drops[k++] = rmsDb (b, 0.3, 0.4) - rmsDb (b, 0.8, 0.9);
+                    check (std::abs (rev->getTailLength() - decay * 1.2 - 0.2) < 0.01, "cauda informada para decay " + juce::String (decay, 1) + " s");
+                }
+                // RT60 = 2 s -> 30 dB/s -> ~15 dB in 0.5 s; 0.6 s -> ~50 dB
+                check (drops[0] > 9.0f && drops[0] < 22.0f, "decay 2 s cai ~15 dB em 0,5 s (" + juce::String (drops[0], 1) + ")");
+                check (drops[1] > 35.0f, "decay 0,6 s cai bem mais rapido (" + juce::String (drops[1], 1) + ")");
+
+                // Stereo: wide by default, mono with width 0
+                rev->decayParam->setParameter (2.0f, juce::sendNotification);
+                b = impulse (1.0);
+                process (*rev, b, 512);
+                double lr = 0, ll = 0, rr = 0;
+                for (int i = 2000; i < b.getNumSamples(); ++i)
+                {
+                    const double l = b.getSample (0, i), r = b.getSample (1, i);
+                    lr += l * r; ll += l * l; rr += r * r;
+                }
+                const double corr = lr / std::sqrt (ll * rr + 1e-20);
+                check (std::abs (corr) < 0.6, "cauda estereo descorrelacionada (" + juce::String (corr, 2) + ")");
+                rev->widthParam->setParameter (0.0f, juce::sendNotification);
+                b = impulse (1.0);
+                process (*rev, b, 512);
+                float side = 0.0f;
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                    side = std::max (side, std::abs (b.getSample (0, i) - b.getSample (1, i)));
+                check (side < 1e-6f, "largura 0 = cauda mono");
+
+                // Long decay and loud noise: no blow-up
+                rev->widthParam->setParameter (1.0f, juce::sendNotification);
+                rev->decayParam->setParameter (12.0f, juce::sendNotification);
+                rev->sizeParam->setParameter (1.0f, juce::sendNotification);
+                rev->dampParam->setParameter (0.0f, juce::sendNotification);
+                juce::Random rnd (3);
+                b.setSize (2, (int) (8.0 * rate));
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < b.getNumSamples(); ++i)
+                        b.setSample (c, i, i < (int) (4.0 * rate) ? rnd.nextFloat() * 1.6f - 0.8f : 0.0f);
+                process (*rev, b, 512);
+                check (finite (b) && b.getMagnitude (0, b.getNumSamples()) < 4.0f, "decay 12 s com ruido alto nao explode (pico "
+                       + juce::String (b.getMagnitude (0, b.getNumSamples()), 2) + ")");
+            }
+
+            {
+                auto t = p.addAudioTrack ("EQ");
+                auto eq = dynamic_cast<te::EqualiserPlugin*> (p.addEffect (*t, te::EqualiserPlugin::xmlTypeName));
+                check (eq != nullptr && eq->loFreq->getCurrentValue() < eq->midFreq1->getCurrentValue()
+                       && eq->midFreq1->getCurrentValue() < eq->midFreq2->getCurrentValue() && eq->midFreq2->getCurrentValue() < eq->hiFreq->getCurrentValue()
+                       && eq->midFreq2->getCurrentValue() / eq->midFreq1->getCurrentValue() > 3.0f,
+                       "equalizador novo com os quatro pontos espalhados");
+                check (eq != nullptr && eq->loGain->getCurrentValue() == 0.0f && eq->midGain1->getCurrentValue() == 0.0f
+                       && eq->midGain2->getCurrentValue() == 0.0f && eq->hiGain->getCurrentValue() == 0.0f, "equalizador novo comeca plano");
+            }
+
+            auto ret = p.addReturnTrack (Rev::xmlTypeName, "Reverb");
+            Rev* retRev = nullptr;
+            if (ret != nullptr)
+                for (auto fx : ret->pluginList.getPlugins())
+                    if (auto r = dynamic_cast<Rev*> (fx)) retRev = r;
+            check (retRev != nullptr && retRev->mixParam->getCurrentValue() > 0.99f, "retorno de reverb fica 100% molhado");
         }
 
         std::cout << "Grooves, progressoes e loops" << std::endl;

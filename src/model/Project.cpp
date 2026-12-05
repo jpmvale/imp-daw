@@ -5,6 +5,7 @@
 #include "model/LimiterPlugin.h"
 #include "model/MidiEffects.h"
 #include "model/VocalTuner.h"
+#include "model/ImpEffects.h"
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
 #include "model/Timeline.h"
@@ -50,7 +51,8 @@ const std::vector<EffectType>& getBuiltInEffects()
     static const std::vector<EffectType> effects {
         { "Equalizador",     te::EqualiserPlugin::xmlTypeName },
         { "Compressor",      te::CompressorPlugin::xmlTypeName },
-        { "Reverb",          te::ReverbPlugin::xmlTypeName },
+        { "Reverb",          ImpReverbPlugin::xmlTypeName },
+        { juce::String::fromUTF8 ("Saturação"), SaturatorPlugin::xmlTypeName },
         { "Delay",           te::DelayPlugin::xmlTypeName },
         { "Chorus",          te::ChorusPlugin::xmlTypeName },
         { "Phaser",          te::PhaserPlugin::xmlTypeName },
@@ -58,6 +60,7 @@ const std::vector<EffectType>& getBuiltInEffects()
         { "Pitch shift",     te::PitchShiftPlugin::xmlTypeName },
         { "Limiter",         LimiterPlugin::xmlTypeName },
         { "Afinador (voz)",  VocalTunerPlugin::xmlTypeName },
+        { "Reverb simples",  te::ReverbPlugin::xmlTypeName },
     };
     return effects;
 }
@@ -254,7 +257,7 @@ void Project::addDemoContent()
     }
 
     // A reverb return, with a little of the synth sent to it
-    if (addReturnTrack (te::ReverbPlugin::xmlTypeName, "Reverb") != nullptr)
+    if (addReturnTrack (ImpReverbPlugin::xmlTypeName, "Reverb") != nullptr)
         for (auto t : getTracks())
             if (t->getName() == "Sintetizador")
                 setSendDb (*t, 0, -12.0f);
@@ -977,12 +980,18 @@ te::AudioTrack* Project::addReturnTrack (const juce::String& effectXmlType, cons
 
     if (effectXmlType.isNotEmpty())
         if (auto fx = addEffect (*track, effectXmlType))
+        {
+            // Fully wet on a return
             if (auto reverb = dynamic_cast<te::ReverbPlugin*> (fx))
             {
-                // Fully wet on a return
                 reverb->setWet (1.0f);
                 reverb->setDry (0.0f);
             }
+            else if (auto impReverb = dynamic_cast<ImpReverbPlugin*> (fx))
+            {
+                impReverb->mixParam->setParameter (1.0f, juce::dontSendNotification);
+            }
+        }
 
     ensureSends();
     return track;
@@ -1146,6 +1155,17 @@ te::Plugin* Project::addEffect (te::Track& track, const juce::String& xmlTypeNam
         for (auto p : track.pluginList.getPlugins())
             if (isMidiEffect (*p)) ++index;   // after the MIDI effects already there
             else break;
+    }
+
+    // A new equaliser starts flat, with its four points spread out (lows, low mids, presence, air)
+    if (auto eq = dynamic_cast<te::EqualiserPlugin*> (plugin.get()))
+    {
+        eq->setLowFreq (80.0f);
+        eq->setMidFreq1 (400.0f);
+        eq->setMidFreq2 (2500.0f);
+        eq->setHighFreq (10000.0f);
+        for (auto q : { eq->midQ1, eq->midQ2 })
+            q->setParameter (1.0f, juce::sendNotification);
     }
 
     track.pluginList.insertPlugin (plugin, index, nullptr);

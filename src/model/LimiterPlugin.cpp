@@ -2,6 +2,7 @@
 #include "model/SamplerInstrument.h"
 #include "model/MidiEffects.h"
 #include "model/VocalTuner.h"
+#include "model/ImpEffects.h"
 
 namespace imp
 {
@@ -137,5 +138,7 @@ void registerImpPlugins (te::Engine& engine)
     engine.getPluginManager().createBuiltInType<ArpeggiatorPlugin>();
     engine.getPluginManager().createBuiltInType<ChordPlugin>();
     engine.getPluginManager().createBuiltInType<VocalTunerPlugin>();
+    engine.getPluginManager().createBuiltInType<SaturatorPlugin>();
+    engine.getPluginManager().createBuiltInType<ImpReverbPlugin>();
 }
 }

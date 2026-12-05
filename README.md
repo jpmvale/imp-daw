@@ -13,7 +13,10 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Instrumentos do Imp** (Faixa > Nova faixa com instrumento do Imp, ou o menu "Instrumento" do sampler): piano de cauda, cordas, violão de nylon, baixo elétrico e marimba, multi-amostrados e gerados pelo próprio app na primeira vez (sem samples de terceiros). No piano, violão, baixo e marimba as notas fracas soam mais escuras, como no instrumento de verdade.
 - **Baixo 808** pronto (Faixa > Nova faixa de baixo 808): sampler mono com glide e um 808 gerado pelo app.
 - **Kits de bateria** gerados pelo próprio app (bumbo, caixa, palmas, chimbal, tom, aro, prato), sem samples de terceiros: Eletrônico, Acústico, 808 e Lo-fi. Troque no menu de kit do step sequencer; os padrões continuam.
-- **Efeitos**: equalizador, compressor, reverb, delay, chorus, phaser, filtro e pitch shift, com knobs e ordem ajustável.
+- **Efeitos**: equalizador, compressor, reverb, saturação, delay, chorus, phaser, filtro e pitch shift, com knobs em português e ordem ajustável.
+- **Equalizador com gráfico**: a curva mostra o que o EQ faz; arraste os quatro pontos (graves, dois médios, agudos) para mudar frequência e ganho, role a roda do mouse sobre um ponto para a largura (Q) e dê duplo clique para zerá-lo.
+- **Reverb do Imp**: sala/hall de 8 linhas com difusão e modulação suave, decay de 0,2 a 12 s, pré-delay, abafar e largura estéreo. Os retornos de reverb já vêm 100% molhados. O reverb antigo continua como "Reverb simples".
+- **Saturação**: fita, válvula, distorção e lo-fi (bits e taxa), com drive, tom, mistura e saída; processada em 2x para os agudos não sujarem, e o nível fica parecido ao subir o drive.
 - **Plugins VST3 e AU** de terceiros (menu Plugins > Procurar plugins), com janela própria do plugin.
 - **Automação**: botão A de cada faixa abre uma linha onde se desenha a curva de volume, pan ou de qualquer knob de instrumento/efeito (clique cria ponto, arraste move, clique duplo apaga, Alt desliga o ímã).
 - **Session View** estilo Ableton (Tab alterna): grade de clipes por faixa e cena, lançamento sincronizado ao compasso (quantização ajustável), tocar cenas inteiras, arrastar clipes entre slots, copiar clipes do arranjo para a sessão e cenas da sessão para o fim do arranjo, "Voltar ao arranjo".

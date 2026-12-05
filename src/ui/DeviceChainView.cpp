@@ -74,6 +74,8 @@ void ParamKnob::resized()
 }
 
 //==============================================================================
+static std::unique_ptr<juce::Component> makeEqGraph (te::EqualiserPlugin&, juce::UndoManager&);
+
 PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
 {
     enableButton.setClickingTogglesState (true);
@@ -123,6 +125,12 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     if (auto sampler = dynamic_cast<SamplerInstrument*> (&p))
         addSamplerControls (*sampler);
 
+    if (auto eq = dynamic_cast<te::EqualiserPlugin*> (&p))
+    {
+        eqGraph = makeEqGraph (*eq, state.edit().getUndoManager());
+        addAndMakeVisible (*eqGraph);
+    }
+
     auto tuner = dynamic_cast<VocalTunerPlugin*> (&p);
     if (tuner != nullptr)
         addTunerControls (*tuner);
@@ -143,7 +151,8 @@ int PluginCard::getPreferredWidth() const
     const int cols = (knobs.size() + rows - 1) / std::max (1, rows);
     const int extra = dynamic_cast<VocalTunerPlugin*> (plugin.get()) != nullptr ? 190
                     : waveform != nullptr ? 110 + 280 : 0;
-    return std::max (combos.isEmpty() ? 250 : std::max (combos.size(), 2) * 118 + 16 + extra, cols * knobW + 16);
+    return std::max (combos.isEmpty() ? 250 : std::max (combos.size(), 2) * 118 + 16 + extra,
+                     cols * knobW + 16 + (eqGraph != nullptr ? eqGraphW + 8 : 0));
 }
 
 namespace
@@ -282,6 +291,221 @@ namespace
     private:
         te::Plugin::Ptr tuner;
     };
+
+    /** The equaliser's response: four draggable points (low shelf, two bells, high shelf).
+        Drag to change frequency and gain, scroll to change the width (Q), double-click to flatten. */
+    class EqGraph : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        EqGraph (te::EqualiserPlugin& e, juce::UndoManager& u) : eq (&e), um (u)
+        {
+            setTooltip ("Arraste os pontos; role para a largura (Q); duplo clique zera"_u);
+        }
+
+        struct Band { te::AutomatableParameter* freq; te::AutomatableParameter* gain; te::AutomatableParameter* q; };
+
+        juce::Array<Band> getBands() const
+        {
+            auto e = dynamic_cast<te::EqualiserPlugin*> (eq.get());
+            juce::Array<Band> bands;
+            if (e == nullptr) return bands;
+            bands.add ({ e->loFreq.get(), e->loGain.get(), e->loQ.get() });
+            bands.add ({ e->midFreq1.get(), e->midGain1.get(), e->midQ1.get() });
+            bands.add ({ e->midFreq2.get(), e->midGain2.get(), e->midQ2.get() });
+            bands.add ({ e->hiFreq.get(), e->hiGain.get(), e->hiQ.get() });
+            return bands;
+        }
+
+        /** Gain in dB of the whole EQ at a frequency (same RBJ filters as the plugin). */
+        static double dbAt (const juce::Array<Band>& bands, double hz)
+        {
+            constexpr double sr = 48000.0;
+            double db = 0.0;
+            for (int i = 0; i < bands.size(); ++i)
+            {
+                const auto& b = bands.getReference (i);
+                const float g = b.gain->getCurrentValue();
+                if (g == 0.0f) continue;
+                const double f = juce::jlimit (20.0, sr * 0.45, (double) b.freq->getCurrentValue());
+                const double q = std::max (0.1f, b.q->getCurrentValue());
+                const float lin = juce::Decibels::decibelsToGain (g);
+                auto c = i == 0 ? juce::dsp::IIR::Coefficients<double>::makeLowShelf (sr, f, q, lin)
+                       : i == 3 ? juce::dsp::IIR::Coefficients<double>::makeHighShelf (sr, f, q, lin)
+                                : juce::dsp::IIR::Coefficients<double>::makePeakFilter (sr, f, q, lin);
+                db += juce::Decibels::gainToDecibels (c->getMagnitudeForFrequency (std::min (hz, sr * 0.49), sr), -60.0);
+            }
+            return db;
+        }
+
+        float xFor (double hz) const    { return (float) (std::log (hz / 20.0) / std::log (1000.0)) * (float) getWidth(); }
+        double hzFor (float x) const    { return 20.0 * std::pow (1000.0, juce::jlimit (0.0f, 1.0f, x / (float) std::max (1, getWidth()))); }
+        float yFor (double db) const    { return (float) getHeight() * 0.5f - (float) db / 24.0f * ((float) getHeight() * 0.5f); }
+        double dbFor (float y) const    { return ((float) getHeight() * 0.5f - y) / ((float) getHeight() * 0.5f) * 24.0; }
+
+        juce::Point<float> pointFor (const Band& b) const
+        {
+            return { xFor (b.freq->getCurrentValue()), yFor (b.gain->getCurrentValue()) };
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat();
+            g.setColour (Colours::background);
+            g.fillRoundedRectangle (r, 4.0f);
+
+            g.setFont (juce::FontOptions (9.5f));
+            for (double hz : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
+            {
+                const float x = xFor (hz);
+                const bool major = hz == 100.0 || hz == 1000.0 || hz == 10000.0;
+                g.setColour (major ? Colours::gridStrong : Colours::gridWeak);
+                g.drawVerticalLine ((int) x, 0.0f, r.getBottom());
+                if (major)
+                {
+                    g.setColour (Colours::textDim);
+                    g.drawText (hz >= 1000.0 ? juce::String ((int) (hz / 1000.0)) + "k" : juce::String ((int) hz), (int) x + 2, getHeight() - 13, 30, 12, juce::Justification::left);
+                }
+            }
+            for (double db : { -12.0, 0.0, 12.0 })
+            {
+                g.setColour (db == 0.0 ? Colours::gridStrong : Colours::gridWeak);
+                g.drawHorizontalLine ((int) yFor (db), 0.0f, r.getRight());
+                g.setColour (Colours::textDim);
+                g.drawText ((db > 0 ? "+" : "") + juce::String ((int) db), 2, (int) yFor (db) - 12, 30, 12, juce::Justification::left);
+            }
+
+            const auto bands = getBands();
+            if (bands.isEmpty()) return;
+            const bool on = eq->isEnabled();
+
+            juce::Path curve;
+            for (int x = 0; x <= getWidth(); ++x)
+            {
+                const float y = juce::jlimit (0.0f, (float) getHeight(), yFor (dbAt (bands, hzFor ((float) x))));
+                if (x == 0) curve.startNewSubPath (0.0f, y); else curve.lineTo ((float) x, y);
+            }
+            juce::Path fill (curve);
+            fill.lineTo ((float) getWidth(), yFor (0.0));
+            fill.lineTo (0.0f, yFor (0.0));
+            fill.closeSubPath();
+            const auto colour = on ? Colours::accent : Colours::textDim;
+            g.setColour (colour.withAlpha (0.18f));
+            g.fillPath (fill);
+            g.setColour (colour);
+            g.strokePath (curve, juce::PathStrokeType (1.8f));
+
+            for (int i = 0; i < bands.size(); ++i)
+            {
+                const auto p = pointFor (bands.getReference (i));
+                const bool active = i == dragging || i == hovered;
+                g.setColour (bandColour (i).withAlpha (on ? 1.0f : 0.5f));
+                g.fillEllipse (p.x - 7.0f, p.y - 7.0f, 14.0f, 14.0f);
+                g.setColour (active ? Colours::text : Colours::background);
+                g.drawEllipse (p.x - 7.0f, p.y - 7.0f, 14.0f, 14.0f, active ? 2.0f : 1.0f);
+                g.setColour (Colours::background);
+                g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+                g.drawText (juce::String (i + 1), juce::Rectangle<float> (p.x - 7.0f, p.y - 7.0f, 14.0f, 14.0f), juce::Justification::centred);
+            }
+
+            // Readout of the band under the mouse
+            const int shown = dragging >= 0 ? dragging : hovered;
+            if (shown >= 0)
+            {
+                const auto& b = bands.getReference (shown);
+                const float hz = b.freq->getCurrentValue();
+                const auto text = juce::String (shown + 1) + ": " + (hz >= 1000.0f ? juce::String (hz / 1000.0f, 2) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz")
+                                + "  " + (b.gain->getCurrentValue() >= 0.0f ? "+" : "") + juce::String (b.gain->getCurrentValue(), 1) + " dB"
+                                + "  Q " + juce::String (b.q->getCurrentValue(), 2);
+                g.setColour (Colours::text);
+                g.setFont (juce::FontOptions (10.5f));
+                g.drawText (text, getLocalBounds().reduced (6, 3), juce::Justification::topRight);
+            }
+        }
+
+        int bandAt (juce::Point<float> pos) const
+        {
+            const auto bands = getBands();
+            int best = -1;
+            float bestDist = 14.0f;
+            for (int i = 0; i < bands.size(); ++i)
+            {
+                const float d = pointFor (bands.getReference (i)).getDistanceFrom (pos);
+                if (d < bestDist) { best = i; bestDist = d; }
+            }
+            return best;
+        }
+
+        void mouseMove (const juce::MouseEvent& e) override
+        {
+            const int b = bandAt (e.position);
+            if (b != hovered) { hovered = b; repaint(); }
+        }
+        void mouseExit (const juce::MouseEvent&) override   { hovered = -1; repaint(); }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            dragging = bandAt (e.position);
+            if (dragging < 0) return;
+            um.beginNewTransaction();
+            const auto b = getBands()[dragging];
+            b.freq->parameterChangeGestureBegin();
+            b.gain->parameterChangeGestureBegin();
+        }
+
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (dragging < 0) return;
+            const auto b = getBands()[dragging];
+            b.freq->setParameter ((float) juce::jlimit (20.0, 20000.0, hzFor (e.position.x)), juce::sendNotification);
+            b.gain->setParameter ((float) juce::jlimit (-20.0, 20.0, dbFor (e.position.y)), juce::sendNotification);
+            repaint();
+        }
+
+        void mouseUp (const juce::MouseEvent&) override
+        {
+            if (dragging < 0) return;
+            const auto b = getBands()[dragging];
+            b.freq->parameterChangeGestureEnd();
+            b.gain->parameterChangeGestureEnd();
+            dragging = -1;
+            repaint();
+        }
+
+        void mouseDoubleClick (const juce::MouseEvent& e) override
+        {
+            const int i = bandAt (e.position);
+            if (i < 0) return;
+            um.beginNewTransaction();
+            getBands()[i].gain->setParameter (0.0f, juce::sendNotification);
+            repaint();
+        }
+
+        void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+        {
+            const int i = bandAt (e.position);
+            if (i < 0) { juce::Component::mouseWheelMove (e, w); return; }
+            auto q = getBands()[i].q;
+            const float factor = std::pow (1.25f, (w.isReversed ? -w.deltaY : w.deltaY) * 4.0f);
+            q->setParameter (juce::jlimit (0.1f, 4.0f, q->getCurrentValue() * factor), juce::sendNotification);
+            repaint();
+        }
+
+        static juce::Colour bandColour (int i)
+        {
+            const juce::Colour c[] { juce::Colour (0xffef5350), juce::Colour (0xffffca28), juce::Colour (0xff66bb6a), juce::Colour (0xff4fc3f7) };
+            return c[juce::jlimit (0, 3, i)];
+        }
+
+    private:
+        te::Plugin::Ptr eq;
+        juce::UndoManager& um;
+        int dragging = -1, hovered = -1;
+    };
+}
+
+static std::unique_ptr<juce::Component> makeEqGraph (te::EqualiserPlugin& eq, juce::UndoManager& um)
+{
+    return std::make_unique<EqGraph> (eq, um);
 }
 
 void PluginCard::addTunerControls (VocalTunerPlugin& tuner)
@@ -351,6 +575,7 @@ void PluginCard::addSamplerControls (SamplerInstrument& sampler)
         s->loadInstrument (InstrumentLibrary::getInstruments()[(size_t) i - 1].id);
         juce::MouseCursor::hideWaitCursor();
         if (waveform != nullptr) waveform->repaint();
+    if (eqGraph != nullptr) eqGraph->repaint();
         for (auto k : knobs) k->update();
     });
     combos.getLast()->setTooltip ("Piano, cordas, violão, baixo e marimba do Imp, ou o som que você carregar"_u);
@@ -541,6 +766,12 @@ void PluginCard::resized()
         if (waveform != nullptr)
             waveform->setBounds (row.withHeight (40));
         r.removeFromTop (6);
+    }
+
+    if (eqGraph != nullptr)
+    {
+        eqGraph->setBounds (r.removeFromLeft (eqGraphW).withHeight (std::min (r.getHeight(), 2 * knobH)));
+        r.removeFromLeft (8);
     }
 
     rows = std::max (1, r.getHeight() / knobH);

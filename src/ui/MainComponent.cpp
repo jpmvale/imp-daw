@@ -1,5 +1,6 @@
 #include "ui/MainComponent.h"
 #include "model/InstrumentLibrary.h"
+#include "model/ImpEffects.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Session.h"
@@ -503,7 +504,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         item ("Nova faixa de baixo 808", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.add808Track()); });
         m.addSubMenu ("Nova faixa com instrumento do Imp", libraryInstrumentsMenu());
         item ("Nova faixa de áudio"_u, {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addAudioTrack()); });
-        item ("Nova faixa de retorno (reverb)", {}, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::ReverbPlugin::xmlTypeName, "Reverb"); });
+        item ("Nova faixa de retorno (reverb)", {}, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (imp::ImpReverbPlugin::xmlTypeName, "Reverb"); });
         item ("Nova faixa de retorno (delay)", {}, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::DelayPlugin::xmlTypeName, "Delay"); });
         m.addSeparator();
         auto sel = state->getSelectedTrack();
@@ -776,7 +777,7 @@ void MainComponent::addTrackMenu()
     m.addItem ("Baixo 808 (com glide)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.add808Track()); });
     m.addSubMenu ("Instrumentos do Imp (piano, cordas...)", libraryInstrumentsMenu());
     m.addItem ("Áudio (gravar ou importar)"_u, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addAudioTrack()); });
-    m.addItem ("Retorno com reverb (envios no mixer)", [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::ReverbPlugin::xmlTypeName, "Reverb"); });
+    m.addItem ("Retorno com reverb (envios no mixer)", [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (imp::ImpReverbPlugin::xmlTypeName, "Reverb"); });
     m.addItem ("Retorno com delay (envios no mixer)", [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::DelayPlugin::xmlTypeName, "Delay"); });
     m.showMenuAsync ({});
 }

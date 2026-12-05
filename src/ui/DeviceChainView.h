@@ -52,7 +52,8 @@ namespace imp
         std::shared_ptr<juce::FileChooser> chooser;
         void addSamplerControls (SamplerInstrument&);
         void addTunerControls (VocalTunerPlugin&);
-        static constexpr int knobW = 66, knobH = 78;
+        std::unique_ptr<juce::Component> eqGraph;           // equaliser: the response curve
+        static constexpr int knobW = 66, knobH = 78, eqGraphW = 300;
         int rows = 2;
     };
 

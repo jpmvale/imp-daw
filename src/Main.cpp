@@ -1,3 +1,4 @@
+#include "ui/Translations.h"
 #include <JuceHeader.h>
 #include "model/Project.h"
 #include "model/LimiterPlugin.h"
@@ -59,6 +60,7 @@ public:
     void initialise (const juce::String& commandLine) override
     {
         juce::LookAndFeel::setDefaultLookAndFeel (&theme);
+        imp::installTranslations();
 
         engine = std::make_unique<te::Engine> ("Imp", std::make_unique<AppBehaviour>(), nullptr);
         imp::registerImpPlugins (*engine);
@@ -90,6 +92,7 @@ public:
         project = nullptr;
         engine = nullptr;
         juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        juce::LocalisedStrings::setCurrentMappings (nullptr);
     }
 
     void systemRequestedQuit() override

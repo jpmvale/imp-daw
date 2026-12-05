@@ -2,6 +2,7 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/LimiterPlugin.h"
+#include "model/ImpEffects.h"
 
 namespace imp
 {
@@ -358,7 +359,7 @@ MixerView::MixerView (AppState& s) : state (s)
             state.edit().getUndoManager().beginNewTransaction();
             state.project.addReturnTrack (fx, name);
         };
-        m.addItem ("Reverb", [add] { add (te::ReverbPlugin::xmlTypeName, "Reverb"); });
+        m.addItem ("Reverb", [add] { add (imp::ImpReverbPlugin::xmlTypeName, "Reverb"); });
         m.addItem ("Delay", [add] { add (te::DelayPlugin::xmlTypeName, "Delay"); });
         m.addItem ("Chorus", [add] { add (te::ChorusPlugin::xmlTypeName, "Chorus"); });
         m.addItem ("Sem efeito", [add] { add ({}, {}); });
