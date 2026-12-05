@@ -119,6 +119,110 @@ namespace
         });
     }
 
+    // ------------------------------------------------------------------ other kits
+
+    juce::AudioBuffer<float> sineDrum (double seconds, double baseHz, double extraHz, double pitchDecay,
+                                       double ampDecay, double click, double drive)
+    {
+        double phase = 0.0;
+        float lp = 0.0f;
+        return render (seconds, [=] (double t, Rng& r) mutable
+        {
+            const double freq = baseHz + extraHz * std::exp (-t * pitchDecay);
+            phase += juce::MathConstants<double>::twoPi * freq / sampleRate;
+            lp += (r.next() - lp) * 0.3f;   // beater: soft noise
+            const double body = std::sin (phase) * std::exp (-t * ampDecay);
+            return (float) std::tanh ((body + lp * click * std::exp (-t * 300.0)) * drive);
+        });
+    }
+
+    /** The TR-808's metal: six square waves at odd ratios, band-passed (hats, cymbals). */
+    juce::AudioBuffer<float> metal (double seconds, double decay, float cutoff, double brightness = 1.0)
+    {
+        static const double freqs[] = { 205.3, 304.4, 369.6, 522.7, 540.0, 800.0 };
+        double phases[6] = {};
+        HighPass hp1 (cutoff), hp2 (cutoff);
+        return render (seconds, [=] (double t, Rng& r) mutable
+        {
+            double v = 0.0;
+            for (int k = 0; k < 6; ++k)
+            {
+                phases[k] += freqs[k] * brightness / sampleRate;
+                phases[k] -= std::floor (phases[k]);
+                v += phases[k] < 0.5 ? 1.0 : -1.0;
+            }
+            return hp2.process (hp1.process ((float) (v / 6.0 + r.next() * 0.15))) * (float) std::exp (-t * decay);
+        });
+    }
+
+    juce::AudioBuffer<float> acousticSnare()
+    {
+        HighPass hp (1800.0f);
+        float lp = 0.0f;
+        return render (0.45, [hp, lp] (double t, Rng& r) mutable
+        {
+            const double head = std::sin (juce::MathConstants<double>::twoPi * 196.0 * t) * std::exp (-t * 30.0)
+                              + 0.5 * std::sin (juce::MathConstants<double>::twoPi * 331.0 * t) * std::exp (-t * 40.0);
+            const float n = hp.process (r.next());
+            lp += (n - lp) * 0.45f;   // wires: noise, darker than an electronic snare
+            return (float) (0.6 * head + 1.1 * lp * std::exp (-t * 9.0));
+        });
+    }
+
+    juce::AudioBuffer<float> snare808()
+    {
+        HighPass hp (1800.0f);
+        return render (0.3, [hp] (double t, Rng& r) mutable
+        {
+            const double tone = std::sin (juce::MathConstants<double>::twoPi * 180.0 * t) * std::exp (-t * 22.0)
+                              + 0.6 * std::sin (juce::MathConstants<double>::twoPi * 330.0 * t) * std::exp (-t * 30.0);
+            return (float) (0.7 * tone + 0.7 * hp.process (r.next()) * std::exp (-t * 18.0));
+        });
+    }
+
+    juce::AudioBuffer<float> clap808()
+    {
+        HighPass hp (1000.0f);
+        return render (0.6, [hp] (double t, Rng& r) mutable
+        {
+            double env = 0.0;
+            for (double start : { 0.0, 0.009, 0.018, 0.027 })
+                if (t >= start)
+                    env = std::max (env, std::exp (-(t - start) * (start < 0.025 ? 220.0 : 8.0)));
+            return (float) (hp.process (r.next()) * env);
+        });
+    }
+
+    juce::AudioBuffer<float> stick()
+    {
+        return render (0.06, [] (double t, Rng& r)
+        {
+            const double tone = std::sin (juce::MathConstants<double>::twoPi * 1700.0 * t);
+            return (float) ((tone * 0.7 + r.next() * 0.5) * std::exp (-t * 90.0));
+        });
+    }
+
+    /** Lo-fi: dusty and soft. Low-pass, 8 bits, a third of the sample rate, a little tape drive. */
+    juce::AudioBuffer<float> lofi (juce::AudioBuffer<float> b)
+    {
+        auto* d = b.getWritePointer (0);
+        float lp1 = 0.0f, lp2 = 0.0f, held = 0.0f;
+        const float a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 3500.0f / (float) sampleRate);
+        Rng r;
+        for (int i = 0; i < b.getNumSamples(); ++i)
+        {
+            if (i % 3 == 0) held = d[i];
+            float x = std::round (held * 127.0f) / 127.0f;
+            x = std::tanh (x * 1.4f) + r.next() * 0.004f;
+            lp1 += (x - lp1) * a;
+            lp2 += (lp1 - lp2) * a;
+            d[i] = lp2;
+        }
+        const float peak = b.getMagnitude (0, b.getNumSamples());
+        if (peak > 0.0f) b.applyGain (0.85f / peak);
+        return b;
+    }
+
     bool writeWav (const juce::File& file, const juce::AudioBuffer<float>& buffer)
     {
         file.deleteFile();
@@ -163,27 +267,75 @@ juce::File DrumKit::getDefaultDirectory()
              .getChildFile ("Imp").getChildFile ("DrumKit");
 }
 
-juce::Array<DrumKit::Sound> DrumKit::getOrCreate (const juce::File& directory)
+const juce::StringArray& DrumKit::getKitIds()
+{
+    static const juce::StringArray ids { "eletronico", "acustico", "808", "lofi" };
+    return ids;
+}
+
+juce::StringArray DrumKit::getKitNames()
+{
+    return { juce::String::fromUTF8 ("Eletrônico"), juce::String::fromUTF8 ("Acústico"), "808", "Lo-fi" };
+}
+
+juce::Array<DrumKit::Sound> DrumKit::getOrCreate (const juce::File& directory, const juce::String& kit)
 {
     struct Def { const char* name; const char* file; int note; std::function<juce::AudioBuffer<float>()> make; };
+    std::vector<Def> defs;
 
-    const Def defs[] = {
-        { "Bumbo",        "kick.wav",       36, [] { return kick(); } },
-        { "Caixa",        "snare.wav",      38, [] { return snare(); } },
-        { "Palmas",       "clap.wav",       39, [] { return clap(); } },
-        { "Chimbal",      "hat_closed.wav", 42, [] { return hat (0.12, 45.0); } },
-        { "Chimbal aberto","hat_open.wav",  46, [] { return hat (0.6, 7.0); } },
-        { "Tom",          "tom.wav",        45, [] { return tom(); } },
-        { "Aro",          "rim.wav",        37, [] { return rim(); } },
-        { "Prato",        "crash.wav",      49, [] { return crash(); } },
-    };
+    if (kit == "acustico")
+        defs = {
+            { "Bumbo",          "kick.wav",       36, [] { return sineDrum (0.7, 55.0, 70.0, 25.0, 9.0, 0.6, 1.1); } },
+            { "Caixa",          "snare.wav",      38, [] { return acousticSnare(); } },
+            { "Palmas",         "clap.wav",       39, [] { return clap(); } },
+            { "Chimbal",        "hat_closed.wav", 42, [] { return metal (0.15, 38.0, 6500.0f, 1.9); } },
+            { "Chimbal aberto", "hat_open.wav",   46, [] { return metal (0.9, 4.5, 6000.0f, 1.9); } },
+            { "Tom",            "tom.wav",        45, [] { return sineDrum (0.8, 110.0, 40.0, 10.0, 5.0, 0.3, 1.0); } },
+            { "Aro",            "rim.wav",        37, [] { return stick(); } },
+            { "Prato",          "crash.wav",      49, [] { return metal (3.0, 1.3, 4000.0f, 2.3); } },
+        };
+    else if (kit == "808")
+        defs = {
+            { "Bumbo",          "kick.wav",       36, [] { return sineDrum (1.6, 48.0, 70.0, 22.0, 2.2, 0.0, 1.3); } },
+            { "Caixa",          "snare.wav",      38, [] { return snare808(); } },
+            { "Palmas",         "clap.wav",       39, [] { return clap808(); } },
+            { "Chimbal",        "hat_closed.wav", 42, [] { return metal (0.1, 55.0, 7000.0f); } },
+            { "Chimbal aberto", "hat_open.wav",   46, [] { return metal (0.6, 6.0, 7000.0f); } },
+            { "Tom",            "tom.wav",        45, [] { return sineDrum (0.6, 120.0, 30.0, 8.0, 6.0, 0.0, 1.0); } },
+            { "Aro",            "rim.wav",        37, [] { return stick(); } },
+            { "Prato",          "crash.wav",      49, [] { return metal (1.8, 2.2, 5000.0f, 1.3); } },
+        };
+    else if (kit == "lofi")
+        defs = {
+            { "Bumbo",          "kick.wav",       36, [] { return lofi (sineDrum (0.5, 50.0, 80.0, 28.0, 8.0, 0.4, 1.4)); } },
+            { "Caixa",          "snare.wav",      38, [] { return lofi (acousticSnare()); } },
+            { "Palmas",         "clap.wav",       39, [] { return lofi (clap()); } },
+            { "Chimbal",        "hat_closed.wav", 42, [] { return lofi (metal (0.12, 40.0, 5000.0f, 1.6)); } },
+            { "Chimbal aberto", "hat_open.wav",   46, [] { return lofi (metal (0.5, 7.0, 5000.0f, 1.6)); } },
+            { "Tom",            "tom.wav",        45, [] { return lofi (tom()); } },
+            { "Aro",            "rim.wav",        37, [] { return lofi (rim()); } },
+            { "Prato",          "crash.wav",      49, [] { return lofi (crash()); } },
+        };
+    else
+        defs = {
+            { "Bumbo",          "kick.wav",       36, [] { return kick(); } },
+            { "Caixa",          "snare.wav",      38, [] { return snare(); } },
+            { "Palmas",         "clap.wav",       39, [] { return clap(); } },
+            { "Chimbal",        "hat_closed.wav", 42, [] { return hat (0.12, 45.0); } },
+            { "Chimbal aberto", "hat_open.wav",   46, [] { return hat (0.6, 7.0); } },
+            { "Tom",            "tom.wav",        45, [] { return tom(); } },
+            { "Aro",            "rim.wav",        37, [] { return rim(); } },
+            { "Prato",          "crash.wav",      49, [] { return crash(); } },
+        };
 
-    directory.createDirectory();
+    // The electronic kit stays where earlier versions put it; the others get a folder each
+    const auto folder = kit.isEmpty() || kit == "eletronico" ? directory : directory.getChildFile (kit);
+    folder.createDirectory();
     juce::Array<Sound> sounds;
 
     for (auto& d : defs)
     {
-        auto f = directory.getChildFile (d.file);
+        auto f = folder.getChildFile (d.file);
         if (! f.existsAsFile())
             writeWav (f, d.make());
 

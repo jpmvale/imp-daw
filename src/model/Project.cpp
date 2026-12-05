@@ -547,6 +547,36 @@ te::AudioTrack* Project::add808Track (const juce::String& name)
     return track;
 }
 
+juce::String Project::getDrumKit (te::AudioTrack& t) const
+{
+    const auto k = t.state.getProperty ("impKit").toString();
+    return k.isNotEmpty() ? k : juce::String ("eletronico");
+}
+
+bool Project::setDrumKit (te::AudioTrack& t, const juce::String& kitId)
+{
+    auto sampler = t.pluginList.findFirstPluginOfType<te::SamplerPlugin>();
+    if (sampler == nullptr || ! DrumKit::getKitIds().contains (kitId))
+        return false;
+
+    const auto sounds = DrumKit::getOrCreate (DrumKit::getDefaultDirectory(), kitId);
+    for (int i = 0; i < sampler->getNumSounds(); ++i)
+    {
+        // Only the kit's own sounds change: a row the user loaded a sample into keeps it
+        const juce::File current (sampler->getSoundMedia (i));
+        const bool isKitSound = current.getParentDirectory() == DrumKit::getDefaultDirectory()
+                             || current.getParentDirectory().getParentDirectory() == DrumKit::getDefaultDirectory();
+        if (! isKitSound)
+            continue;
+        for (auto& s : sounds)
+            if (s.file.getFileName() == current.getFileName())
+                sampler->setSoundMedia (i, s.file.getFullPathName());
+    }
+    sampler->flushPendingUpdates();   // the sampler reloads its sounds asynchronously otherwise
+    t.state.setProperty ("impKit", kitId, &edit->getUndoManager());
+    return true;
+}
+
 te::AudioTrack* Project::addLibraryInstrumentTrack (const juce::String& id)
 {
     juce::String name;

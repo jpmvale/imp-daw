@@ -1707,6 +1707,49 @@ namespace
             }
         }
 
+        std::cout << "Kits de bateria" << std::endl;
+        {
+            auto dir = tmp.getChildFile ("kits");
+            check (imp::DrumKit::getKitIds().size() == 4 && imp::DrumKit::getKitNames().size() == 4, "4 kits");
+            for (auto& kit : imp::DrumKit::getKitIds())
+            {
+                auto sounds = imp::DrumKit::getOrCreate (dir, kit);
+                check (sounds.size() == 8, "8 sons: " + kit);
+                bool allSound = true;
+                for (auto& snd : sounds) allSound = allSound && analyse (engine, snd.file).peak > 0.3f;
+                check (allSound, "todos os sons tocam: " + kit);
+                if (sounds.size() == 8)
+                {
+                    const auto kickHz = zeroCrossingHz (engine, sounds[0].file, 0.02, 0.1);
+                    const auto hatHz = zeroCrossingHz (engine, sounds[3].file, 0.0, 0.04);
+                    check (kickHz < 200.0 && hatHz > 2500.0, "bumbo grave e chimbal agudo: " + kit + " (" + juce::String (kickHz, 0) + " / " + juce::String (hatHz, 0) + " Hz)");
+                    check (analyse (engine, sounds[4].file).seconds > analyse (engine, sounds[3].file).seconds, "chimbal aberto mais longo: " + kit);
+                }
+            }
+            check (imp::DrumKit::getOrCreate (dir, "eletronico")[0].file.getParentDirectory() == dir, "kit eletronico no lugar de sempre");
+
+            imp::Project p (engine);
+            p.createNew (true);
+            auto drums = p.getTracks()[0];
+            check (p.getDrumKit (*drums) == "eletronico", "kit padrao");
+            auto out = tmp.getChildFile ("kit.wav");
+            p.exportWav (out);
+            const auto before = analyse (engine, out, 0.0, 4.0);
+            check (p.setDrumKit (*drums, "808") && p.getDrumKit (*drums) == "808", "trocar para o 808");
+            auto sampler = drums->pluginList.findFirstPluginOfType<te::SamplerPlugin>();
+            check (sampler != nullptr && juce::File (sampler->getSoundMedia (0)).getParentDirectory().getFileName() == "808", "sons do 808");
+            p.exportWav (out);
+            const auto after = analyse (engine, out, 0.0, 4.0);
+            check (after.rms > 0.01f && std::abs (after.rms - before.rms) > 0.001f, "soa diferente (" + juce::String (before.rms, 3) + " -> " + juce::String (after.rms, 3) + ")");
+            auto step = dynamic_cast<te::StepClip*> (drums->getClips().getFirst());
+            check (step != nullptr && step->getPattern (0).getNote (0, 0), "padrao continua");
+            check (! p.setDrumKit (*drums, "nao-existe") && ! p.setDrumKit (*p.getTracks()[1], "808"), "kit invalido ou faixa sem kit");
+            auto saved = tmp.getChildFile ("kit808.impdaw");
+            p.saveAs (saved);
+            imp::Project q (engine);
+            check (q.load (saved).wasOk() && q.getDrumKit (*q.getTracks()[0]) == "808", "kit salvo no projeto");
+        }
+
         std::cout << "Grooves, progressoes e loops" << std::endl;
         {
             namespace P = imp::Patterns;

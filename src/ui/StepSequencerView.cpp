@@ -1,4 +1,5 @@
 #include "ui/StepSequencerView.h"
+#include "model/DrumKit.h"
 #include "model/Session.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
@@ -22,6 +23,21 @@ StepSequencerView::StepSequencerView (AppState& s) : state (s)
         repaint();
     };
     addAndMakeVisible (stepsBox);
+
+    kitBox.addItemList (DrumKit::getKitNames(), 1);
+    kitBox.setTooltip ("Troca os sons de todas as linhas pelo kit escolhido (os padrões continuam)"_u);
+    kitBox.onChange = [this]
+    {
+        auto t = clip != nullptr ? dynamic_cast<te::AudioTrack*> (clip->getTrack()) : nullptr;
+        const int i = kitBox.getSelectedItemIndex();
+        if (t == nullptr || i < 0) return;
+        juce::MouseCursor::showWaitCursor();
+        state.edit().getUndoManager().beginNewTransaction();
+        state.project.setDrumKit (*t, DrumKit::getKitIds()[i]);
+        juce::MouseCursor::hideWaitCursor();
+        previewChannel (0);
+    };
+    addAndMakeVisible (kitBox);
 
     clearButton.onClick = [this] { if (clip != nullptr) { state.edit().getUndoManager().beginNewTransaction(); clip->getPattern (0).clear(); } };
     randomButton.setButtonText ("Aleatório"_u);
@@ -104,13 +120,15 @@ void StepSequencerView::setClip (te::StepClip* c)
     clip = c;
     const bool has = c != nullptr;
     emptyLabel.setVisible (! has);
-    for (auto* comp : std::initializer_list<juce::Component*> { &stepsBox, &clearButton, &randomButton, &newPatternButton, &grooveButton })
+    for (auto* comp : std::initializer_list<juce::Component*> { &stepsBox, &kitBox, &clearButton, &randomButton, &newPatternButton, &grooveButton })
         comp->setEnabled (has);
 
     if (has)
     {
         watcher.watch (c->state);
         stepsBox.setSelectedId (c->getPattern (0).getNumNotes(), juce::dontSendNotification);
+        if (auto t = dynamic_cast<te::AudioTrack*> (c->getTrack()))
+            kitBox.setSelectedItemIndex (DrumKit::getKitIds().indexOf (state.project.getDrumKit (*t)), juce::dontSendNotification);
         titleLabel.setText (c->getTrack()->getName() + juce::String::fromUTF8 (" \xe2\x80\x94 ") + c->getName(), juce::dontSendNotification);
     }
     else
@@ -248,6 +266,8 @@ void StepSequencerView::resized()
     newPatternButton.setBounds (bar.removeFromLeft (110));
     bar.removeFromLeft (6);
     grooveButton.setBounds (bar.removeFromLeft (90));
+    bar.removeFromLeft (12);
+    kitBox.setBounds (bar.removeFromLeft (130));
     emptyLabel.setBounds (getLocalBounds());
 }
 

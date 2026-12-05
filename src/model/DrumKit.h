@@ -14,8 +14,12 @@ namespace imp
             int noteNumber;   // General MIDI drum note
         };
 
-        /** Writes (if missing) and returns the 8 kit sounds, in step-sequencer row order. */
-        static juce::Array<Sound> getOrCreate (const juce::File& directory);
+        /** Writes (if missing) and returns the 8 kit sounds, in step-sequencer row order.
+            kit: one of getKitIds() ("eletronico" is the original kit). */
+        static juce::Array<Sound> getOrCreate (const juce::File& directory, const juce::String& kit = "eletronico");
+
+        static const juce::StringArray& getKitIds();
+        static juce::StringArray getKitNames();   // same order, for the user
 
         static juce::File getDefaultDirectory();
 

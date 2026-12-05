@@ -25,7 +25,7 @@ namespace imp
         AppState& state;
         te::StepClip::Ptr clip;
         TreeWatcher watcher;
-        juce::ComboBox stepsBox;
+        juce::ComboBox stepsBox, kitBox;
         juce::TextButton clearButton { "Limpar" }, randomButton, newPatternButton, grooveButton { "Grooves" };
         juce::Label titleLabel, emptyLabel;
         bool paintValue = true;
