@@ -164,6 +164,13 @@ namespace imp
         bool isPunchInOut() const;
         void setPunchInOut (bool);
 
+        /** Freezing renders a track (instrument and effects) to audio and switches its plugins off
+            to save CPU. Editing a clip on a frozen track unfreezes it again. */
+        bool isFrozen (const te::AudioTrack&) const;
+        juce::Result setFrozen (te::AudioTrack&, bool);
+        /** Called after a track is unfrozen because one of its clips was edited. */
+        std::function<void (te::AudioTrack&)> onTrackUnfrozenByEdit;
+
         /** What recording MIDI over a loop does with each pass: keep it as a new take
             (choose/comp later) or add the notes to what's already there. */
         enum class LoopRecordMode { takes, overdub };
@@ -203,6 +210,8 @@ namespace imp
 
         struct RecordingListener;
         std::unique_ptr<RecordingListener> recordingListener;
+        struct FreezeGuard;
+        std::unique_ptr<FreezeGuard> freezeGuard;
         void applyLoopRecordMode();
 
         void setEdit (std::unique_ptr<te::Edit>);

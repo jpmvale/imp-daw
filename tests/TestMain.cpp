@@ -1201,6 +1201,46 @@ namespace
                    && TL::getTimeSigChanges (q.getEdit()).size() == 2 && TL::getBeatsPerBar (q.getEdit(), 17.0) == 3, "tudo volta ao abrir");
         }
 
+        std::cout << "Congelar faixa" << std::endl;
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setBpm (120.0);
+            p.setMasterLimiterEnabled (false);
+            for (auto t : p.getTracks())
+                if (imp::getTrackKind (*t) != imp::TrackKind::returnBus) t->setMute (true);
+            auto synth = p.addInstrumentTrack ("Congelar");
+            synth->setMute (false);
+            auto mc = p.addMidiClip (*synth, te::BeatPosition(), te::BeatDuration::fromBeats (8.0));
+            for (int i = 0; i < 8; ++i)
+                mc->getSequence().addNote (60 + (i % 3) * 4, te::BeatPosition::fromBeats (i), te::BeatDuration::fromBeats (0.8), 100, 0, nullptr);
+
+            auto out = tmp.getChildFile ("congelar.wav");
+            auto render = [&] { out.deleteFile(); p.exportWav (out); return analyse (engine, out, 0.1, 3.9).rms; };
+            const float live = render();
+            auto empty = p.addInstrumentTrack ("Vazia");
+            check (p.setFrozen (*empty, true).failed() && ! p.isFrozen (*empty), "faixa sem clipes nao congela");
+            check (p.setFrozen (*synth, true).wasOk() && p.isFrozen (*synth), "congelar faixa de instrumento");
+            check (te::TemporaryFileManager::getFreezeFileForTrack (*synth).existsAsFile(), "arquivo congelado criado");
+            bool instrumentOff = false;
+            for (auto pl : synth->pluginList)
+                if (dynamic_cast<te::FourOscPlugin*> (pl) != nullptr) instrumentOff = pl->isFrozen();
+            check (instrumentOff, "sintetizador desligado (economiza CPU)");
+            const float frozen = render();
+            check (live > 0.01f && std::abs (frozen - live) < 0.05f * live, "congelada soa igual (" + juce::String (live, 4) + " / " + juce::String (frozen, 4) + ")");
+
+            bool notified = false;
+            p.onTrackUnfrozenByEdit = [&] (te::AudioTrack& t) { notified = &t == synth; };
+            mc->getSequence().getNotes()[0]->setVelocity (60, nullptr);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+            check (! p.isFrozen (*synth) && notified, "editar uma nota descongela a faixa");
+            bool back = false;
+            for (auto pl : synth->pluginList)
+                if (dynamic_cast<te::FourOscPlugin*> (pl) != nullptr) back = ! pl->isFrozen();
+            check (back, "sintetizador volta a funcionar");
+            check (p.setFrozen (*synth, true).wasOk() && p.setFrozen (*synth, false).wasOk() && ! p.isFrozen (*synth), "descongelar");
+        }
+
         std::cout << "Grooves, progressoes e loops" << std::endl;
         {
             namespace P = imp::Patterns;

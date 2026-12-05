@@ -70,6 +70,54 @@ struct Project::RecordingListener : public te::TransportControl::Listener
     }
 };
 
+/** Editing a clip on a frozen track unfreezes the track, so what you hear follows the edit. */
+struct Project::FreezeGuard : private juce::ValueTree::Listener,
+                              private juce::AsyncUpdater
+{
+    FreezeGuard (Project& p, juce::ValueTree s) : project (p), state (s)   { state.addListener (this); }
+    ~FreezeGuard() override                                                 { state.removeListener (this); cancelPendingUpdate(); }
+
+private:
+    Project& project;
+    juce::ValueTree state;
+    juce::Array<te::EditItemID> pending;
+
+    void check (const juce::ValueTree& v, bool isClipChange)
+    {
+        juce::ValueTree track;
+        for (auto t = v; t.isValid(); t = t.getParent())
+        {
+            if (te::Clip::isClipState (t)) isClipChange = true;
+            if (te::TrackList::isTrack (t)) { track = t; break; }
+        }
+        if (isClipChange && track.isValid() && (bool) track[te::IDs::frozenIndividually])
+        {
+            pending.addIfNotAlreadyThere (te::EditItemID::fromVar (track[te::IDs::id]));
+            triggerAsyncUpdate();
+        }
+    }
+
+    void valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier&) override   { check (v, false); }
+    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree& child) override             { check (child, false); }
+    void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree& child, int) override
+    {
+        check (parent, te::Clip::isClipState (child));
+    }
+
+    void handleAsyncUpdate() override
+    {
+        auto ids = std::move (pending);
+        pending.clear();
+        if (project.edit == nullptr) return;
+        for (auto id : ids)
+            if (auto t = te::findAudioTrackForID (*project.edit, id); t != nullptr && project.isFrozen (*t))
+            {
+                [[maybe_unused]] auto r = t->setFrozen (false, te::Track::individualFreeze);
+                if (project.onTrackUnfrozenByEdit) project.onTrackUnfrozenByEdit (*t);
+            }
+    }
+};
+
 Project::Project (te::Engine& e) : engine (e)
 {
     midiLearn = std::make_unique<MidiLearn> (*this);
@@ -78,6 +126,7 @@ Project::Project (te::Engine& e) : engine (e)
 
 Project::~Project()
 {
+    freezeGuard.reset();
     if (edit != nullptr)
     {
         edit->getTransport().removeListener (recordingListener.get());
@@ -94,6 +143,7 @@ void Project::setEdit (std::unique_ptr<te::Edit> newEdit)
     if (edit != nullptr)
     {
         edit->getTransport().removeListener (recordingListener.get());
+        freezeGuard.reset();
         edit->getTransport().stop (false, true);
         if (onEditAboutToChange)
             onEditAboutToChange();
@@ -105,6 +155,7 @@ void Project::setEdit (std::unique_ptr<te::Edit> newEdit)
     edit = std::move (newEdit);
     prepareEdit();
     edit->getTransport().addListener (recordingListener.get());
+    freezeGuard = std::make_unique<FreezeGuard> (*this, edit->state);
     edit->resetChangedStatus();   // preparing a freshly opened Edit is not a change of the user's
 
     if (onEditChanged)
@@ -1063,6 +1114,30 @@ void Project::setLooping (bool on)
         ensureLoopRange (*edit);
     }
     edit->getTransport().looping = on;
+}
+
+bool Project::isFrozen (const te::AudioTrack& t) const
+{
+    return t.isFrozen (te::Track::individualFreeze);
+}
+
+juce::Result Project::setFrozen (te::AudioTrack& t, bool shouldFreeze)
+{
+    if (shouldFreeze == isFrozen (t))
+        return juce::Result::ok();
+
+    if (shouldFreeze)
+    {
+        if (getTrackKind (t) == TrackKind::returnBus)
+            return juce::Result::fail (juce::String::fromUTF8 ("Faixas de retorno não podem ser congeladas."));
+        if (t.getClips().isEmpty())
+            return juce::Result::fail (t.getName() + juce::String::fromUTF8 (" não tem clipes para congelar."));
+    }
+
+    auto r = t.setFrozen (shouldFreeze, te::Track::individualFreeze);
+    if (r.failed())
+        return juce::Result::fail (juce::String::fromUTF8 ("Não deu para congelar ") + t.getName() + (r.getErrorMessage().isNotEmpty() ? ": " + r.getErrorMessage() : juce::String()));
+    return juce::Result::ok();
 }
 
 bool Project::isPunchInOut() const           { return edit->recordingPunchInOut.get(); }

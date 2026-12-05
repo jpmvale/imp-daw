@@ -250,6 +250,11 @@ void TrackHeader::paint (juce::Graphics& g)
     auto kind = kindLabel (getTrackKind (*track));
     if (state.project.getMidiTargetTrack() == track.get())
         kind << juce::String::fromUTF8 ("  \xe2\x80\xa2 teclado");
+    if (state.project.isFrozen (*track))
+    {
+        g.setColour (juce::Colour (0xff81d4fa));
+        kind << juce::String::fromUTF8 ("  \xe2\x80\xa2 congelada");
+    }
     g.drawText (kind, 14 + inset, 24, getWidth() - 20 - inset, 14, juce::Justification::centredLeft);
 }
 
@@ -319,7 +324,8 @@ void TrackHeader::showMenu()
     const int index = tracks.indexOf (track.get());
     auto undoable = [this] { state.edit().getUndoManager().beginNewTransaction(); };
 
-    if (current == nullptr && index + 1 < tracks.size() && Project::getGroup (*tracks[index + 1]) == nullptr)
+    if (current == nullptr && index + 1 < tracks.size() && Project::getGroup (*tracks[index + 1]) == nullptr
+        && getTrackKind (*tracks[index + 1]) != TrackKind::returnBus && getTrackKind (*track) != TrackKind::returnBus)
         m.addItem ("Agrupar com a faixa de baixo (" + tracks[index + 1]->getName() + ")", [this, t, next = te::AudioTrack::Ptr (tracks[index + 1]), undoable]
         {
             undoable();
@@ -347,6 +353,19 @@ void TrackHeader::showMenu()
     }
 
     m.addSeparator();
+    if (getTrackKind (*track) != TrackKind::returnBus)
+    {
+        const bool frozen = state.project.isFrozen (*track);
+        m.addItem (frozen ? "Descongelar faixa" : "Congelar faixa (economiza CPU)", ! track->getClips().isEmpty() || frozen, frozen, [this, t, frozen]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            auto r = state.project.setFrozen (*t, ! frozen);
+            if (r.failed())
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Congelar faixa", r.getErrorMessage());
+            repaint();
+            if (auto parent = getParentComponent()) parent->repaint();
+        });
+    }
     m.addItem ("Apagar faixa", [this]
     {
         auto t = track;
@@ -439,6 +458,17 @@ void TrackLanes::paint (juce::Graphics& g)
 
             juce::Rectangle<float> r (x1, (float) y + 2.0f, std::max (4.0f, x2 - x1), (float) ArrangementView::trackHeight - 5.0f);
             drawClip (g, *clip, r, tracks[i]->getColour(), clip == selected);
+            if (state.project.isFrozen (*tracks[i]))
+            {
+                // Frozen: an icy veil over the clip (editing it unfreezes the track)
+                g.setColour (juce::Colour (0xffb3e5fc).withAlpha (0.28f));
+                g.fillRoundedRectangle (r.withTop (r.getY() - 13.0f), 4.0f);
+                juce::Graphics::ScopedSaveState save (g);
+                g.reduceClipRegion (r.toNearestInt());
+                g.setColour (juce::Colour (0xffe1f5fe).withAlpha (0.5f));
+                for (float hx = r.getX() - r.getHeight(); hx < r.getRight(); hx += 10.0f)
+                    g.drawLine (hx, r.getBottom(), hx + r.getHeight(), r.getY(), 1.0f);
+            }
         }
 
         if (view.rowHeight (i) > ArrangementView::trackHeight)
