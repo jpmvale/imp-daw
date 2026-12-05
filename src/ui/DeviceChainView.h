@@ -1,0 +1,68 @@
+#pragma once
+#include <JuceHeader.h>
+#include "ui/AppState.h"
+#include "ui/EditWatcher.h"
+
+namespace imp
+{
+    /** A knob bound to one automatable parameter of a plugin. */
+    class ParamKnob : public juce::Component
+    {
+    public:
+        explicit ParamKnob (te::AutomatableParameter&);
+        void resized() override;
+        void update();
+    private:
+        te::AutomatableParameter::Ptr param;
+        juce::Slider slider;
+        juce::Label name, value;
+    };
+
+    /** One plugin in the chain: title bar + its parameters. */
+    class PluginCard : public juce::Component
+    {
+    public:
+        PluginCard (AppState&, te::Plugin&);
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        void update();
+        int getPreferredWidth() const;
+        te::Plugin::Ptr plugin;
+
+    private:
+        AppState& state;
+        juce::TextButton enableButton { "On" }, removeButton { "X" }, editorButton { "Abrir" },
+                         leftButton { "<" }, rightButton { ">" };
+        juce::OwnedArray<ParamKnob> knobs;
+        juce::OwnedArray<juce::ComboBox> combos;   // 4OSC: preset, waves, filter, voices
+        juce::OwnedArray<juce::Label> comboLabels;
+        void addFourOscControls (te::FourOscPlugin&);
+        static constexpr int knobW = 66, knobH = 78;
+        int rows = 2;
+    };
+
+    /** Instrument + effects of the selected track, with an "add effect" menu. */
+    class DeviceChainView : public juce::Component, private juce::ChangeListener, private juce::Timer
+    {
+    public:
+        explicit DeviceChainView (AppState&);
+        ~DeviceChainView() override;
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        void rebuild();
+
+    private:
+        AppState& state;
+        te::AudioTrack::Ptr track;
+        juce::OwnedArray<PluginCard> cards;
+        juce::Viewport viewport;
+        juce::Component content;
+        juce::TextButton addButton { "+ Efeito" };
+        juce::Label title, emptyLabel;
+        TreeWatcher watcher;
+
+        void showAddMenu();
+        void changeListenerCallback (juce::ChangeBroadcaster*) override;
+        void timerCallback() override;
+    };
+}

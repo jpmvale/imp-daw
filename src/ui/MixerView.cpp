@@ -1,0 +1,248 @@
+#include "ui/MixerView.h"
+#include "ui/Theme.h"
+#include "ui/Strings.h"
+
+namespace imp
+{
+void LevelMeter::attach (te::LevelMeasurer* m)
+{
+    if (m == measurer) return;
+    detach();
+    measurer = m;
+    if (measurer != nullptr)
+        measurer->addClient (client);
+}
+
+void LevelMeter::detach()
+{
+    if (measurer != nullptr)
+        measurer->removeClient (client);
+    measurer = nullptr;
+}
+
+void LevelMeter::update()
+{
+    for (int c = 0; c < 2; ++c)
+    {
+        float db = measurer != nullptr ? client.getAndClearAudioLevel (c).dB : -100.0f;
+        // Falls slowly, rises instantly
+        level[c] = db > level[c] ? db : std::max (-100.0f, level[c] - 1.5f);
+    }
+    repaint();
+}
+
+void LevelMeter::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (Colours::background);
+    g.fillRoundedRectangle (r, 2.0f);
+
+    auto toY = [&r] (float db) { return r.getBottom() - r.getHeight() * juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f); };
+    const float w = (r.getWidth() - 3.0f) / 2.0f;
+    for (int c = 0; c < 2; ++c)
+    {
+        auto bar = juce::Rectangle<float> (r.getX() + 1.0f + c * (w + 1.0f), toY (level[c]), w, 0.0f).withBottom (r.getBottom() - 1.0f);
+        juce::ColourGradient grad (juce::Colour (0xff66bb6a), 0.0f, r.getBottom(), Colours::record, 0.0f, r.getY(), false);
+        grad.addColour (0.75, juce::Colour (0xffffca28));
+        g.setGradientFill (grad);
+        g.fillRect (bar);
+    }
+    g.setColour (Colours::outline);
+    g.drawHorizontalLine ((int) toY (0.0f), r.getX(), r.getRight());
+}
+
+//==============================================================================
+ChannelStrip::ChannelStrip (AppState& s, te::AudioTrack* t) : track (t), state (s)
+{
+    fader.setSliderStyle (juce::Slider::LinearVertical);
+    fader.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    fader.setRange (-60.0, 6.0, 0.1);
+    fader.setSkewFactorFromMidPoint (-12.0);
+    fader.setDoubleClickReturnValue (true, 0.0);
+    fader.onValueChange = [this]
+    {
+        if (auto v = getVolume()) v->setVolumeDb ((float) fader.getValue());
+        dbLabel.setText (juce::String (fader.getValue(), 1) + " dB", juce::dontSendNotification);
+    };
+    addAndMakeVisible (fader);
+
+    pan.setSliderStyle (juce::Slider::RotaryVerticalDrag);
+    pan.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    pan.setRange (-1.0, 1.0, 0.01);
+    pan.setDoubleClickReturnValue (true, 0.0);
+    pan.setTooltip ("Pan (duplo clique centraliza)");
+    pan.onValueChange = [this] { if (auto v = getVolume()) v->setPan ((float) pan.getValue()); };
+    addAndMakeVisible (pan);
+
+    dbLabel.setJustificationType (juce::Justification::centred);
+    dbLabel.setFont (juce::FontOptions (11.0f));
+    dbLabel.setColour (juce::Label::textColourId, Colours::textDim);
+    addAndMakeVisible (dbLabel);
+
+    if (track != nullptr)
+    {
+        muteButton.setColour (juce::TextButton::buttonOnColourId, Colours::mute);
+        soloButton.setColour (juce::TextButton::buttonOnColourId, Colours::solo);
+        muteButton.onClick = [this] { track->setMute (! track->isMuted (false)); update(); };
+        soloButton.onClick = [this] { track->setSolo (! track->isSolo (false)); update(); };
+        addAndMakeVisible (muteButton);
+        addAndMakeVisible (soloButton);
+        if (auto lm = track->getLevelMeterPlugin())
+            meter.attach (&lm->measurer);
+    }
+    addAndMakeVisible (meter);
+    update();
+}
+
+te::VolumeAndPanPlugin* ChannelStrip::getVolume() const
+{
+    if (track != nullptr) return track->getVolumePlugin();
+    return state.edit().getMasterVolumePlugin().get();
+}
+
+void ChannelStrip::update()
+{
+    if (auto v = getVolume())
+    {
+        if (! fader.isMouseButtonDown())
+            fader.setValue (v->getVolumeDb(), juce::dontSendNotification);
+        if (! pan.isMouseButtonDown())
+            pan.setValue (v->getPan(), juce::dontSendNotification);
+        dbLabel.setText (juce::String (v->getVolumeDb(), 1) + " dB", juce::dontSendNotification);
+    }
+    if (track != nullptr)
+    {
+        muteButton.setToggleState (track->isMuted (false), juce::dontSendNotification);
+        soloButton.setToggleState (track->isSolo (false), juce::dontSendNotification);
+    }
+    meter.update();
+}
+
+void ChannelStrip::paint (juce::Graphics& g)
+{
+    const bool selected = track != nullptr && state.getSelectedTrack() == track.get();
+    auto r = getLocalBounds().toFloat().reduced (2.0f);
+    g.setColour (selected ? Colours::panelLight : Colours::panel.brighter (0.03f));
+    g.fillRoundedRectangle (r, 5.0f);
+    g.setColour (track != nullptr ? track->getColour() : Colours::accent);
+    g.fillRoundedRectangle (r.removeFromTop (4.0f), 2.0f);
+
+    g.setColour (Colours::text);
+    g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    g.drawFittedText (track != nullptr ? track->getName() : juce::String ("Master"), getLocalBounds().removeFromTop (26).reduced (6, 4).withTrimmedTop (4),
+                      juce::Justification::centred, 1);
+
+    if (track != nullptr)
+    {
+        g.setColour (Colours::textDim);
+        g.setFont (juce::FontOptions (10.0f));
+        auto n = state.project.getUserPlugins (*track).size();
+        g.drawText (juce::String (n) + (n == 1 ? " plugin" : " plugins"), getLocalBounds().removeFromBottom (18), juce::Justification::centred);
+    }
+}
+
+void ChannelStrip::resized()
+{
+    auto r = getLocalBounds().reduced (6, 4);
+    r.removeFromTop (24);
+    pan.setBounds (r.removeFromTop (40).withSizeKeepingCentre (40, 40));
+    if (track != nullptr)
+    {
+        auto b = r.removeFromTop (22).withSizeKeepingCentre (56, 22);
+        muteButton.setBounds (b.removeFromLeft (26));
+        soloButton.setBounds (b.removeFromRight (26));
+    }
+    r.removeFromTop (4);
+    r.removeFromBottom (track != nullptr ? 16 : 2);
+    dbLabel.setBounds (r.removeFromBottom (16));
+    auto faderArea = r;
+    meter.setBounds (faderArea.removeFromRight (12).reduced (0, 6));
+    fader.setBounds (faderArea);
+}
+
+void ChannelStrip::mouseDown (const juce::MouseEvent&)
+{
+    if (track != nullptr)
+        state.selectTrack (track.get());
+}
+
+//==============================================================================
+MixerView::MixerView (AppState& s) : state (s)
+{
+    viewport.setViewedComponent (&content, false);
+    viewport.setScrollBarsShown (false, true);
+    addAndMakeVisible (viewport);
+
+    watcher.onChange = [this] { rebuild(); };
+    state.addChangeListener (this);
+    rebuild();
+    startTimerHz (25);
+}
+
+MixerView::~MixerView()
+{
+    state.removeChangeListener (this);
+}
+
+void MixerView::rebuild()
+{
+    watcher.watch (state.edit().state);
+    auto tracks = state.project.getTracks();
+
+    bool same = tracks.size() == strips.size();
+    for (int i = 0; same && i < tracks.size(); ++i)
+        same = strips[i]->track.get() == tracks[i];
+
+    if (! same)
+    {
+        strips.clear();
+        for (auto t : tracks)
+            content.addAndMakeVisible (strips.add (new ChannelStrip (state, t)));
+    }
+
+    if (master == nullptr)
+    {
+        master = std::make_unique<ChannelStrip> (state, nullptr);
+        addAndMakeVisible (*master);
+    }
+
+    if (auto m = state.project.getMasterMeter())
+    {
+        masterMeterPlugin = m;
+        master->meter.attach (&m->measurer);
+    }
+
+    for (auto st : strips) st->repaint();
+    resized();
+}
+
+void MixerView::timerCallback()
+{
+    for (auto s : strips)
+        s->update();
+
+    if (master != nullptr)
+    {
+        master->update();
+    }
+}
+
+void MixerView::paint (juce::Graphics& g)
+{
+    g.fillAll (Colours::panel);
+}
+
+void MixerView::resized()
+{
+    auto r = getLocalBounds().reduced (4);
+    if (master != nullptr)
+        master->setBounds (r.removeFromRight (96));
+    r.removeFromRight (8);
+    viewport.setBounds (r);
+
+    const int w = 92;
+    content.setSize (std::max (r.getWidth(), strips.size() * w), r.getHeight() - (strips.size() * w > r.getWidth() ? 10 : 0));
+    for (int i = 0; i < strips.size(); ++i)
+        strips[i]->setBounds (i * w, 0, w, content.getHeight());
+}
+}

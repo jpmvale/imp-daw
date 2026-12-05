@@ -1,0 +1,44 @@
+#pragma once
+#include <JuceHeader.h>
+
+namespace imp
+{
+    namespace te = tracktion;
+
+    /** Runs Tracktion's background jobs (rendering, etc.) on a worker thread while
+        keeping the message loop alive, so it works both in the app and headless. */
+    struct EngineBehaviour : public te::UIBehaviour
+    {
+        void runTaskWithProgressBar (te::ThreadPoolJobWithProgress& task) override
+        {
+            struct Runner : public juce::Thread
+            {
+                explicit Runner (te::ThreadPoolJobWithProgress& t) : juce::Thread (t.getJobName()), job (t) { startThread(); }
+                ~Runner() override { job.signalJobShouldExit(); waitForThreadToExit (10000); }
+                void run() override
+                {
+                    while (! threadShouldExit())
+                        if (job.runJob() == juce::ThreadPoolJob::jobHasFinished)
+                            break;
+                }
+                te::ThreadPoolJobWithProgress& job;
+            };
+
+            Runner runner (task);
+
+            while (runner.isThreadRunning())
+                if (! juce::MessageManager::getInstance()->runDispatchLoopUntil (10))
+                    break;
+        }
+
+        void showWarningMessage (const juce::String& message) override
+        {
+            if (headless)
+                std::cerr << "Aviso: " << message << std::endl;
+            else
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Imp", message);
+        }
+
+        bool headless = false;
+    };
+}

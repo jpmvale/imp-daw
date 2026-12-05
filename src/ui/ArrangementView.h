@@ -1,0 +1,134 @@
+#pragma once
+#include <JuceHeader.h>
+#include "ui/AppState.h"
+#include "ui/EditWatcher.h"
+
+namespace imp
+{
+    class ArrangementView;
+
+    /** Name, mute / solo / arm and kind of one track, left of its lane. */
+    class TrackHeader : public juce::Component
+    {
+    public:
+        TrackHeader (AppState&, te::AudioTrack&);
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void refresh();
+
+        te::AudioTrack::Ptr track;
+
+    private:
+        AppState& state;
+        juce::Label name;
+        juce::TextButton muteButton { "M" }, soloButton { "S" }, armButton { "R" };
+        juce::Slider volume;
+
+        void showMenu();
+    };
+
+    /** The clips of every track on a timeline. Drawn directly for speed. */
+    class TrackLanes : public juce::Component, public juce::FileDragAndDropTarget
+    {
+    public:
+        TrackLanes (ArrangementView&);
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+        void mouseDoubleClick (const juce::MouseEvent&) override;
+        void mouseMove (const juce::MouseEvent&) override;
+
+        bool isInterestedInFileDrag (const juce::StringArray&) override;
+        void filesDropped (const juce::StringArray&, int x, int y) override;
+
+    private:
+        ArrangementView& view;
+        enum class DragMode { none, move, resizeEnd, resizeStart } dragMode = DragMode::none;
+        te::Clip::Ptr dragClip;
+        te::ClipPosition dragStartPos;
+        double dragStartBeat = 0.0, dragStartLenBeats = 0.0;
+        int dragStartTrack = -1;
+
+        te::Clip* clipAt (juce::Point<int>, DragMode* mode = nullptr) const;
+        void drawClip (juce::Graphics&, te::Clip&, juce::Rectangle<float>, juce::Colour, bool selected);
+        void showClipMenu (te::Clip&);
+        std::map<te::EditItemID, std::unique_ptr<te::SmartThumbnail>> thumbnails;
+        te::SmartThumbnail* getThumbnail (te::WaveAudioClip&);
+    };
+
+    /** Bar numbers, playhead and loop range. Click to move the playhead, drag to set the loop. */
+    class TimeRuler : public juce::Component
+    {
+    public:
+        explicit TimeRuler (ArrangementView&);
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+
+    private:
+        ArrangementView& view;
+        double loopDragStart = -1.0;
+    };
+
+    class ArrangementView : public juce::Component,
+                            private juce::Timer,
+                            private juce::ChangeListener,
+                            private juce::ScrollBar::Listener
+    {
+    public:
+        explicit ArrangementView (AppState&);
+        ~ArrangementView() override;
+
+        void resized() override;
+        void paint (juce::Graphics&) override;
+        void paintOverChildren (juce::Graphics&) override;
+        void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+        /** Rebuilds track headers after tracks are added/removed or a project is opened. */
+        void rebuild();
+
+        AppState& state;
+
+        // Geometry helpers (lane coordinates)
+        static constexpr int headerWidth = 210, rulerHeight = 28, trackHeight = 68;
+        double xToBeat (float x) const       { return scrollBeats + x / state.arrangePixelsPerBeat; }
+        float beatToX (double beat) const    { return (float) ((beat - scrollBeats) * state.arrangePixelsPerBeat); }
+        int trackIndexAtY (int y) const;
+        int trackY (int index) const         { return index * trackHeight - scrollY; }
+        double getVisibleBeats() const;
+        double getTotalBeats() const;
+        juce::Array<te::AudioTrack*> getTracks() const { return state.project.getTracks(); }
+
+        double timeToBeat (te::TimePosition t) const { return state.edit().tempoSequence.toBeats (t).inBeats(); }
+        te::TimePosition beatToTime (double b) const { return state.edit().tempoSequence.toTime (te::BeatPosition::fromBeats (b)); }
+
+        void setZoom (double pixelsPerBeat, float anchorX);
+        void scrollToShowPlayhead();
+
+        std::function<void()> onAddTrackRequested;
+
+    private:
+        TimeRuler ruler { *this };
+        TrackLanes lanes { *this };
+        juce::OwnedArray<TrackHeader> headers;
+        juce::ScrollBar hScroll { false }, vScroll { true };
+        juce::TextButton addTrackButton { "+ Faixa" };
+        juce::Slider zoomSlider;
+        double scrollBeats = 0.0;
+        int scrollY = 0;
+        TreeWatcher watcher;
+        int lastTrackCount = -1;
+        bool followPlayhead = true;
+
+        void timerCallback() override;
+        void changeListenerCallback (juce::ChangeBroadcaster*) override;
+        void scrollBarMoved (juce::ScrollBar*, double) override;
+        void updateScrollBars();
+        void layoutHeaders();
+        friend class TrackLanes;
+        friend class TimeRuler;
+    };
+}

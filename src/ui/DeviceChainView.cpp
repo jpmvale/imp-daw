@@ -1,0 +1,385 @@
+#include "ui/DeviceChainView.h"
+#include "ui/Theme.h"
+#include "ui/Strings.h"
+#include "model/SynthPresets.h"
+
+namespace imp
+{
+ParamKnob::ParamKnob (te::AutomatableParameter& p) : param (&p)
+{
+    slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    auto range = p.getValueRange();
+    slider.setRange (range.getStart(), range.getEnd(), 0.0);
+    if (auto def = p.getDefaultValue())
+        slider.setDoubleClickReturnValue (true, *def);
+    slider.onValueChange = [this]
+    {
+        param->setParameter ((float) slider.getValue(), juce::sendNotification);
+        value.setText (param->getCurrentValueAsString(), juce::dontSendNotification);
+    };
+    slider.onDragStart = [this] { param->parameterChangeGestureBegin(); };
+    slider.onDragEnd = [this] { param->parameterChangeGestureEnd(); };
+    addAndMakeVisible (slider);
+
+    name.setText (p.getParameterName(), juce::dontSendNotification);
+    name.setFont (juce::FontOptions (10.5f));
+    name.setJustificationType (juce::Justification::centred);
+    name.setColour (juce::Label::textColourId, Colours::textDim);
+    name.setMinimumHorizontalScale (0.6f);
+    addAndMakeVisible (name);
+
+    value.setFont (juce::FontOptions (10.0f));
+    value.setJustificationType (juce::Justification::centred);
+    value.setMinimumHorizontalScale (0.6f);
+    addAndMakeVisible (value);
+    update();
+}
+
+void ParamKnob::update()
+{
+    if (! slider.isMouseButtonDown() && std::abs (slider.getValue() - param->getCurrentValue()) > 1e-6)
+        slider.setValue (param->getCurrentValue(), juce::dontSendNotification);
+    value.setText (param->getCurrentValueAsString(), juce::dontSendNotification);
+}
+
+void ParamKnob::resized()
+{
+    auto r = getLocalBounds();
+    name.setBounds (r.removeFromTop (14));
+    value.setBounds (r.removeFromBottom (13));
+    slider.setBounds (r.reduced (4, 0));
+}
+
+//==============================================================================
+PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
+{
+    enableButton.setClickingTogglesState (true);
+    enableButton.setToggleState (p.isEnabled(), juce::dontSendNotification);
+    enableButton.onClick = [this] { plugin->setEnabled (enableButton.getToggleState()); repaint(); };
+    removeButton.setTooltip ("Remover");
+    removeButton.onClick = [this]
+    {
+        state.edit().getUndoManager().beginNewTransaction();
+        plugin->deleteFromParent();
+    };
+    editorButton.setTooltip ("Abrir a interface do plugin");
+    editorButton.onClick = [this] { plugin->showWindowExplicitly(); };
+
+    auto move = [this] (int delta)
+    {
+        auto list = plugin->getOwnerList();
+        if (list == nullptr) return;
+        auto track = dynamic_cast<te::AudioTrack*> (plugin->getOwnerTrack());
+        auto plugins = list->getPlugins();
+        const int index = plugins.indexOf (plugin.get());
+        const int target = index + delta;
+        if (track == nullptr || ! juce::isPositiveAndBelow (target, plugins.size())) return;
+        auto other = plugins[target];
+        if (other == track->getVolumePlugin() || other == track->getLevelMeterPlugin()) return;
+        state.edit().getUndoManager().beginNewTransaction();
+        te::Plugin::Ptr keep = plugin;
+        keep->removeFromParent();
+        list->insertPlugin (keep, target, nullptr);
+    };
+    leftButton.onClick = [move] { move (-1); };
+    rightButton.onClick = [move] { move (1); };
+
+    for (auto* b : { &enableButton, &removeButton, &leftButton, &rightButton })
+        addAndMakeVisible (b);
+
+    if (dynamic_cast<te::ExternalPlugin*> (&p) != nullptr)
+        addAndMakeVisible (editorButton);
+
+    if (auto fourOsc = dynamic_cast<te::FourOscPlugin*> (&p))
+        addFourOscControls (*fourOsc);
+
+    // Built-in plugins get knobs for their parameters; external plugins show their own UI
+    auto params = p.getAutomatableParameters();
+    const int maxKnobs = dynamic_cast<te::ExternalPlugin*> (&p) != nullptr ? 16 : 200;
+    for (auto param : params)
+    {
+        if (knobs.size() >= maxKnobs) break;
+        addAndMakeVisible (knobs.add (new ParamKnob (*param)));
+    }
+}
+
+int PluginCard::getPreferredWidth() const
+{
+    const int cols = (knobs.size() + rows - 1) / std::max (1, rows);
+    return std::max (combos.isEmpty() ? 200 : 8 * 118 + 16, cols * knobW + 16);
+}
+
+void PluginCard::addFourOscControls (te::FourOscPlugin& synth)
+{
+    te::Plugin::Ptr keep = &synth;
+    auto addCombo = [this] (const juce::String& label, const juce::StringArray& items, int selectedIndex, std::function<void (int)> onChange)
+    {
+        auto c = combos.add (new juce::ComboBox());
+        c->addItemList (items, 1);
+        c->setSelectedItemIndex (selectedIndex, juce::dontSendNotification);
+        c->onChange = [c, onChange] { onChange (c->getSelectedItemIndex()); };
+        addAndMakeVisible (c);
+        auto l = comboLabels.add (new juce::Label ({}, label));
+        l->setFont (juce::FontOptions (10.5f));
+        l->setColour (juce::Label::textColourId, Colours::textDim);
+        addAndMakeVisible (l);
+        return c;
+    };
+
+    auto presetBox = addCombo ("Preset", SynthPresets::getNames(), -1, [this, keep] (int i)
+    {
+        if (i < 0) return;
+        state.edit().getUndoManager().beginNewTransaction();
+        if (auto s = dynamic_cast<te::FourOscPlugin*> (keep.get()))
+            SynthPresets::apply (*s, i);
+        // Refresh the other combos
+        juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PluginCard> (this)] { if (sp != nullptr) sp->update(); });
+    });
+    presetBox->setTextWhenNothingSelected ("Escolher...");
+
+    for (int i = 0; i < synth.oscParams.size(); ++i)
+        addCombo ("Osc " + juce::String (i + 1), SynthPresets::getWaveNames(), synth.oscParams[i]->waveShapeValue.get(), [keep, i] (int v)
+        {
+            if (auto s = dynamic_cast<te::FourOscPlugin*> (keep.get())) s->oscParams[i]->waveShapeValue = v;
+        });
+
+    addCombo ("Filtro", SynthPresets::getFilterNames(), synth.filterTypeValue.get(), [keep] (int v)
+    {
+        if (auto s = dynamic_cast<te::FourOscPlugin*> (keep.get())) s->filterTypeValue = v;
+    });
+    addCombo ("Vozes", { "Mono", "Legato", "Poli" }, synth.voiceModeValue.get(), [keep] (int v)
+    {
+        if (auto s = dynamic_cast<te::FourOscPlugin*> (keep.get())) s->voiceModeValue = v;
+    });
+
+    // Built-in effects of the synth as toggles
+    juce::StringArray fx { juce::String::fromUTF8 ("Nenhum"), juce::String::fromUTF8 ("Reverb"), juce::String::fromUTF8 ("Delay"), juce::String::fromUTF8 ("Chorus"), juce::String::fromUTF8 ("Distorção") };
+    juce::ignoreUnused (fx);
+}
+
+void PluginCard::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (2.0f);
+    g.setColour (Colours::panelLight);
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (plugin->isEnabled() ? Colours::accent : Colours::outline);
+    g.drawRoundedRectangle (r, 6.0f, 1.0f);
+
+    g.setColour (plugin->isEnabled() ? Colours::text : Colours::textDim);
+    g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+    g.drawText (plugin->getName(), getLocalBounds().removeFromTop (30).reduced (10, 0).withTrimmedRight (150), juce::Justification::centredLeft);
+
+    if (knobs.isEmpty())
+    {
+        g.setColour (Colours::textDim);
+        g.setFont (juce::FontOptions (12.0f));
+        g.drawText ("Sem parâmetros"_u, getLocalBounds().withTrimmedTop (30), juce::Justification::centred);
+    }
+}
+
+void PluginCard::resized()
+{
+    auto r = getLocalBounds().reduced (6);
+    auto top = r.removeFromTop (22);
+    removeButton.setBounds (top.removeFromRight (24));
+    top.removeFromRight (3);
+    rightButton.setBounds (top.removeFromRight (22));
+    leftButton.setBounds (top.removeFromRight (22));
+    top.removeFromRight (3);
+    enableButton.setBounds (top.removeFromRight (36));
+    if (editorButton.isVisible())
+    {
+        top.removeFromRight (3);
+        editorButton.setBounds (top.removeFromRight (50));
+    }
+    r.removeFromTop (6);
+
+    if (! combos.isEmpty())
+    {
+        auto row = r.removeFromTop (40);
+        for (int i = 0; i < combos.size(); ++i)
+        {
+            auto cell = row.removeFromLeft (114);
+            row.removeFromLeft (4);
+            comboLabels[i]->setBounds (cell.removeFromTop (14));
+            combos[i]->setBounds (cell.withHeight (24));
+        }
+        r.removeFromTop (6);
+    }
+
+    rows = std::max (1, r.getHeight() / knobH);
+    for (int i = 0; i < knobs.size(); ++i)
+        knobs[i]->setBounds (r.getX() + (i / rows) * knobW, r.getY() + (i % rows) * knobH, knobW, knobH);
+}
+
+void PluginCard::update()
+{
+    for (auto k : knobs) k->update();
+
+    if (auto s = dynamic_cast<te::FourOscPlugin*> (plugin.get()); s != nullptr && combos.size() >= 7)
+    {
+        for (int i = 0; i < 4; ++i)
+            if (! combos[i + 1]->isPopupActive())
+                combos[i + 1]->setSelectedItemIndex (s->oscParams[i]->waveShapeValue.get(), juce::dontSendNotification);
+        combos[5]->setSelectedItemIndex (s->filterTypeValue.get(), juce::dontSendNotification);
+        combos[6]->setSelectedItemIndex (s->voiceModeValue.get(), juce::dontSendNotification);
+    }
+}
+
+//==============================================================================
+DeviceChainView::DeviceChainView (AppState& s) : state (s)
+{
+    viewport.setViewedComponent (&content, false);
+    viewport.setScrollBarsShown (false, true);
+    addAndMakeVisible (viewport);
+
+    addButton.onClick = [this] { showAddMenu(); };
+    addAndMakeVisible (addButton);
+
+    title.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+    addAndMakeVisible (title);
+
+    emptyLabel.setText ("Selecione uma faixa para ver o instrumento e os efeitos dela."_u, juce::dontSendNotification);
+    emptyLabel.setJustificationType (juce::Justification::centred);
+    emptyLabel.setColour (juce::Label::textColourId, Colours::textDim);
+    addChildComponent (emptyLabel);
+
+    watcher.onChange = [this] { rebuild(); };
+    state.addChangeListener (this);
+    rebuild();
+    startTimerHz (15);
+}
+
+DeviceChainView::~DeviceChainView()
+{
+    state.removeChangeListener (this);
+}
+
+void DeviceChainView::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    if (state.getSelectedTrack() != track.get())
+        rebuild();
+}
+
+void DeviceChainView::rebuild()
+{
+    track = state.getSelectedTrack();
+    emptyLabel.setVisible (track == nullptr);
+    addButton.setEnabled (track != nullptr);
+
+    if (track == nullptr)
+    {
+        cards.clear();
+        watcher.watch ({});
+        title.setText ({}, juce::dontSendNotification);
+        return;
+    }
+
+    watcher.watch (track->pluginList.state);
+    title.setText (track->getName(), juce::dontSendNotification);
+
+    auto plugins = state.project.getUserPlugins (*track);
+    bool same = plugins.size() == cards.size();
+    for (int i = 0; same && i < plugins.size(); ++i)
+        same = cards[i]->plugin.get() == plugins[i];
+
+    if (! same)
+    {
+        cards.clear();
+        for (auto p : plugins)
+            content.addAndMakeVisible (cards.add (new PluginCard (state, *p)));
+    }
+    resized();
+}
+
+void DeviceChainView::showAddMenu()
+{
+    if (track == nullptr) return;
+    juce::PopupMenu m;
+    te::AudioTrack::Ptr t = track;
+
+    for (auto& e : getBuiltInEffects())
+        m.addItem (juce::String::fromUTF8 (e.displayName.toRawUTF8()), [this, t, type = e.xmlTypeName]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            state.project.addEffect (*t, type);
+        });
+
+    m.addSeparator();
+    juce::PopupMenu instruments;
+    instruments.addItem ("Sintetizador 4OSC", [this, t]
+    {
+        state.edit().getUndoManager().beginNewTransaction();
+        if (auto p = state.edit().getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}))
+            t->pluginList.insertPlugin (p, 0, nullptr);
+    });
+    instruments.addItem ("Sampler", [this, t]
+    {
+        state.edit().getUndoManager().beginNewTransaction();
+        if (auto p = state.edit().getPluginCache().createNewPlugin (te::SamplerPlugin::xmlTypeName, {}))
+            t->pluginList.insertPlugin (p, 0, nullptr);
+    });
+    m.addSubMenu ("Instrumentos internos", instruments);
+
+    // Third-party plugins found by the scanner
+    auto& known = state.edit().engine.getPluginManager().knownPluginList;
+    juce::PopupMenu external;
+    for (auto& desc : known.getTypes())
+        external.addItem (desc.manufacturerName + " - " + desc.name + " (" + desc.pluginFormatName + ")", [this, t, desc]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            if (auto p = state.edit().getPluginCache().createNewPlugin (te::ExternalPlugin::xmlTypeName, desc))
+            {
+                // Instruments go first, effects before the volume
+                if (desc.isInstrument)
+                    t->pluginList.insertPlugin (p, 0, nullptr);
+                else
+                {
+                    int index = t->pluginList.size();
+                    if (auto v = t->getVolumePlugin()) index = t->pluginList.indexOf (v);
+                    t->pluginList.insertPlugin (p, index, nullptr);
+                }
+                p->showWindowExplicitly();
+            }
+        });
+
+    if (external.getNumItems() == 0)
+        external.addItem ("Nenhum plugin encontrado. Use o menu Plugins > Procurar plugins.", false, false, nullptr);
+    m.addSubMenu ("Plugins VST3/AU", external);
+
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (addButton));
+}
+
+void DeviceChainView::timerCallback()
+{
+    for (auto c : cards) c->update();
+}
+
+void DeviceChainView::paint (juce::Graphics& g)
+{
+    g.fillAll (Colours::panel);
+}
+
+void DeviceChainView::resized()
+{
+    auto r = getLocalBounds().reduced (6);
+    auto top = r.removeFromTop (28);
+    title.setBounds (top.removeFromLeft (200));
+    addButton.setBounds (top.removeFromLeft (90).reduced (0, 2));
+    r.removeFromTop (4);
+    emptyLabel.setBounds (r);
+    viewport.setBounds (r);
+
+    const int h = r.getHeight() - 12;
+    int x = 0;
+    for (auto c : cards)
+    {
+        c->setBounds (x, 0, 300, h);   // first pass to know rows
+        const int w = c->getPreferredWidth();
+        c->setBounds (x, 0, w, h);
+        x += w + 6;
+    }
+    content.setSize (std::max (x, r.getWidth()), h);
+}
+}

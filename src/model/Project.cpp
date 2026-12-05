@@ -1,0 +1,575 @@
+#include "model/Project.h"
+#include "model/SynthPresets.h"
+
+namespace imp
+{
+using namespace std::literals;
+using namespace tracktion::literals;
+
+static const juce::Identifier kindProperty ("impKind");
+
+TrackKind getTrackKind (const te::AudioTrack& t)
+{
+    auto k = t.state.getProperty (kindProperty).toString();
+    if (k == "drums")  return TrackKind::drums;
+    if (k == "audio")  return TrackKind::audio;
+    return TrackKind::instrument;
+}
+
+juce::String getTrackKindName (TrackKind k)
+{
+    switch (k)
+    {
+        case TrackKind::drums:      return "drums";
+        case TrackKind::audio:      return "audio";
+        case TrackKind::instrument: break;
+    }
+    return "instrument";
+}
+
+const std::vector<EffectType>& getBuiltInEffects()
+{
+    static const std::vector<EffectType> effects {
+        { "Equalizador",     te::EqualiserPlugin::xmlTypeName },
+        { "Compressor",      te::CompressorPlugin::xmlTypeName },
+        { "Reverb",          te::ReverbPlugin::xmlTypeName },
+        { "Delay",           te::DelayPlugin::xmlTypeName },
+        { "Chorus",          te::ChorusPlugin::xmlTypeName },
+        { "Phaser",          te::PhaserPlugin::xmlTypeName },
+        { "Filtro",          te::LowPassPlugin::xmlTypeName },
+        { "Pitch shift",     te::PitchShiftPlugin::xmlTypeName },
+    };
+    return effects;
+}
+
+//==============================================================================
+Project::Project (te::Engine& e) : engine (e)
+{
+}
+
+Project::~Project()
+{
+    if (edit != nullptr)
+        edit->getTransport().stop (false, true);
+}
+
+void Project::setEdit (std::unique_ptr<te::Edit> newEdit)
+{
+    if (edit != nullptr)
+        edit->getTransport().stop (false, true);
+
+    midiTargetID = {};
+    edit = std::move (newEdit);
+    prepareEdit();
+
+    if (onEditChanged)
+        onEditChanged();
+}
+
+void Project::prepareEdit()
+{
+    edit->playInStopEnabled = true;
+    edit->clickTrackEmphasiseBars = true;
+
+    auto f = file;
+    edit->editFileRetriever = [f] { return f; };
+
+    trackCounter = getTracks().size();
+
+    for (auto& midiIn : engine.getDeviceManager().getMidiInDevices())
+    {
+        midiIn->setMonitorMode (te::InputDevice::MonitorMode::on);
+        midiIn->setEnabled (true);
+    }
+
+    if (getMasterMeter() == nullptr)
+        if (auto meter = edit->getPluginCache().createNewPlugin (te::LevelMeterPlugin::xmlTypeName, {}))
+            edit->getMasterPluginList().insertPlugin (meter, -1, nullptr);
+
+    edit->getTransport().ensureContextAllocated();
+
+    // Play the first instrument/drum track from the keyboard by default
+    for (auto t : getTracks())
+        if (getTrackKind (*t) != TrackKind::audio)
+            { routeMidiInputsTo (t); break; }
+}
+
+void Project::createNew (bool withDemoContent)
+{
+    file = juce::File();
+    auto newEdit = te::Edit::createSingleTrackEdit (engine);
+
+    // createSingleTrackEdit gives us one plain track: start from nothing
+    for (auto t : te::getAudioTracks (*newEdit))
+        newEdit->deleteTrack (t);
+
+    edit = std::move (newEdit);
+    trackCounter = 0;
+
+    if (withDemoContent)
+        addDemoContent();
+
+    edit->getUndoManager().clearUndoHistory();
+    edit->resetChangedStatus();
+
+    auto e = std::move (edit);
+    setEdit (std::move (e));
+}
+
+void Project::addDemoContent()
+{
+    setBpm (120.0);
+
+    if (auto drums = addDrumTrack ("Bateria"))
+    {
+        if (auto clip = dynamic_cast<te::StepClip*> (drums->getClips().getFirst()))
+        {
+            auto pattern = clip->getPattern (0);
+            for (int i = 0; i < 16; ++i)
+            {
+                pattern.setNote (0, i, i % 4 == 0);           // kick on every beat
+                pattern.setNote (1, i, i == 4 || i == 12);    // snare on 2 and 4
+                pattern.setNote (3, i, i % 2 == 0);           // closed hat on 8ths
+            }
+        }
+    }
+
+    if (auto synth = addInstrumentTrack ("Sintetizador"))
+    {
+        if (auto clip = addMidiClip (*synth, 0_bp, 16_bd))
+        {
+            // i - vi - IV - V in C major, one chord per bar
+            const int chords[4][3] = { { 60, 64, 67 }, { 57, 60, 64 }, { 53, 57, 60 }, { 55, 59, 62 } };
+            auto& seq = clip->getSequence();
+
+            for (int bar = 0; bar < 4; ++bar)
+                for (int n : chords[bar])
+                    seq.addNote (n, te::BeatPosition::fromBeats (bar * 4.0), 3.5_bd, 90, 0, nullptr);
+        }
+    }
+
+    setLoopRangeBars (0, 4);
+    setLooping (true);
+}
+
+juce::Result Project::load (const juce::File& f)
+{
+    if (! f.existsAsFile())
+        return juce::Result::fail (juce::String::fromUTF8 ("Arquivo não encontrado: ") + f.getFullPathName());
+
+    auto loaded = te::loadEditFromFile (engine, f);
+    if (loaded == nullptr)
+        return juce::Result::fail (juce::String::fromUTF8 ("Não foi possível abrir o projeto."));
+
+    file = f;
+    setEdit (std::move (loaded));
+    return juce::Result::ok();
+}
+
+juce::Result Project::save()
+{
+    if (! hasFile())
+        return juce::Result::fail (juce::String::fromUTF8 ("O projeto ainda não tem arquivo."));
+
+    return saveAs (file);
+}
+
+juce::Result Project::saveAs (const juce::File& f)
+{
+    auto target = f.hasFileExtension (fileExtension) ? f : f.withFileExtension (fileExtension);
+    edit->flushState();
+
+    if (! te::EditFileOperations (*edit).writeToFile (target, false))
+        return juce::Result::fail (juce::String::fromUTF8 ("Não foi possível salvar em ") + target.getFullPathName());
+
+    file = target;
+    edit->editFileRetriever = [target] { return target; };
+    edit->resetChangedStatus();
+    return juce::Result::ok();
+}
+
+juce::String Project::getName() const
+{
+    return hasFile() ? file.getFileNameWithoutExtension() : juce::String (juce::String::fromUTF8 ("Sem título"));
+}
+
+te::TimeDuration Project::getSongLength() const
+{
+    edit->invalidateStoredLength();
+    auto len = edit->getLength();
+    auto& ts = edit->tempoSequence;
+    auto bars = std::ceil (ts.toBeats (te::TimePosition() + len).inBeats() / 4.0);
+    return ts.toTime (te::BeatPosition::fromBeats (std::max (1.0, bars) * 4.0)) - te::TimePosition();
+}
+
+juce::Result Project::exportWav (const juce::File& f, bool loopOnly)
+{
+    auto& transport = edit->getTransport();
+    transport.stop (false, true);
+
+    te::TimeRange range;
+    if (loopOnly && ! transport.getLoopRange().isEmpty())
+        range = transport.getLoopRange();
+    else
+        range = { te::TimePosition(), getSongLength() };
+
+    if (range.isEmpty())
+        return juce::Result::fail (juce::String::fromUTF8 ("O projeto está vazio."));
+
+    juce::WavAudioFormat wav;
+    te::Renderer::Parameters params (*edit);
+    params.destFile = f.withFileExtension (".wav");
+    params.audioFormat = &wav;
+    params.bitDepth = 24;
+    params.time = range;
+    params.endAllowance = 2s;
+    params.usePlugins = true;
+    params.useMasterPlugins = true;
+    params.canRenderInMono = false;
+    params.checkNodesForAudio = false;
+
+    // Render every track
+    juce::BigInteger tracks;
+    tracks.setRange (0, te::getAllTracks (*edit).size(), true);
+    params.tracksToDo = tracks;
+
+    params.destFile.deleteFile();
+    auto result = te::Renderer::renderToFile ("Exportar", params);
+
+    if (! result.existsAsFile())
+        return juce::Result::fail (juce::String::fromUTF8 ("A exportação falhou."));
+
+    return juce::Result::ok();
+}
+
+//==============================================================================
+juce::String Project::nextTrackName (const juce::String& base)
+{
+    return base + " " + juce::String (++trackCounter);
+}
+
+te::AudioTrack* Project::insertTrack (const juce::String& name, TrackKind kind)
+{
+    auto track = edit->insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (*edit), nullptr, true);
+    if (track == nullptr)
+        return nullptr;
+
+    track->setName (name);
+    track->state.setProperty (kindProperty, getTrackKindName (kind), nullptr);
+
+    static const juce::Colour palette[] = {
+        juce::Colour (0xffff7a59), juce::Colour (0xff4fc3f7), juce::Colour (0xff9ccc65),
+        juce::Colour (0xffffca28), juce::Colour (0xffba68c8), juce::Colour (0xff4db6ac),
+        juce::Colour (0xfff06292), juce::Colour (0xff7986cb)
+    };
+    track->setColour (palette[(getTracks().size() - 1) % juce::numElementsInArray (palette)]);
+    return track.get();
+}
+
+te::AudioTrack* Project::addInstrumentTrack (const juce::String& name)
+{
+    auto track = insertTrack (name.isNotEmpty() ? name : nextTrackName ("Instrumento"), TrackKind::instrument);
+    if (track == nullptr)
+        return nullptr;
+
+    if (auto synth = edit->getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}))
+    {
+        track->pluginList.insertPlugin (synth, 0, nullptr);
+        if (auto fourOsc = dynamic_cast<te::FourOscPlugin*> (synth.get()))
+            SynthPresets::apply (*fourOsc, SynthPresets::defaultPreset);
+    }
+
+    return track;
+}
+
+te::AudioTrack* Project::addDrumTrack (const juce::String& name)
+{
+    auto track = insertTrack (name.isNotEmpty() ? name : nextTrackName ("Bateria"), TrackKind::drums);
+    if (track == nullptr)
+        return nullptr;
+
+    auto clip = addStepClip (*track, 0_bp, 16_bd);
+
+    if (auto plugin = edit->getPluginCache().createNewPlugin (te::SamplerPlugin::xmlTypeName, {}))
+    {
+        track->pluginList.insertPlugin (plugin, 0, nullptr);
+
+        if (auto sampler = dynamic_cast<te::SamplerPlugin*> (plugin.get()))
+        {
+            auto sounds = DrumKit::getOrCreate (DrumKit::getDefaultDirectory());
+
+            for (int i = 0; i < sounds.size(); ++i)
+            {
+                const auto& s = sounds.getReference (i);
+                sampler->addSound (s.file.getFullPathName(), s.name, 0.0, 0.0, 0.0f);
+                sampler->setSoundParams (sampler->getNumSounds() - 1, s.noteNumber, s.noteNumber, s.noteNumber);
+
+                if (clip != nullptr && i < clip->getChannels().size())
+                {
+                    auto ch = clip->getChannels()[i];
+                    ch->name = s.name;
+                    ch->noteNumber = s.noteNumber;
+                }
+            }
+        }
+    }
+
+    return track;
+}
+
+te::AudioTrack* Project::addAudioTrack (const juce::String& name)
+{
+    return insertTrack (name.isNotEmpty() ? name : nextTrackName (juce::String::fromUTF8 ("Áudio")), TrackKind::audio);
+}
+
+void Project::deleteTrack (te::AudioTrack& t)
+{
+    if (midiTargetID == t.itemID)
+        midiTargetID = {};
+
+    edit->deleteTrack (&t);
+}
+
+juce::Array<te::AudioTrack*> Project::getTracks() const
+{
+    return edit != nullptr ? te::getAudioTracks (*edit) : juce::Array<te::AudioTrack*>();
+}
+
+//==============================================================================
+te::MidiClip* Project::addMidiClip (te::AudioTrack& track, te::BeatPosition start, te::BeatDuration length)
+{
+    auto& ts = edit->tempoSequence;
+    te::TimeRange range (ts.toTime (start), ts.toTime (start + length));
+    auto clip = track.insertMIDIClip ("MIDI", range, nullptr);
+    return clip.get();
+}
+
+te::StepClip* Project::addStepClip (te::AudioTrack& track, te::BeatPosition start, te::BeatDuration length)
+{
+    auto& ts = edit->tempoSequence;
+    te::TimeRange range (ts.toTime (start), ts.toTime (start + length));
+
+    auto clip = dynamic_cast<te::StepClip*> (track.insertNewClip (te::TrackItem::Type::step, juce::String::fromUTF8 ("Padrão"), range, nullptr));
+    if (clip == nullptr)
+        return nullptr;
+
+    // One 16-step bar, looped across the clip
+    auto pattern = clip->getPattern (0);
+    pattern.setNumNotes (16);
+    pattern.setNoteLength (0.25_bd);
+    clip->setLoopRangeBeats (te::BeatRange (0_bp, 4_bd));
+
+    // A drum track already has its kit: name the rows after it
+    if (track.pluginList.findFirstPluginOfType<te::SamplerPlugin>() != nullptr)
+    {
+        auto sounds = DrumKit::getOrCreate (DrumKit::getDefaultDirectory());
+        for (int i = 0; i < std::min (sounds.size(), clip->getChannels().size()); ++i)
+        {
+            clip->getChannels()[i]->name = sounds[i].name;
+            clip->getChannels()[i]->noteNumber = sounds[i].noteNumber;
+        }
+    }
+
+    return clip;
+}
+
+te::WaveAudioClip* Project::importAudio (te::AudioTrack& track, const juce::File& f, te::TimePosition start)
+{
+    te::AudioFile audioFile (engine, f);
+    if (! audioFile.isValid())
+        return nullptr;
+
+    auto clip = track.insertWaveClip (f.getFileNameWithoutExtension(), f,
+                                      { { start, te::TimeDuration::fromSeconds (audioFile.getLength()) }, {} }, false);
+    return clip.get();
+}
+
+te::Clip* Project::addDefaultClip (te::AudioTrack& track, te::BeatPosition start)
+{
+    switch (getTrackKind (track))
+    {
+        case TrackKind::drums:      return addStepClip (track, start, 16_bd);
+        case TrackKind::instrument: return addMidiClip (track, start, 16_bd);
+        case TrackKind::audio:      break;
+    }
+    return nullptr;
+}
+
+te::Clip* Project::duplicateClip (te::Clip& clip)
+{
+    auto track = dynamic_cast<te::ClipTrack*> (clip.getTrack());
+    if (track == nullptr)
+        return nullptr;
+
+    auto newState = clip.state.createCopy();
+    te::EditItemID::remapIDs (newState, nullptr, *edit);
+
+    auto pos = clip.getPosition();
+    auto newPos = pos;
+    newPos.time = pos.time + pos.getLength();
+
+    if (auto newClip = track->insertClipWithState (newState))
+    {
+        newClip->setPosition (newPos);
+        return newClip;
+    }
+
+    return nullptr;
+}
+
+void Project::deleteClip (te::Clip& clip)
+{
+    clip.removeFromParent();
+}
+
+//==============================================================================
+te::Plugin* Project::addEffect (te::AudioTrack& track, const juce::String& xmlTypeName)
+{
+    auto plugin = edit->getPluginCache().createNewPlugin (xmlTypeName, {});
+    if (plugin == nullptr)
+        return nullptr;
+
+    // Effects go after the instrument and before the volume/meter plugins
+    int index = track.pluginList.size();
+    if (auto vol = track.getVolumePlugin())
+        index = track.pluginList.indexOf (vol);
+
+    track.pluginList.insertPlugin (plugin, index, nullptr);
+    return plugin.get();
+}
+
+juce::Array<te::Plugin*> Project::getUserPlugins (te::AudioTrack& track) const
+{
+    juce::Array<te::Plugin*> result;
+    for (auto p : track.pluginList.getPlugins())
+        if (p != track.getVolumePlugin() && p != track.getLevelMeterPlugin())
+            result.add (p);
+    return result;
+}
+
+//==============================================================================
+double Project::getBpm() const
+{
+    return edit->tempoSequence.getTempos()[0]->getBpm();
+}
+
+void Project::setBpm (double bpm)
+{
+    edit->tempoSequence.getTempos()[0]->setBpm (juce::jlimit (20.0, 300.0, bpm));
+}
+
+bool Project::isMetronomeOn() const          { return edit->clickTrackEnabled.get(); }
+void Project::setMetronome (bool on)         { edit->clickTrackEnabled = on; }
+bool Project::isLooping() const              { return edit->getTransport().looping.get(); }
+void Project::setLooping (bool on)           { edit->getTransport().looping = on; }
+
+void Project::setLoopRangeBars (int startBar, int numBars)
+{
+    auto& ts = edit->tempoSequence;
+    edit->getTransport().setLoopRange ({ ts.toTime (te::BeatPosition::fromBeats (startBar * 4.0)),
+                                         ts.toTime (te::BeatPosition::fromBeats ((startBar + numBars) * 4.0)) });
+}
+
+te::BeatPosition Project::snapBeat (te::BeatPosition b, double gridBeats) const
+{
+    if (gridBeats <= 0.0)
+        return b;
+    return te::BeatPosition::fromBeats (std::round (b.inBeats() / gridBeats) * gridBeats);
+}
+
+//==============================================================================
+void Project::routeMidiInputsTo (te::AudioTrack* track)
+{
+    if (edit == nullptr)
+        return;
+
+    for (auto instance : edit->getAllInputDevices())
+    {
+        if (instance->getInputDevice().getDeviceType() != te::InputDevice::physicalMidiDevice
+            && instance->getInputDevice().getDeviceType() != te::InputDevice::virtualMidiDevice)
+            continue;
+
+        if (track != nullptr)
+        {
+            [[maybe_unused]] auto res = instance->setTarget (track->itemID, true, nullptr, 0);
+        }
+        else
+        {
+            for (auto t : instance->getTargets())
+                [[maybe_unused]] auto res = instance->removeTarget (t, nullptr);
+        }
+    }
+
+    midiTargetID = track != nullptr ? track->itemID : te::EditItemID();
+    edit->restartPlayback();
+}
+
+void Project::setTrackArmed (te::AudioTrack& track, bool arm)
+{
+    for (auto instance : edit->getAllInputDevices())
+        if (te::isOnTargetTrack (*instance, track, 0))
+            instance->setRecordingEnabled (track.itemID, arm);
+}
+
+bool Project::isTrackArmed (te::AudioTrack& track) const
+{
+    for (auto instance : edit->getAllInputDevices())
+        if (te::isOnTargetTrack (*instance, track, 0) && instance->isRecordingEnabled (track.itemID))
+            return true;
+    return false;
+}
+
+void Project::routeAudioInputTo (te::AudioTrack* track)
+{
+    for (auto instance : edit->getAllInputDevices())
+    {
+        if (instance->getInputDevice().getDeviceType() != te::InputDevice::waveDevice)
+            continue;
+
+        if (track != nullptr)
+        {
+            [[maybe_unused]] auto res = instance->setTarget (track->itemID, false, nullptr, 0);
+        }
+    }
+    edit->restartPlayback();
+}
+
+te::MidiInputDevice* Project::getOnScreenKeyboardDevice() const
+{
+    for (auto& d : engine.getDeviceManager().getMidiInDevices())
+        if (d->getName() == onScreenKeyboardName)
+            return d.get();
+    return nullptr;
+}
+}
+
+namespace imp
+{
+te::AudioTrack* Project::getMidiTargetTrack() const
+{
+    return edit != nullptr && midiTargetID.isValid() ? te::findAudioTrackForID (*edit, midiTargetID) : nullptr;
+}
+}
+
+namespace imp
+{
+te::LevelMeterPlugin* Project::getMasterMeter() const
+{
+    return edit != nullptr ? edit->getMasterPluginList().findFirstPluginOfType<te::LevelMeterPlugin>() : nullptr;
+}
+}
+
+namespace imp
+{
+void Project::refreshMidiInputs()
+{
+    if (edit == nullptr) return;
+    for (auto& midiIn : engine.getDeviceManager().getMidiInDevices())
+    {
+        midiIn->setMonitorMode (te::InputDevice::MonitorMode::on);
+        midiIn->setEnabled (true);
+    }
+    edit->getTransport().ensureContextAllocated();
+    routeMidiInputsTo (getMidiTargetTrack());
+}
+}

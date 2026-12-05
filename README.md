@@ -1,0 +1,95 @@
+# Imp
+
+Imp é um DAW (estação de produção musical) de código aberto para **macOS e Windows** (e Linux), feito em C++ com [JUCE](https://juce.com) e [Tracktion Engine](https://github.com/Tracktion/tracktion_engine). A ideia é ter o essencial de FL Studio e Ableton num app simples e gratuito.
+
+## O que já funciona
+
+- **Linha do tempo** com faixas e clipes: criar (clique duplo), mover, mudar o tamanho, duplicar, apagar, levar para outra faixa, zoom e rolagem.
+- **Três tipos de faixa**: instrumento (sintetizador), bateria (step sequencer com kit próprio) e áudio (importar ou gravar).
+- **Piano roll**: criar, mover, esticar e apagar notas; grade de 1/4 a 1/32 e tercinas; quantizar; linha de velocidade; preview do som ao editar.
+- **Step sequencer** estilo FL Studio: 8, 16 ou 32 passos, pintar arrastando, intensidade com a roda do mouse, trocar o som de cada linha por qualquer sample.
+- **Sintetizador 4OSC** com 7 presets (Pad, Baixo, Lead, Pluck, Órgão, Supersaw...), forma de onda por oscilador, filtro, modo de vozes e todos os parâmetros em knobs.
+- **Kit de bateria** gerado pelo próprio app (bumbo, caixa, palmas, chimbal, tom, aro, prato), sem samples de terceiros.
+- **Efeitos**: equalizador, compressor, reverb, delay, chorus, phaser, filtro e pitch shift, com knobs e ordem ajustável.
+- **Plugins VST3 e AU** de terceiros (menu Plugins > Procurar plugins), com janela própria do plugin.
+- **Mixer** com volume, pan, mute, solo e medidores por faixa e no master.
+- **Teclado MIDI**: qualquer teclado USB/MIDI toca a faixa selecionada; também há um teclado na tela (dá para tocar com o teclado do computador).
+- **Gravação** de MIDI e áudio nas faixas armadas (botão R da faixa + Gravar).
+- **Transporte**: play, stop, gravar, loop (arraste na régua), metrônomo, BPM.
+- **Salvar e abrir** projetos (`.impdaw`), desfazer/refazer, arquivos recentes.
+- **Exportar** a música inteira ou só o loop em WAV 24 bits.
+
+## Baixar
+
+Cada envio para `main` gera os apps na aba **Actions** do GitHub (artefatos `Imp-macOS`, `Imp-Windows`, `Imp-Linux`). Versões marcadas com tag `v*` aparecem em **Releases**.
+
+No macOS o app ainda não é assinado pela Apple. Na primeira vez, clique com o botão direito em `Imp.app` e escolha **Abrir**, ou rode:
+
+```sh
+xattr -dr com.apple.quarantine /caminho/para/Imp.app
+```
+
+## Compilar
+
+Requisitos: CMake 3.22+, um compilador C++20 e Git.
+
+- **macOS**: Xcode (ou as Command Line Tools) e, de preferência, Ninja (`brew install cmake ninja`).
+- **Windows**: Visual Studio 2022 com "Desenvolvimento para desktop com C++".
+- **Linux**: veja a lista de pacotes em `.github/workflows/build.yml`.
+
+```sh
+git clone https://github.com/jpmvale/imp-daw.git
+cd imp-daw
+git config --global url."https://github.com/".insteadOf "git@github.com:"   # o JUCE é submódulo via SSH
+git submodule update --init --recursive --depth 1
+
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+```
+
+O app fica em `build/Imp_artefacts/Release/` (`Imp.app` no Mac, `Imp.exe` no Windows). A primeira compilação leva alguns minutos por causa do JUCE e do Tracktion.
+
+Testes automáticos (sem interface, renderizam áudio de verdade):
+
+```sh
+./build/ImpTests_artefacts/Release/ImpTests
+```
+
+## Atalhos
+
+| Tecla | Ação |
+| --- | --- |
+| Espaço | Tocar / pausar |
+| Home | Voltar ao início |
+| R | Gravar |
+| L | Loop |
+| M | Metrônomo |
+| 1 a 4 | Piano roll, step sequencer, mixer, instrumento e efeitos |
+| Cmd/Ctrl + Z, Shift + Z | Desfazer, refazer |
+| Cmd/Ctrl + D | Duplicar clipe |
+| Delete | Apagar clipe ou nota |
+| Cmd/Ctrl + S, O, N | Salvar, abrir, novo |
+| Cmd/Ctrl + E | Exportar WAV |
+| Cmd/Ctrl + T | Nova faixa |
+
+Na linha do tempo, segure Alt para mover sem o ímã da grade. Ctrl/Cmd + roda do mouse dá zoom.
+
+## Estrutura
+
+```
+src/model   Projeto, faixas, clipes, kit de bateria, presets (sem interface; testado em tests/)
+src/ui      Interface: transporte, linha do tempo, piano roll, step sequencer, mixer, efeitos
+tests       Testes que criam projetos, renderizam WAV e conferem o resultado
+libs        Tracktion Engine (submódulo), que traz o JUCE
+```
+
+## Próximos passos
+
+- Automação de parâmetros desenhada na linha do tempo
+- Session View (clipes ao vivo, estilo Ableton)
+- Time-stretch e warp de áudio
+- Versão web "lite"
+
+## Licença
+
+Imp é distribuído sob a [GNU AGPL v3](LICENSE.md). O JUCE é usado sob a AGPLv3 e o Tracktion Engine sob a GPLv3, ambas compatíveis.

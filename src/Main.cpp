@@ -1,0 +1,116 @@
+#include <JuceHeader.h>
+#include "model/Project.h"
+#include "ui/MainComponent.h"
+#include "ui/PluginWindow.h"
+#include "ui/Theme.h"
+
+namespace imp
+{
+class MainWindow : public juce::DocumentWindow
+{
+public:
+    MainWindow (te::Engine& engine, Project& project)
+        : DocumentWindow ("Imp", Colours::background, DocumentWindow::allButtons)
+    {
+        setUsingNativeTitleBar (true);
+        main = new MainComponent (engine, project);
+        setContentOwned (main, true);
+
+       #if JUCE_MAC
+        juce::MenuBarModel::setMacMainMenu (main);
+       #else
+        setMenuBar (main);
+       #endif
+
+        setResizable (true, true);
+        setResizeLimits (900, 600, 10000, 10000);
+        auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt();
+        centreWithSize (std::min (1500, area.getWidth() - 40), std::min (950, area.getHeight() - 60));
+        setVisible (true);
+        setName ("Imp - " + project.getName());
+        main->grabKeyboardFocus();
+    }
+
+    ~MainWindow() override
+    {
+       #if JUCE_MAC
+        juce::MenuBarModel::setMacMainMenu (nullptr);
+       #else
+        setMenuBar (nullptr);
+       #endif
+    }
+
+    void closeButtonPressed() override
+    {
+        juce::JUCEApplication::getInstance()->systemRequestedQuit();
+    }
+
+    MainComponent* main = nullptr;
+};
+
+class Application : public juce::JUCEApplication
+{
+public:
+    const juce::String getApplicationName() override    { return "Imp"; }
+    const juce::String getApplicationVersion() override { return ProjectInfo::versionString; }
+    bool moreThanOneInstanceAllowed() override          { return false; }
+
+    void initialise (const juce::String& commandLine) override
+    {
+        juce::LookAndFeel::setDefaultLookAndFeel (&theme);
+
+        engine = std::make_unique<te::Engine> ("Imp", std::make_unique<AppBehaviour>(), nullptr);
+
+        // The on-screen keyboard is a virtual MIDI input like any hardware keyboard
+        auto& dm = engine->getDeviceManager();
+        {
+            bool found = false;
+            for (auto& d : dm.getMidiInDevices())
+                found = found || d->getName() == Project::onScreenKeyboardName;
+            if (! found)
+                dm.createVirtualMidiDevice (Project::onScreenKeyboardName);
+        }
+
+        project = std::make_unique<Project> (*engine);
+
+        auto file = juce::File::getCurrentWorkingDirectory().getChildFile (commandLine.unquoted().trim());
+        if (commandLine.isNotEmpty() && file.existsAsFile() && project->load (file).wasOk())
+            {}
+        else
+            project->createNew (true);
+
+        window = std::make_unique<MainWindow> (*engine, *project);
+    }
+
+    void shutdown() override
+    {
+        window = nullptr;
+        project = nullptr;
+        engine = nullptr;
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+    }
+
+    void systemRequestedQuit() override
+    {
+        if (window != nullptr && window->main != nullptr)
+            window->main->confirmDiscardChanges ([] { juce::JUCEApplication::quit(); });
+        else
+            quit();
+    }
+
+    void anotherInstanceStarted (const juce::String& commandLine) override
+    {
+        auto f = juce::File (commandLine.unquoted().trim());
+        if (f.existsAsFile() && window != nullptr && window->main != nullptr)
+            window->main->confirmDiscardChanges ([this, f] { window->main->openProjectFile (f); });
+    }
+
+private:
+    Theme theme;
+    std::unique_ptr<te::Engine> engine;
+    std::unique_ptr<Project> project;
+    std::unique_ptr<MainWindow> window;
+};
+}
+
+START_JUCE_APPLICATION (imp::Application)

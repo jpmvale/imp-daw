@@ -1,0 +1,167 @@
+#include "ui/TransportBar.h"
+#include "ui/Theme.h"
+#include "ui/Strings.h"
+
+namespace imp
+{
+static juce::Path makeTriangle()
+{
+    juce::Path p; p.addTriangle (0, 0, 0, 10, 9, 5); return p;
+}
+
+TransportBar::TransportBar (AppState& s) : state (s)
+{
+    playButton.setButtonText ("Play");
+    stopButton.setButtonText ("Stop");
+    recordButton.setButtonText ("Gravar");
+
+    for (auto* b : { &toStartButton, &playButton, &stopButton, &recordButton, &loopButton, &metronomeButton, &settingsButton })
+        addAndMakeVisible (b);
+
+    toStartButton.setTooltip ("Voltar ao início (Home)"_u);
+    playButton.setTooltip ("Tocar / pausar (Espaço)"_u);
+    recordButton.setTooltip ("Gravar nas faixas armadas (R)"_u);
+    loopButton.setTooltip ("Repetir o trecho marcado na régua (L)"_u);
+    metronomeButton.setTooltip ("Clique do metrônomo (M)"_u);
+
+    loopButton.setClickingTogglesState (true);
+    metronomeButton.setClickingTogglesState (true);
+    recordButton.setColour (juce::TextButton::buttonOnColourId, Colours::record);
+    playButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff66bb6a));
+
+    toStartButton.onClick = [this] { state.project.getTransport().setPosition (te::TimePosition()); };
+    playButton.onClick = [this]
+    {
+        auto& t = state.project.getTransport();
+        if (t.isPlaying()) t.stop (false, false);
+        else               t.play (false);
+    };
+    stopButton.onClick = [this]
+    {
+        auto& t = state.project.getTransport();
+        if (t.isPlaying()) t.stop (false, false);
+        else               t.setPosition (te::TimePosition());
+    };
+    recordButton.onClick = [this]
+    {
+        auto& t = state.project.getTransport();
+        if (t.isRecording()) t.stop (false, false);
+        else                 t.record (false, true);
+    };
+    loopButton.onClick = [this] { state.project.setLooping (loopButton.getToggleState()); };
+    metronomeButton.onClick = [this] { state.project.setMetronome (metronomeButton.getToggleState()); };
+    settingsButton.onClick = [this] { if (onSettings) onSettings(); };
+
+    bpmSlider.setSliderStyle (juce::Slider::IncDecButtons);
+    bpmSlider.setIncDecButtonsMode (juce::Slider::incDecButtonsDraggable_Vertical);
+    bpmSlider.setRange (20.0, 300.0, 1.0);
+    bpmSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 50, 24);
+    bpmSlider.onValueChange = [this] { state.project.setBpm (bpmSlider.getValue()); };
+    addAndMakeVisible (bpmSlider);
+
+    bpmLabel.setText ("BPM", juce::dontSendNotification);
+    bpmLabel.setColour (juce::Label::textColourId, Colours::textDim);
+    addAndMakeVisible (bpmLabel);
+
+    for (auto* l : { &positionLabel, &timeLabel })
+    {
+        l->setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 20.0f, juce::Font::bold));
+        l->setJustificationType (juce::Justification::centred);
+        l->setColour (juce::Label::textColourId, Colours::accent);
+        addAndMakeVisible (l);
+    }
+    timeLabel.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain));
+    timeLabel.setColour (juce::Label::textColourId, Colours::textDim);
+
+    nameLabel.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+    nameLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (nameLabel);
+
+    refresh();
+    startTimerHz (30);
+}
+
+void TransportBar::refresh()
+{
+    bpmSlider.setValue (state.project.getBpm(), juce::dontSendNotification);
+    loopButton.setToggleState (state.project.isLooping(), juce::dontSendNotification);
+    metronomeButton.setToggleState (state.project.isMetronomeOn(), juce::dontSendNotification);
+    nameLabel.setText (state.project.getName() + (state.edit().hasChangedSinceSaved() ? " *" : ""), juce::dontSendNotification);
+    updateButtons();
+}
+
+void TransportBar::updateButtons()
+{
+    auto& t = state.project.getTransport();
+    playButton.setToggleState (t.isPlaying(), juce::dontSendNotification);
+    playButton.setButtonText (t.isPlaying() ? "Pausar" : "Play");
+    recordButton.setToggleState (t.isRecording(), juce::dontSendNotification);
+}
+
+void TransportBar::timerCallback()
+{
+    auto& t = state.project.getTransport();
+    auto pos = t.getPosition();
+    auto& ts = state.edit().tempoSequence;
+    auto beats = ts.toBeats (pos).inBeats();
+    const int bar = (int) std::floor (beats / 4.0) + 1;
+    const int beat = (int) std::floor (std::fmod (beats, 4.0)) + 1;
+    const int sixteenth = (int) std::floor (std::fmod (beats * 4.0, 4.0)) + 1;
+
+    positionLabel.setText (juce::String::formatted ("%03d . %d . %d", bar, beat, sixteenth), juce::dontSendNotification);
+
+    const double secs = pos.inSeconds();
+    timeLabel.setText (juce::String::formatted ("%02d:%06.3f", (int) secs / 60, std::fmod (secs, 60.0)), juce::dontSendNotification);
+
+    if (! bpmSlider.isMouseButtonDown() && std::abs (bpmSlider.getValue() - state.project.getBpm()) > 0.001)
+        bpmSlider.setValue (state.project.getBpm(), juce::dontSendNotification);
+
+    loopButton.setToggleState (state.project.isLooping(), juce::dontSendNotification);
+    metronomeButton.setToggleState (state.project.isMetronomeOn(), juce::dontSendNotification);
+    nameLabel.setText (state.project.getName() + (state.edit().hasChangedSinceSaved() ? " *" : ""), juce::dontSendNotification);
+    updateButtons();
+}
+
+void TransportBar::paint (juce::Graphics& g)
+{
+    g.fillAll (Colours::panel);
+    g.setColour (Colours::outline);
+    g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
+
+    auto display = positionLabel.getBounds().getUnion (timeLabel.getBounds()).expanded (6, 4).toFloat();
+    g.setColour (Colours::background);
+    g.fillRoundedRectangle (display, 6.0f);
+
+    g.setColour (Colours::accent);
+    g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
+    g.drawText ("imp", 12, 0, 60, getHeight(), juce::Justification::centredLeft);
+}
+
+void TransportBar::resized()
+{
+    auto r = getLocalBounds().reduced (8, 10);
+    r.removeFromLeft (60);
+
+    auto button = [&r] (juce::Component& c, int w) { c.setBounds (r.removeFromLeft (w)); r.removeFromLeft (4); };
+    button (toStartButton, 36);
+    button (playButton, 70);
+    button (stopButton, 56);
+    button (recordButton, 70);
+    r.removeFromLeft (12);
+
+    auto display = r.removeFromLeft (170);
+    positionLabel.setBounds (display.removeFromTop (display.getHeight() * 3 / 5));
+    timeLabel.setBounds (display);
+    r.removeFromLeft (16);
+
+    button (bpmLabel, 36);
+    button (bpmSlider, 110);
+    r.removeFromLeft (8);
+    button (loopButton, 56);
+    button (metronomeButton, 96);
+
+    settingsButton.setBounds (r.removeFromRight (100));
+    r.removeFromRight (8);
+    nameLabel.setBounds (r);
+}
+}

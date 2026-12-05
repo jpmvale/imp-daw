@@ -1,0 +1,117 @@
+#pragma once
+#include <JuceHeader.h>
+#include "model/DrumKit.h"
+
+namespace imp
+{
+    namespace te = tracktion;
+
+    /** What a track is for. Stored on the track's state so it survives save/load. */
+    enum class TrackKind { instrument, drums, audio };
+
+    TrackKind getTrackKind (const te::AudioTrack&);
+    juce::String getTrackKindName (TrackKind);
+
+    /** The built-in effects offered in the UI: display name + Tracktion type name. */
+    struct EffectType { juce::String displayName, xmlTypeName; };
+    const std::vector<EffectType>& getBuiltInEffects();
+
+    /** Owns the Edit (the song) and implements every editing operation the UI uses,
+        so the same logic can be exercised headlessly from the tests. */
+    class Project
+    {
+    public:
+        explicit Project (te::Engine&);
+        ~Project();
+
+        te::Engine& engine;
+
+        te::Edit& getEdit() const noexcept           { jassert (edit != nullptr); return *edit; }
+        te::TransportControl& getTransport() const   { return edit->getTransport(); }
+        juce::UndoManager& getUndoManager() const     { return edit->getUndoManager(); }
+
+        //==============================================================================
+        // File handling
+        void createNew (bool withDemoContent = true);
+        juce::Result load (const juce::File&);
+        juce::Result save();
+        juce::Result saveAs (const juce::File&);
+        juce::File getFile() const                    { return file; }
+        bool hasFile() const                          { return file != juce::File(); }
+        juce::String getName() const;
+
+        /** Renders the whole song (or the loop range if loopOnly) to a WAV file. */
+        juce::Result exportWav (const juce::File&, bool loopOnly = false);
+
+        static constexpr const char* fileExtension = ".impdaw";
+
+        /** Called after a new Edit has been created/loaded, so UI can rebuild. */
+        std::function<void()> onEditChanged;
+
+        //==============================================================================
+        // Tracks
+        te::AudioTrack* addInstrumentTrack (const juce::String& name = {});
+        te::AudioTrack* addDrumTrack (const juce::String& name = {});
+        te::AudioTrack* addAudioTrack (const juce::String& name = {});
+        void deleteTrack (te::AudioTrack&);
+        juce::Array<te::AudioTrack*> getTracks() const;
+
+        //==============================================================================
+        // Clips
+        te::MidiClip* addMidiClip (te::AudioTrack&, te::BeatPosition start, te::BeatDuration length);
+        te::StepClip* addStepClip (te::AudioTrack&, te::BeatPosition start, te::BeatDuration length);
+        te::WaveAudioClip* importAudio (te::AudioTrack&, const juce::File&, te::TimePosition start);
+        te::Clip* addDefaultClip (te::AudioTrack&, te::BeatPosition start);
+        te::Clip* duplicateClip (te::Clip&);
+        void deleteClip (te::Clip&);
+
+        /** Moves the end of the song so it covers every clip plus one bar. */
+        te::TimeDuration getSongLength() const;
+
+        //==============================================================================
+        // Effects / instruments
+        te::Plugin* addEffect (te::AudioTrack&, const juce::String& xmlTypeName);
+        juce::Array<te::Plugin*> getUserPlugins (te::AudioTrack&) const;   // instrument + effects (not volume/meter)
+
+        //==============================================================================
+        // Transport / tempo
+        double getBpm() const;
+        void setBpm (double);
+        bool isMetronomeOn() const;
+        void setMetronome (bool);
+        bool isLooping() const;
+        void setLooping (bool);
+        void setLoopRangeBars (int startBar, int numBars);
+        te::BeatPosition snapBeat (te::BeatPosition, double gridBeats) const;
+
+        //==============================================================================
+        // MIDI input
+        /** Sends every MIDI input (hardware and on-screen keyboard) to this track. */
+        void routeMidiInputsTo (te::AudioTrack*);
+        te::AudioTrack* getMidiTargetTrack() const;
+        void setTrackArmed (te::AudioTrack&, bool);
+        bool isTrackArmed (te::AudioTrack&) const;
+        void routeAudioInputTo (te::AudioTrack*);
+
+        /** Enables all MIDI inputs and re-routes them (call after devices change). */
+        void refreshMidiInputs();
+
+        static constexpr const char* onScreenKeyboardName = "Teclado do Imp";
+        te::MidiInputDevice* getOnScreenKeyboardDevice() const;
+
+        /** A level meter on the master bus (added to every Edit). */
+        te::LevelMeterPlugin* getMasterMeter() const;
+
+    private:
+        std::unique_ptr<te::Edit> edit;
+        juce::File file;
+        te::EditItemID midiTargetID;
+        int trackCounter = 0;
+
+        void setEdit (std::unique_ptr<te::Edit>);
+        void prepareEdit();
+        void addDemoContent();
+        juce::String nextTrackName (const juce::String& base);
+        te::AudioTrack* insertTrack (const juce::String& name, TrackKind);
+    };
+}

@@ -1,0 +1,70 @@
+#pragma once
+#include <JuceHeader.h>
+#include "ui/AppState.h"
+#include "ui/TransportBar.h"
+#include "ui/ArrangementView.h"
+#include "ui/PianoRoll.h"
+#include "ui/StepSequencerView.h"
+#include "ui/MixerView.h"
+#include "ui/DeviceChainView.h"
+
+namespace imp
+{
+    class MainComponent : public juce::Component,
+                          public juce::MenuBarModel,
+                          private juce::ChangeListener
+    {
+    public:
+        MainComponent (te::Engine&, Project&);
+        ~MainComponent() override;
+
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        bool keyPressed (const juce::KeyPress&) override;
+
+        // Menu
+        juce::StringArray getMenuBarNames() override;
+        juce::PopupMenu getMenuForIndex (int, const juce::String&) override;
+        void menuItemSelected (int, int) override {}
+
+        /** Asks to save unsaved changes, then calls `then` unless the user cancelled. */
+        void confirmDiscardChanges (std::function<void()> then);
+
+        void newProject();
+        void openProject();
+        void openProjectFile (const juce::File&);
+        void saveProject (std::function<void (bool)> done = nullptr);
+        void saveProjectAs (std::function<void (bool)> done = nullptr);
+        void exportAudio (bool loopOnly);
+        void showAudioSettings();
+        void showPluginScanner();
+        void addTrackMenu();
+        void importAudio();
+
+    private:
+        te::Engine& engine;
+        Project& project;
+        std::unique_ptr<AppState> state;
+
+        std::unique_ptr<TransportBar> transport;
+        std::unique_ptr<ArrangementView> arrangement;
+        std::unique_ptr<juce::TabbedComponent> tabs;
+        std::unique_ptr<juce::MidiKeyboardComponent> keyboard;
+        juce::MidiKeyboardState fallbackKeyboardState;
+        juce::StretchableLayoutManager layout;
+        std::unique_ptr<juce::StretchableLayoutResizerBar> divider;
+        juce::TooltipWindow tooltips { this, 600 };
+        std::shared_ptr<juce::FileChooser> chooser;
+
+        PianoRoll* pianoRoll = nullptr;
+        StepSequencerView* stepSeq = nullptr;
+        enum Tab { pianoRollTab, stepSeqTab, mixerTab, devicesTab };
+
+        void buildViews();
+        void deleteSelection();
+        void changeListenerCallback (juce::ChangeBroadcaster*) override;
+        juce::File getDefaultProjectFolder() const;
+        void addRecentFile (const juce::File&);
+        juce::StringArray getRecentFiles() const;
+    };
+}
