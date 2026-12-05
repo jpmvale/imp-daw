@@ -13,6 +13,7 @@
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
 #include "model/MidiEdit.h"
+#include "model/Timeline.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -1132,6 +1133,72 @@ namespace
                 const float held = analyse (engine, out, 2.8, 3.3).rms, after = analyse (engine, out, 3.9, 4.2).rms;
                 check (held > 0.1f && after < 0.01f, "pedal segura a nota e solta ao levantar (" + juce::String (held, 3) + " / " + juce::String (after, 4) + ")");
             }
+        }
+
+        std::cout << "Linha do tempo: compassos, andamento e marcadores" << std::endl;
+        {
+            namespace TL = imp::Timeline;
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setBpm (120.0);
+            auto& edit = p.getEdit();
+
+            check (TL::getBarStartBeat (edit, 2) == 8.0 && TL::getBarAt (edit, 9.0) == 2 && TL::getBeatsPerBar (edit, 0.0) == 4, "4/4: compasso 3 comeca no tempo 8");
+            TL::setTimeSig (edit, 2, 3);   // from bar 3 on: 3/4
+            check (TL::getTimeSigChanges (edit).size() == 2 && TL::getBeatsPerBar (edit, 9.0) == 3, "mudanca para 3/4 no compasso 3");
+            check (TL::getBarStartBeat (edit, 3) == 11.0 && TL::getBarStartBeat (edit, 4) == 14.0 && TL::getBarAt (edit, 13.5) == 3,
+                   "compassos de 3 tempos depois da mudanca (" + juce::String (TL::getBarStartBeat (edit, 4)) + ")");
+            auto pos = TL::getPosition (edit, 12.25);
+            check (pos.bar == 3 && pos.beat == 1 && pos.sixteenth == 1, "posicao 4.2.2 no 3/4");
+            check (TL::snapToBar (edit, 12.0) == 11.0 && TL::snapToBar (edit, 13.0) == 14.0, "encaixar no compasso respeita o 3/4");
+            TL::setTimeSig (edit, 2, 4);
+            check (TL::getTimeSigChanges (edit).size() == 2 && TL::getBeatsPerBar (edit, 9.0) == 4, "mudar a formula que ja existe");
+            TL::removeTimeSig (edit, 1);
+            check (TL::getTimeSigChanges (edit).size() == 1 && TL::getBarStartBeat (edit, 4) == 16.0, "tirar a mudanca de formula");
+
+            // Tempo changes: a jump to 60 BPM at bar 3 makes the rest take twice as long
+            TL::setTempoChange (edit, 8.0, 60.0, false);
+            auto& ts = edit.tempoSequence;
+            check (TL::getTempoChanges (edit).size() == 2 && std::abs (ts.toTime (te::BeatPosition::fromBeats (12.0)).inSeconds() - 8.0) < 1.0e-6
+                   && TL::getBpmAt (edit, 10.0) == 60.0 && TL::getBpmAt (edit, 2.0) == 120.0, "mudanca de andamento no compasso 3 (4 s + 4 s)");
+            TL::setTempoChange (edit, 0.0, 120.0, true);   // ramp from 120 down to 60
+            const double mid = TL::getBpmAt (edit, 4.0);
+            check (TL::getTempoChanges (edit)[0].ramp && mid < 115.0 && mid > 65.0, "rampa de andamento (" + juce::String (mid, 1) + " BPM no meio)");
+            TL::removeTempoChange (edit, 1);
+            TL::removeTempoChange (edit, 0);
+            check (TL::getTempoChanges (edit).size() == 1, "a primeira mudanca (inicio) fica");
+            TL::setTempoChange (edit, 0.0, 120.0, false);
+
+            // Markers
+            check (TL::getMarkers (edit).empty() && TL::suggestMarkerName (edit) == "Intro", "sem marcadores, sugere Intro");
+            auto verse = TL::addMarker (edit, 16.0, TL::suggestMarkerName (edit));
+            TL::addMarker (edit, 0.0, "Intro");
+            check (TL::suggestMarkerName (edit) == "Verso", "segunda sugestao");
+            TL::renameMarker (edit, verse, "Verso");
+            TL::addMarker (edit, 48.0, juce::String::fromUTF8 ("Refrão"));
+            auto markers = TL::getMarkers (edit);
+            check (markers.size() == 3 && markers[0].name == "Intro" && markers[1].name == "Verso" && markers[1].beat == 16.0, "marcadores em ordem");
+            check (TL::getNextMarkerBeat (edit, 16.0) == 48.0 && TL::getPreviousMarkerBeat (edit, 20.0) == 16.0
+                   && TL::getNextMarkerBeat (edit, 50.0) < 0.0, "ir para o proximo/anterior");
+            check (TL::getSectionAt (edit, 20.0, 64.0) == juce::Range<double> (16.0, 48.0) && TL::getSectionAt (edit, 50.0, 64.0) == juce::Range<double> (48.0, 64.0),
+                   "secao de um marcador ate o proximo");
+            TL::moveMarker (edit, verse, 24.0);
+            check (TL::getMarkers (edit)[1].beat == 24.0, "mover marcador");
+            p.getUndoManager().beginNewTransaction();
+            TL::removeMarker (edit, verse);
+            check (TL::getMarkers (edit).size() == 2, "apagar marcador");
+            p.getUndoManager().undo();
+            check (TL::getMarkers (edit).size() == 3, "desfazer volta o marcador");
+
+            auto dir = tmp.getChildFile ("linha");
+            dir.createDirectory();
+            auto file = dir.getChildFile ("linha.impdaw");
+            TL::setTimeSig (edit, 4, 3);
+            TL::setTempoChange (edit, 16.0, 90.0, false);
+            check (p.saveAs (file).wasOk(), "salvar com marcadores e andamentos");
+            imp::Project q (engine);
+            check (q.load (file).wasOk() && TL::getMarkers (q.getEdit()).size() == 3 && TL::getTempoChanges (q.getEdit()).size() == 2
+                   && TL::getTimeSigChanges (q.getEdit()).size() == 2 && TL::getBeatsPerBar (q.getEdit(), 17.0) == 3, "tudo volta ao abrir");
         }
 
         std::cout << "Grooves, progressoes e loops" << std::endl;

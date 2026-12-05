@@ -80,6 +80,8 @@ namespace imp
     };
 
     /** Bar numbers, playhead and loop range. Click to move the playhead, drag to set the loop. */
+    /** Bar numbers, loop/punch region, and on top a strip with section markers,
+        tempo changes and time-signature changes. */
     class TimeRuler : public juce::Component
     {
     public:
@@ -88,10 +90,24 @@ namespace imp
         void mouseDown (const juce::MouseEvent&) override;
         void mouseDrag (const juce::MouseEvent&) override;
         void mouseUp (const juce::MouseEvent&) override;
+        void mouseDoubleClick (const juce::MouseEvent&) override;
+        void mouseMove (const juce::MouseEvent&) override;
+
+        static constexpr int stripHeight = 18;
 
     private:
         ArrangementView& view;
         double loopDragStart = -1.0;
+        enum class BadgeKind { marker, tempo, timeSig };
+        struct Badge { juce::Rectangle<float> area; BadgeKind kind; int index; juce::ValueTree marker; };
+        std::vector<Badge> badges;   // filled by paint
+        juce::ValueTree draggingMarker;
+        bool markerMoved = false;
+
+        const Badge* badgeAt (juce::Point<float>) const;
+        void showStripMenu (double beat);
+        void showBadgeMenu (const Badge&);
+        void askTempo (double beat, double current, bool ramp);
     };
 
     class ArrangementView : public juce::Component,
@@ -114,7 +130,7 @@ namespace imp
         AppState& state;
 
         // Geometry helpers (lane coordinates)
-        static constexpr int headerWidth = 210, rulerHeight = 28, trackHeight = 68, laneHeight = 72;
+        static constexpr int headerWidth = 210, rulerHeight = 46, trackHeight = 68, laneHeight = 72;
         double xToBeat (float x) const       { return scrollBeats + x / state.arrangePixelsPerBeat; }
         float beatToX (double beat) const    { return (float) ((beat - scrollBeats) * state.arrangePixelsPerBeat); }
         int trackIndexAtY (int y) const;

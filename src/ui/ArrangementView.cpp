@@ -1,6 +1,7 @@
 #include "ui/ArrangementView.h"
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
+#include "model/Timeline.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Automation.h"
@@ -409,11 +410,15 @@ void TrackLanes::paint (juce::Graphics& g)
     }
 
     // Grid
+    auto& edit = state.edit();
+    int nextBar = Timeline::getBarAt (edit, std::max (0.0, firstBeat));
+    double nextBarBeat = Timeline::getBarStartBeat (edit, nextBar);
     for (double b = std::max (0.0, firstBeat); b <= lastBeat; b += 1.0)
     {
-        const bool bar = std::fmod (b, 4.0) == 0.0;
+        while (nextBarBeat < b - 1.0e-6) nextBarBeat = Timeline::getBarStartBeat (edit, ++nextBar);
+        const bool bar = std::abs (nextBarBeat - b) < 1.0e-6;
         if (! bar && ppb < 10.0) continue;
-        if (bar && ppb < 4.0 && std::fmod (b, 16.0) != 0.0) continue;
+        if (bar && ppb < 4.0 && nextBar % 4 != 0) continue;
         g.setColour (bar ? Colours::gridStrong : Colours::gridWeak);
         g.drawVerticalLine ((int) view.beatToX (b), 0.0f, (float) getHeight());
     }
@@ -944,7 +949,7 @@ void TrackLanes::mouseDoubleClick (const juce::MouseEvent& e)
         return;
     }
 
-    auto bar = std::floor (std::max (0.0, view.xToBeat ((float) e.x)) / 4.0) * 4.0;
+    auto bar = Timeline::getBarStartBeat (state.edit(), Timeline::getBarAt (state.edit(), std::max (0.0, view.xToBeat ((float) e.x))));
     state.edit().getUndoManager().beginNewTransaction();
     if (auto clip = state.project.addDefaultClip (*tracks[index], te::BeatPosition::fromBeats (bar)))
     {
@@ -1116,8 +1121,62 @@ TimeRuler::TimeRuler (ArrangementView& v) : view (v) {}
 void TimeRuler::paint (juce::Graphics& g)
 {
     auto& state = view.state;
+    auto& edit = state.edit();
     g.fillAll (Colours::panel);
 
+    // Top strip: markers, tempo and time-signature changes
+    const float strip = (float) stripHeight;
+    g.setColour (Colours::background.withAlpha (0.6f));
+    g.fillRect (0.0f, 0.0f, (float) getWidth(), strip);
+    badges.clear();
+    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+
+    const auto markers = Timeline::getMarkers (edit);
+    for (size_t i = 0; i < markers.size(); ++i)
+    {
+        const float x = view.beatToX (markers[i].beat);
+        const float nextX = i + 1 < markers.size() ? view.beatToX (markers[i + 1].beat) : (float) getWidth() + 200.0f;
+        if (nextX < 0.0f || x > (float) getWidth()) continue;
+        const float w = std::min (nextX - x - 2.0f, juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), markers[i].name) + 12.0f);
+        juce::Rectangle<float> r (x, 1.0f, std::max (8.0f, w), strip - 2.0f);
+        g.setColour (Colours::accentBlue.withAlpha (draggingMarker == markers[i].state ? 1.0f : 0.85f));
+        g.fillRoundedRectangle (r, 3.0f);
+        g.fillRect (x, 1.0f, 2.0f, (float) getHeight());
+        g.setColour (juce::Colours::black);
+        g.drawText (markers[i].name, r.reduced (5.0f, 0.0f), juce::Justification::centredLeft, true);
+        badges.push_back ({ r, BadgeKind::marker, (int) i, markers[i].state });
+    }
+
+    g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+    auto drawBadge = [&] (double beat, const juce::String& text, juce::Colour c, BadgeKind kind, int index)
+    {
+        const float x = view.beatToX (beat);
+        if (x < -60.0f || x > (float) getWidth()) return;
+        const float w = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 10.0f;
+        float left = x;
+        for (auto& b : badges)   // don't cover a marker's name or another badge
+            if (b.area.getY() < strip && b.area.getX() <= left + 1.0f && b.area.getRight() > left)
+                left = b.area.getRight() + 2.0f;
+        juce::Rectangle<float> r (left, 2.0f, w, strip - 4.0f);
+        g.setColour (c);
+        g.drawRoundedRectangle (r, 3.0f, 1.0f);
+        g.fillRect (x, strip - 3.0f, 1.0f, 3.0f);
+        g.drawText (text, r, juce::Justification::centred, false);
+        badges.push_back ({ r, kind, index, {} });
+    };
+    const auto tempos = Timeline::getTempoChanges (edit);
+    for (size_t i = 1; i < tempos.size(); ++i)
+        drawBadge (tempos[i].beat, juce::String (tempos[i].bpm, tempos[i].bpm == std::round (tempos[i].bpm) ? 0 : 1) + " BPM",
+                   Colours::accent, BadgeKind::tempo, (int) i);
+    if (tempos.size() > 1 && tempos[0].ramp)
+        drawBadge (tempos[0].beat, juce::String (tempos[0].bpm, 0) + juce::String::fromUTF8 (" BPM \xe2\x86\x98"), Colours::accent, BadgeKind::tempo, 0);
+    const auto sigs = Timeline::getTimeSigChanges (edit);
+    for (size_t i = 1; i < sigs.size(); ++i)
+        drawBadge (Timeline::getBarStartBeat (edit, sigs[i].bar), juce::String (sigs[i].numerator) + "/4",
+                   juce::Colour (0xffb39ddb), BadgeKind::timeSig, (int) i);
+
+    // Loop / punch region
+    const float loopTop = strip + 2.0f;
     const bool punch = state.project.isPunchInOut();
     if (state.project.isLooping() || punch || loopDragStart >= 0.0)
     {
@@ -1126,47 +1185,92 @@ void TimeRuler::paint (juce::Graphics& g)
         auto x2 = view.beatToX (view.timeToBeat (lr.getEnd()));
         const bool on = state.project.isLooping() || punch;
         g.setColour ((punch ? Colours::record : Colours::accent).withAlpha (on ? 0.6f : 0.25f));
-        g.fillRoundedRectangle (juce::Rectangle<float>::leftTopRightBottom (x1, 2.0f, x2, 9.0f), 2.0f);
+        g.fillRoundedRectangle (juce::Rectangle<float>::leftTopRightBottom (x1, loopTop, x2, loopTop + 7.0f), 2.0f);
         if (punch)
         {
             g.setColour (Colours::record);
-            g.fillRect (juce::Rectangle<float> (x1 - 1.0f, 0.0f, 2.0f, (float) getHeight()));
-            g.fillRect (juce::Rectangle<float> (x2 - 1.0f, 0.0f, 2.0f, (float) getHeight()));
+            g.fillRect (juce::Rectangle<float> (x1 - 1.0f, strip, 2.0f, (float) getHeight() - strip));
+            g.fillRect (juce::Rectangle<float> (x2 - 1.0f, strip, 2.0f, (float) getHeight() - strip));
         }
     }
 
+    // Bars (following time-signature changes)
     const double ppb = state.arrangePixelsPerBeat;
     int barStep = 1;
     while (barStep * 4 * ppb < 40.0) barStep *= 2;
 
     g.setFont (juce::FontOptions (11.0f));
-    const auto first = std::max (0.0, std::floor (view.xToBeat (0) / 4.0));
-    const auto last = view.xToBeat ((float) getWidth()) / 4.0;
-    for (double bar = first; bar <= last; bar += 1.0)
+    const int firstBar = Timeline::getBarAt (edit, std::max (0.0, view.xToBeat (0)));
+    const double lastBeat = view.xToBeat ((float) getWidth());
+    for (int bar = firstBar; ; ++bar)
     {
-        auto x = view.beatToX (bar * 4.0);
-        const bool labelled = ((int) bar % barStep) == 0;
+        const double beat = Timeline::getBarStartBeat (edit, bar);
+        if (beat > lastBeat) break;
+        auto x = view.beatToX (beat);
+        const bool labelled = (bar % barStep) == 0;
         g.setColour (labelled ? Colours::textDim : Colours::gridStrong);
-        g.drawVerticalLine ((int) x, labelled ? 12.0f : 20.0f, (float) getHeight());
+        g.drawVerticalLine ((int) x, labelled ? loopTop + 10.0f : loopTop + 18.0f, (float) getHeight());
         if (labelled)
-            g.drawText (juce::String ((int) bar + 1), (int) x + 4, 11, 40, 14, juce::Justification::left);
+            g.drawText (juce::String (bar + 1), (int) x + 4, (int) loopTop + 9, 40, 14, juce::Justification::left);
     }
 
     g.setColour (Colours::outline);
+    g.drawHorizontalLine (stripHeight, 0.0f, (float) getWidth());
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
+}
+
+const TimeRuler::Badge* TimeRuler::badgeAt (juce::Point<float> p) const
+{
+    for (auto it = badges.rbegin(); it != badges.rend(); ++it)
+        if (it->area.expanded (2.0f, 0.0f).contains (p))
+            return &*it;
+    return nullptr;
+}
+
+void TimeRuler::mouseMove (const juce::MouseEvent& e)
+{
+    auto b = e.y < stripHeight ? badgeAt (e.position) : nullptr;
+    setMouseCursor (b != nullptr && b->kind == BadgeKind::marker ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
 }
 
 void TimeRuler::mouseDown (const juce::MouseEvent& e)
 {
     auto& state = view.state;
-    if (e.y < 11 || e.mods.isShiftDown())
+    auto& edit = state.edit();
+    draggingMarker = {};
+    markerMoved = false;
+    loopDragStart = -1.0;
+
+    if (e.y < stripHeight)
     {
-        loopDragStart = std::floor (std::max (0.0, view.xToBeat ((float) e.x)) / 4.0) * 4.0;
+        const double beat = std::max (0.0, view.xToBeat ((float) e.x));
+        if (auto b = badgeAt (e.position))
+        {
+            if (e.mods.isPopupMenu()) { showBadgeMenu (*b); return; }
+            if (b->kind == BadgeKind::marker)
+            {
+                draggingMarker = b->marker;
+                edit.getUndoManager().beginNewTransaction();
+                state.project.getTransport().setPosition (view.beatToTime ((double) b->marker["beat"]));
+            }
+            else
+            {
+                showBadgeMenu (*b);
+            }
+            return;
+        }
+        if (e.mods.isPopupMenu())
+            showStripMenu (beat);
+        return;
+    }
+
+    if (e.y < stripHeight + 11 || e.mods.isShiftDown())
+    {
+        loopDragStart = Timeline::getBarStartBeat (edit, Timeline::getBarAt (edit, std::max (0.0, view.xToBeat ((float) e.x))));
         mouseDrag (e);
         return;
     }
 
-    loopDragStart = -1.0;
     auto& t = state.project.getTransport();
     t.setUserDragging (true);
     t.setPosition (view.beatToTime (std::max (0.0, view.xToBeat ((float) e.x))));
@@ -1175,27 +1279,192 @@ void TimeRuler::mouseDown (const juce::MouseEvent& e)
 void TimeRuler::mouseDrag (const juce::MouseEvent& e)
 {
     auto& state = view.state;
+    auto& edit = state.edit();
     auto beat = std::max (0.0, view.xToBeat ((float) e.x));
+
+    if (draggingMarker.isValid())
+    {
+        if (e.getDistanceFromDragStart() < 4 && ! markerMoved) return;
+        markerMoved = true;
+        const double snapped = e.mods.isAltDown() ? beat : (state.arrangeGridBeats >= 1.0 ? Timeline::snapToBar (edit, beat)
+                                                                                         : std::round (beat) );
+        Timeline::moveMarker (edit, draggingMarker, snapped);
+        state.project.getTransport().setPosition (view.beatToTime (snapped));
+        repaint();
+        return;
+    }
 
     if (loopDragStart >= 0.0)
     {
-        auto other = std::round (beat / 4.0) * 4.0;
-        auto a = std::min (loopDragStart, other), b = std::max (loopDragStart + 4.0, other);
-        if (other < loopDragStart) b = loopDragStart + 4.0, a = std::min (other, loopDragStart);
+        auto other = Timeline::snapToBar (edit, beat);
+        const double oneBarLater = Timeline::getBarStartBeat (edit, Timeline::getBarAt (edit, loopDragStart) + 1);
+        auto a = std::min (loopDragStart, other), b = std::max (oneBarLater, other);
+        if (other < loopDragStart) b = oneBarLater, a = std::min (other, loopDragStart);
         state.project.getTransport().setLoopRange ({ view.beatToTime (a), view.beatToTime (b) });
-        state.project.setLooping (true);
+        if (! state.project.isPunchInOut())
+            state.project.setLooping (true);
         view.repaint();
         return;
     }
 
-    state.project.getTransport().setPosition (view.beatToTime (beat));
+    if (e.y >= stripHeight || e.mouseWasDraggedSinceMouseDown())
+        if (state.project.getTransport().isUserDragging())
+            state.project.getTransport().setPosition (view.beatToTime (beat));
 }
 
 void TimeRuler::mouseUp (const juce::MouseEvent&)
 {
     view.state.project.getTransport().setUserDragging (false);
     loopDragStart = -1.0;
+    draggingMarker = {};
     view.repaint();
+}
+
+void TimeRuler::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (e.y >= stripHeight) return;
+    auto& edit = view.state.edit();
+    if (auto b = badgeAt (e.position))
+    {
+        if (b->kind == BadgeKind::marker)
+        {
+            auto m = b->marker;
+            auto w = std::make_shared<juce::AlertWindow> ("Renomear marcador", "", juce::MessageBoxIconType::NoIcon);
+            w->addTextEditor ("name", m["name"].toString());
+            w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+            w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            w->enterModalState (true, juce::ModalCallbackFunction::create ([w, m, &edit] (int r)
+            {
+                if (r == 1) { edit.getUndoManager().beginNewTransaction(); Timeline::renameMarker (edit, m, w->getTextEditorContents ("name")); }
+            }));
+        }
+        return;
+    }
+    edit.getUndoManager().beginNewTransaction();
+    const double beat = Timeline::snapToBar (edit, std::max (0.0, view.xToBeat ((float) e.x)));
+    Timeline::addMarker (edit, beat, Timeline::suggestMarkerName (edit));
+    repaint();
+}
+
+void TimeRuler::askTempo (double beat, double current, bool ramp)
+{
+    auto& edit = view.state.edit();
+    auto w = std::make_shared<juce::AlertWindow> ("Andamento a partir daqui",
+                                                  "Compasso " + juce::String (Timeline::getBarAt (edit, beat) + 1), juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor ("bpm", juce::String (current, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."), "BPM");
+    w->addComboBox ("tipo", { juce::String::fromUTF8 ("Muda de uma vez"), juce::String::fromUTF8 ("Vai mudando até a próxima mudança (rampa)") });
+    if (auto box = w->getComboBoxComponent ("tipo")) box->setSelectedItemIndex (ramp ? 1 : 0);
+    w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([w, beat, &edit, this] (int r)
+    {
+        const double bpm = w->getTextEditorContents ("bpm").replaceCharacter (',', '.').getDoubleValue();
+        if (r != 1 || bpm < 20.0 || bpm > 300.0) return;
+        edit.getUndoManager().beginNewTransaction();
+        auto box = w->getComboBoxComponent ("tipo");
+        Timeline::setTempoChange (edit, beat, bpm, box != nullptr && box->getSelectedItemIndex() == 1);
+        view.repaint();
+    }));
+}
+
+void TimeRuler::showStripMenu (double beat)
+{
+    auto& edit = view.state.edit();
+    const int bar = Timeline::getBarAt (edit, beat);
+    const double barBeat = Timeline::snapToBar (edit, beat);
+    const int targetBar = Timeline::getBarAt (edit, barBeat);
+    juce::PopupMenu m;
+    m.addSectionHeader ("Compasso " + juce::String (targetBar + 1));
+    m.addItem ("Adicionar marcador de seção"_u, [&edit, barBeat, this]
+    {
+        edit.getUndoManager().beginNewTransaction();
+        Timeline::addMarker (edit, barBeat, Timeline::suggestMarkerName (edit));
+        repaint();
+    });
+    m.addItem ("Mudar o andamento aqui...", [this, barBeat, &edit] { askTempo (barBeat, Timeline::getBpmAt (edit, barBeat), false); });
+    juce::PopupMenu sig;
+    const int current = Timeline::getBeatsPerBar (edit, barBeat);
+    for (auto n : Timeline::getAllowedNumerators())
+        sig.addItem (juce::String (n) + "/4", true, n == current, [&edit, targetBar, n, this]
+        {
+            edit.getUndoManager().beginNewTransaction();
+            Timeline::setTimeSig (edit, targetBar, n);
+            view.repaint();
+        });
+    m.addSubMenu (juce::String::fromUTF8 ("Fórmula de compasso daqui em diante"), sig);
+    juce::ignoreUnused (bar);
+    m.showMenuAsync ({});
+}
+
+void TimeRuler::showBadgeMenu (const Badge& b)
+{
+    auto& state = view.state;
+    auto& edit = state.edit();
+    juce::PopupMenu m;
+    if (b.kind == BadgeKind::marker)
+    {
+        auto marker = b.marker;
+        const double start = (double) marker["beat"];
+        const double songEnd = view.timeToBeat (te::TimePosition() + state.project.getSongLength());
+        const auto section = Timeline::getSectionAt (edit, start + 1.0e-3, songEnd);
+        m.addSectionHeader (marker["name"].toString());
+        m.addItem (juce::String::fromUTF8 ("Repetir esta seção (loop)"), ! section.isEmpty(), false, [&state, section, this]
+        {
+            state.project.getTransport().setLoopRange ({ view.beatToTime (section.getStart()), view.beatToTime (section.getEnd()) });
+            state.project.setLooping (true);
+            view.repaint();
+        });
+        m.addItem ("Renomear (dois cliques)", [this, b]
+        {
+            auto& ed = view.state.edit();
+            auto mk = b.marker;
+            auto w = std::make_shared<juce::AlertWindow> ("Renomear marcador", "", juce::MessageBoxIconType::NoIcon);
+            w->addTextEditor ("name", mk["name"].toString());
+            w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+            w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            w->enterModalState (true, juce::ModalCallbackFunction::create ([w, mk, &ed] (int r)
+            {
+                if (r == 1) { ed.getUndoManager().beginNewTransaction(); Timeline::renameMarker (ed, mk, w->getTextEditorContents ("name")); }
+            }));
+        });
+        m.addItem ("Apagar marcador", [&edit, marker, this]
+        {
+            edit.getUndoManager().beginNewTransaction();
+            Timeline::removeMarker (edit, marker);
+            repaint();
+        });
+    }
+    else if (b.kind == BadgeKind::tempo)
+    {
+        const auto tempos = Timeline::getTempoChanges (edit);
+        if (! juce::isPositiveAndBelow (b.index, (int) tempos.size())) return;
+        const auto t = tempos[(size_t) b.index];
+        m.addSectionHeader (juce::String (t.bpm, 1) + " BPM");
+        m.addItem ("Mudar...", [this, t] { askTempo (t.beat, t.bpm, t.ramp); });
+        m.addItem (juce::String::fromUTF8 ("Rampa até a próxima mudança"), true, t.ramp, [&edit, t, this]
+        {
+            edit.getUndoManager().beginNewTransaction();
+            Timeline::setTempoChange (edit, t.beat, t.bpm, ! t.ramp);
+            view.repaint();
+        });
+        if (b.index > 0)
+            m.addItem ("Tirar esta mudança"_u, [&edit, index = b.index, this]
+            {
+                edit.getUndoManager().beginNewTransaction();
+                Timeline::removeTempoChange (edit, index);
+                view.repaint();
+            });
+    }
+    else
+    {
+        m.addItem (juce::String::fromUTF8 ("Tirar esta mudança de fórmula"), [&edit, index = b.index, this]
+        {
+            edit.getUndoManager().beginNewTransaction();
+            Timeline::removeTimeSig (edit, index);
+            view.repaint();
+        });
+    }
+    m.showMenuAsync ({});
 }
 
 //==============================================================================
@@ -1354,7 +1623,7 @@ void ArrangementView::resized()
     vScroll.setBounds (r.removeFromRight (14).withTrimmedTop (rulerHeight));
 
     auto top = r.removeFromTop (rulerHeight);
-    auto corner = top.removeFromLeft (headerWidth);
+    auto corner = top.removeFromLeft (headerWidth).removeFromBottom (rulerHeight - TimeRuler::stripHeight);
     addTrackButton.setBounds (corner.reduced (6, 3).removeFromLeft (80));
     zoomSlider.setBounds (corner.reduced (6, 3).removeFromRight (100));
     ruler.setBounds (top);
@@ -1383,7 +1652,8 @@ void ArrangementView::paintOverChildren (juce::Graphics& g)
         g.setColour (state.project.getTransport().isRecording() ? Colours::record : Colours::playhead);
         g.drawLine (x, (float) ruler.getY(), x, (float) lanes.getBottom(), 1.5f);
         juce::Path tri;
-        tri.addTriangle (x - 6.0f, (float) ruler.getY() + 12.0f, x + 6.0f, (float) ruler.getY() + 12.0f, x, (float) ruler.getY() + 20.0f);
+        const float ty = (float) ruler.getY() + TimeRuler::stripHeight + 10.0f;
+        tri.addTriangle (x - 6.0f, ty, x + 6.0f, ty, x, ty + 8.0f);
         g.fillPath (tri);
     }
 

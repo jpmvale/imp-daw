@@ -2,6 +2,7 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Session.h"
+#include "model/Timeline.h"
 
 namespace imp
 {
@@ -82,7 +83,16 @@ TransportBar::TransportBar (AppState& s) : state (s)
     bpmSlider.setIncDecButtonsMode (juce::Slider::incDecButtonsDraggable_Vertical);
     bpmSlider.setRange (20.0, 300.0, 1.0);
     bpmSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 50, 24);
-    bpmSlider.onValueChange = [this] { state.project.setBpm (bpmSlider.getValue()); };
+    bpmSlider.onValueChange = [this]
+    {
+        // With tempo changes, the box edits the tempo in effect at the playhead
+        auto& edit = state.edit();
+        auto& ts = edit.tempoSequence;
+        if (ts.getNumTempos() <= 1)
+            state.project.setBpm (bpmSlider.getValue());
+        else
+            ts.getTempoAt (state.project.getTransport().getPosition()).setBpm (bpmSlider.getValue());
+    };
     addAndMakeVisible (bpmSlider);
 
     bpmLabel.setText ("BPM", juce::dontSendNotification);
@@ -152,17 +162,15 @@ void TransportBar::timerCallback()
     auto pos = t.getPosition();
     auto& ts = state.edit().tempoSequence;
     auto beats = ts.toBeats (pos).inBeats();
-    const int bar = (int) std::floor (beats / 4.0) + 1;
-    const int beat = (int) std::floor (std::fmod (beats, 4.0)) + 1;
-    const int sixteenth = (int) std::floor (std::fmod (beats * 4.0, 4.0)) + 1;
-
-    positionLabel.setText (juce::String::formatted ("%03d . %d . %d", bar, beat, sixteenth), juce::dontSendNotification);
+    const auto p = Timeline::getPosition (state.edit(), beats);
+    positionLabel.setText (juce::String::formatted ("%03d . %d . %d", p.bar + 1, p.beat + 1, p.sixteenth + 1), juce::dontSendNotification);
 
     const double secs = pos.inSeconds();
     timeLabel.setText (juce::String::formatted ("%02d:%06.3f", (int) secs / 60, std::fmod (secs, 60.0)), juce::dontSendNotification);
 
-    if (! bpmSlider.isMouseButtonDown() && std::abs (bpmSlider.getValue() - state.project.getBpm()) > 0.001)
-        bpmSlider.setValue (state.project.getBpm(), juce::dontSendNotification);
+    const double bpmNow = Timeline::getBpmAt (state.edit(), beats);
+    if (! bpmSlider.isMouseButtonDown() && std::abs (bpmSlider.getValue() - bpmNow) > 0.001)
+        bpmSlider.setValue (bpmNow, juce::dontSendNotification);
 
     loopButton.setToggleState (state.project.isLooping(), juce::dontSendNotification);
     metronomeButton.setToggleState (state.project.isMetronomeOn(), juce::dontSendNotification);

@@ -85,6 +85,7 @@ namespace imp
         void duplicateSelection();
         void splitSelection();
         void joinSelection();
+        void addMarkerAtPlayhead();
         void updateMainView();
         void toggleBrowser();
         void addFileFromBrowser (const juce::File&);

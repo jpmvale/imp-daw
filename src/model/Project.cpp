@@ -6,6 +6,7 @@
 #include "model/MidiEffects.h"
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
+#include "model/Timeline.h"
 #include "model/SynthPresets.h"
 
 namespace imp
@@ -1049,9 +1050,9 @@ static void ensureLoopRange (te::Edit& edit)
     if (transport.getLoopRange().getLength() >= te::TimeDuration::fromSeconds (0.5))
         return;
     auto& ts = edit.tempoSequence;
-    const double bar = std::floor (ts.toBeats (transport.getPosition()).inBeats() / 4.0);
-    transport.setLoopRange ({ ts.toTime (te::BeatPosition::fromBeats (bar * 4.0)),
-                              ts.toTime (te::BeatPosition::fromBeats ((bar + 4.0) * 4.0)) });
+    const int bar = Timeline::getBarAt (edit, ts.toBeats (transport.getPosition()).inBeats());
+    transport.setLoopRange ({ ts.toTime (te::BeatPosition::fromBeats (Timeline::getBarStartBeat (edit, bar))),
+                              ts.toTime (te::BeatPosition::fromBeats (Timeline::getBarStartBeat (edit, bar + 4))) });
 }
 
 void Project::setLooping (bool on)
@@ -1102,8 +1103,8 @@ void Project::applyLoopRecordMode()
 void Project::setLoopRangeBars (int startBar, int numBars)
 {
     auto& ts = edit->tempoSequence;
-    edit->getTransport().setLoopRange ({ ts.toTime (te::BeatPosition::fromBeats (startBar * 4.0)),
-                                         ts.toTime (te::BeatPosition::fromBeats ((startBar + numBars) * 4.0)) });
+    edit->getTransport().setLoopRange ({ ts.toTime (te::BeatPosition::fromBeats (Timeline::getBarStartBeat (*edit, startBar))),
+                                         ts.toTime (te::BeatPosition::fromBeats (Timeline::getBarStartBeat (*edit, startBar + numBars))) });
 }
 
 te::BeatPosition Project::snapBeat (te::BeatPosition b, double gridBeats) const

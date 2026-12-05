@@ -23,6 +23,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Mixer** com volume, pan, mute, solo e medidores por faixa e no master.
 - **Sidechain**: "+ Efeito > Compressor com sidechain" faz uma faixa abaixar quando outra toca (o bumbo abaixando o baixo); qualquer compressor tem a escolha "Sidechain".
 - **Piano roll com controles**: a faixa de baixo edita velocidade, pitch bend, modulação, expressão, sustain, volume, pan ou brilho (CC74); desenhe com o mouse, botão direito apaga. Quantizar com força de 50% ou com swing (54% a 71%, 66% é tercina). O sampler do Imp responde a pitch bend (±2 semitons) e ao pedal de sustain.
+- **Marcadores, andamento e fórmula de compasso**: a faixa de cima da régua guarda marcadores de seção (dois cliques ou tecla K cria; arraste para mover; botão direito repete a seção em loop) e, pelo botão direito, mudanças de andamento (de uma vez ou em rampa) e de fórmula de compasso (2/4 a 7/4). PgUp/PgDn pulam entre marcadores.
 - **Edição de áudio no arranjo**: dividir na agulha (tecla S), juntar com o próximo clipe (Cmd/Ctrl+J; áudios diferentes viram um arquivo só), alças de fade nos cantos dos clipes, crossfade automático onde dois clipes se sobrepõem, normalizar e fades curtos pelo botão direito.
 - **Recuperação após travar**: enquanto houver alterações não salvas, o Imp guarda uma cópia a cada minuto; se ele fechar sem salvar, na próxima abertura oferece recuperar o trabalho.
 - **Grupos de faixas**: botão direito no nome da faixa > "Agrupar com a faixa de baixo" (ou "Mover para o grupo"). O grupo soma as faixas num bus com volume, pan, mudo/solo e efeitos próprios (clique no canal do grupo no mixer e use "+ Efeito").
@@ -84,6 +85,8 @@ Testes automáticos (sem interface, renderizam áudio de verdade):
 | Home | Voltar ao início |
 | R | Gravar |
 | P | Punch in/out |
+| K | Marcador de seção na agulha |
+| PgUp / PgDn | Marcador anterior / próximo |
 | L | Loop |
 | M | Metrônomo |
 | 1 a 4 | Piano roll, step sequencer, mixer, instrumento e efeitos |

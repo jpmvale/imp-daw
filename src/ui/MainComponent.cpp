@@ -3,6 +3,7 @@
 #include "ui/Strings.h"
 #include "model/Session.h"
 #include "model/ClipEdit.h"
+#include "model/Timeline.h"
 
 namespace imp
 {
@@ -308,6 +309,14 @@ void MainComponent::joinSelection()
         state->selectClip (j);
 }
 
+void MainComponent::addMarkerAtPlayhead()
+{
+    auto& edit = project.getEdit();
+    const double beat = edit.tempoSequence.toBeats (project.getTransport().getPosition()).inBeats();
+    project.getUndoManager().beginNewTransaction();
+    Timeline::addMarker (edit, Timeline::snapToBar (edit, beat), Timeline::suggestMarkerName (edit));
+}
+
 void MainComponent::deleteSelection()
 {
     if (auto c = state->getSelectedClip())
@@ -359,6 +368,17 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
     if (code == 'R' || code == 'r') { if (t.isRecording()) t.stop (false, false); else t.record (false, true); return true; }
     if (code == 'L' || code == 'l') { project.setLooping (! project.isLooping()); return true; }
     if (code == 'P' || code == 'p') { project.setPunchInOut (! project.isPunchInOut()); return true; }
+    if (code == 'K' || code == 'k') { addMarkerAtPlayhead(); return true; }
+    if (code == juce::KeyPress::pageUpKey || code == juce::KeyPress::pageDownKey)
+    {
+        auto& edit = project.getEdit();
+        const double now = edit.tempoSequence.toBeats (t.getPosition()).inBeats();
+        const double target = code == juce::KeyPress::pageDownKey ? Timeline::getNextMarkerBeat (edit, now)
+                                                                  : Timeline::getPreviousMarkerBeat (edit, now - (t.isPlaying() ? 0.5 : 0.0));
+        if (target >= 0.0) t.setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (target)));
+        else if (code == juce::KeyPress::pageUpKey) t.setPosition (te::TimePosition());
+        return true;
+    }
     if (code == 'M' || code == 'm') { project.setMetronome (! project.isMetronomeOn()); return true; }
     if (code >= '1' && code <= '5') { tabs->setCurrentTabIndex (code - '1'); return true; }
     return false;
@@ -421,6 +441,22 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         item ("Dividir na agulha", "S", [this] { splitSelection(); }, hasClip || state->getSelectedTrack() != nullptr);
         item ("Juntar com o próximo clipe"_u, mod + "J", [this] { joinSelection(); }, hasClip);
         item ("Apagar clipe", "Delete", [this] { deleteSelection(); }, hasClip);
+        m.addSeparator();
+        item ("Adicionar marcador de seção na agulha"_u, "K", [this] { addMarkerAtPlayhead(); });
+        auto& t = project.getTransport();
+        item ("Ir para o marcador anterior", "PgUp", [this, &t]
+        {
+            auto& edit = project.getEdit();
+            const double b = Timeline::getPreviousMarkerBeat (edit, edit.tempoSequence.toBeats (t.getPosition()).inBeats());
+            t.setPosition (b >= 0.0 ? edit.tempoSequence.toTime (te::BeatPosition::fromBeats (b)) : te::TimePosition());
+        });
+        item ("Ir para o próximo marcador"_u, "PgDn", [this, &t]
+        {
+            auto& edit = project.getEdit();
+            const double b = Timeline::getNextMarkerBeat (edit, edit.tempoSequence.toBeats (t.getPosition()).inBeats());
+            if (b >= 0.0) t.setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (b)));
+        });
+        m.addItem ("Dica: clique com o botão direito na faixa de cima da régua para mudar andamento e fórmula de compasso"_u, false, false, nullptr);
     }
     else if (index == 2)
     {

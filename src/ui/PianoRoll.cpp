@@ -1,6 +1,7 @@
 #include "ui/PianoRoll.h"
 #include "model/Patterns.h"
 #include "model/MidiEdit.h"
+#include "model/Timeline.h"
 #include "model/Session.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
@@ -68,9 +69,21 @@ void NoteGrid::paint (juce::Graphics& g)
     // Beat lines
     const double first = std::max (0.0, std::floor (roll.xToBeat (0)));
     const double last = roll.xToBeat ((float) getWidth());
+    // Bars follow the song's time signature (the clip may start anywhere)
+    auto& edit = roll.state.edit();
+    double origin = 0.0;
+    if (clip != nullptr && clip->getClipSlot() == nullptr)
+        origin = clip->getStartBeat().inBeats() - clip->getOffsetInBeats().inBeats();
+    auto isBarLine = [&] (double b)
+    {
+        if (clip == nullptr || clip->getClipSlot() != nullptr)
+            return std::fmod (b + 1e-9, 4.0) < 1e-6;
+        const double songBeat = origin + b;
+        return std::abs (Timeline::getBarStartBeat (edit, Timeline::getBarAt (edit, songBeat)) - songBeat) < 1e-6;
+    };
     for (double b = first; b <= last; b += roll.gridBeats)
     {
-        const bool bar = std::fmod (b + 1e-9, 4.0) < 1e-6;
+        const bool bar = isBarLine (b);
         const bool beat = std::fmod (b + 1e-9, 1.0) < 1e-6;
         g.setColour (bar ? Colours::gridStrong : (beat ? Colours::gridWeak.brighter (0.15f) : Colours::gridWeak));
         g.drawVerticalLine ((int) roll.beatToX (b), 0.0f, gridH);

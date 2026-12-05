@@ -72,6 +72,7 @@ set(CORE_SOURCES
     src/model/ClipEdit.cpp
     src/model/Takes.cpp
     src/model/MidiEdit.cpp
+    src/model/Timeline.cpp
 )
 
 set(UI_SOURCES
