@@ -21,6 +21,7 @@
 #include "model/VocalTuner.h"
 #include "model/PitchEdit.h"
 #include "model/VocalEffects.h"
+#include "model/Loudness.h"
 #include "model/PitchDetect.h"
 #include "model/AudioToMidi.h"
 #include "model/DrumKit.h"
@@ -2189,6 +2190,49 @@ namespace
             p.importAudio (*voice, file, te::TimePosition());
             auto out = tmp.getChildFile ("fala_cadeia.wav");
             check (p.exportWav (out).wasOk() && analyse (engine, out, 0.5, 0.8).rms > 0.05f, "exporta com a cadeia");
+        }
+
+        std::cout << "Loudness (LUFS)" << std::endl;
+        {
+            namespace L = imp::Loudness;
+            auto tone = [] (double sr, double seconds, double hz, float amp, int chans, double silentAfter = 1.0e9)
+            {
+                juce::AudioBuffer<float> b (chans, (int) (seconds * sr));
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                {
+                    const float x = i / sr < silentAfter ? amp * (float) std::sin (juce::MathConstants<double>::twoPi * hz * i / sr) : 0.0f;
+                    for (int c = 0; c < chans; ++c) b.setSample (c, i, x);
+                }
+                return b;
+            };
+            const float stereo = L::measureIntegrated (tone (44100.0, 10.0, 1000.0, 0.1f, 2), 44100.0);
+            const float mono = L::measureIntegrated (tone (44100.0, 10.0, 1000.0, 0.1f, 1), 44100.0);
+            const float at48 = L::measureIntegrated (tone (48000.0, 10.0, 1000.0, 0.1f, 2), 48000.0);
+            check (std::abs (stereo + 20.0f) < 0.1f, "seno de 1 kHz a -20 dBFS em estereo = -20 LUFS (" + juce::String (stereo, 2) + ")");
+            check (std::abs (mono + 23.01f) < 0.1f, "o mesmo em mono = -23 LUFS (" + juce::String (mono, 2) + ")");
+            check (std::abs (at48 + 20.0f) < 0.1f, "igual em 48 kHz (" + juce::String (at48, 2) + ")");
+            const float gated = L::measureIntegrated (tone (44100.0, 20.0, 1000.0, 0.1f, 2, 10.0), 44100.0);
+            check (std::abs (gated + 20.0f) < 0.15f, "silencio nao puxa o integrado para baixo (" + juce::String (gated, 2) + ")");
+            const float low = L::measureIntegrated (tone (44100.0, 10.0, 25.0, 0.1f, 2), 44100.0);
+            check (low < -25.0f, "graves profundos pesam menos (curva K) (" + juce::String (low, 1) + ")");
+            juce::AudioBuffer<float> silence (2, 44100);
+            silence.clear();
+            check (L::measureIntegrated (silence, 44100.0) <= -99.0f, "silencio total");
+
+            L::Meter m;
+            m.prepare (44100.0);
+            auto b = tone (44100.0, 4.0, 1000.0, 0.1f, 2);
+            m.process (b.getReadPointer (0), b.getReadPointer (1), b.getNumSamples());
+            check (std::abs (m.getMomentary() + 20.0f) < 0.1f && std::abs (m.getShortTerm() + 20.0f) < 0.1f, "momentaneo e curto prazo");
+            check (std::abs (m.getPeakDb() + 20.0f) < 0.05f && std::abs (m.getSecondsMeasured() - 4.0) < 0.15, "pico e tempo medido");
+            check (L::getTargets().size() == 4 && L::getTargets()[0].lufs == -14.0f, "metas de loudness");
+
+            imp::Project p (engine);
+            p.createNew (true);
+            auto lufs = p.getLoudnessMeter();
+            check (lufs != nullptr && p.getEdit().getMasterPluginList().getPlugins().getLast() == lufs, "medidor no fim do master");
+            if (auto master = p.getEdit().getMasterTrack())
+                check (! p.getUserPlugins (*master).contains (lufs), "medidor nao aparece entre os efeitos");
         }
 
         std::cout << "Fatiar loops em pads" << std::endl;

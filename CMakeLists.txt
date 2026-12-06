@@ -79,6 +79,7 @@ set(CORE_SOURCES
     src/model/PitchShift.cpp
     src/model/PitchEdit.cpp
     src/model/VocalEffects.cpp
+    src/model/Loudness.cpp
     src/model/AudioToMidi.cpp
     src/model/LoopSlicer.cpp
     src/model/AudioQuantize.cpp

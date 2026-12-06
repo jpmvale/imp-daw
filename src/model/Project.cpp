@@ -7,6 +7,7 @@
 #include "model/VocalTuner.h"
 #include "model/ImpEffects.h"
 #include "model/VocalEffects.h"
+#include "model/Loudness.h"
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
 #include "model/Timeline.h"
@@ -196,6 +197,9 @@ void Project::prepareEdit()
     if (getMasterMeter() == nullptr)
         if (auto meter = edit->getPluginCache().createNewPlugin (te::LevelMeterPlugin::xmlTypeName, {}))
             edit->getMasterPluginList().insertPlugin (meter, -1, nullptr);
+    if (getLoudnessMeter() == nullptr)   // last: measures exactly what comes out
+        if (auto lufs = edit->getPluginCache().createNewPlugin (LoudnessMeterPlugin::xmlTypeName, {}))
+            edit->getMasterPluginList().insertPlugin (lufs, -1, nullptr);
 
     completeTracks();
     applyLoopRecordMode();
@@ -1126,6 +1130,11 @@ te::Plugin* Project::addSidechainCompressor (te::Track& target, te::AudioTrack& 
     return plugin;
 }
 
+LoudnessMeterPlugin* Project::getLoudnessMeter() const
+{
+    return edit != nullptr ? edit->getMasterPluginList().findFirstPluginOfType<LoudnessMeterPlugin>() : nullptr;
+}
+
 te::Plugin* Project::getMasterLimiter() const
 {
     return edit != nullptr ? edit->getMasterPluginList().findFirstPluginOfType<LimiterPlugin>() : nullptr;
@@ -1200,7 +1209,8 @@ juce::Array<te::Plugin*> Project::getUserPlugins (te::Track& track) const
     for (auto p : track.pluginList.getPlugins())
         if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr
             && dynamic_cast<te::VCAPlugin*> (p) == nullptr
-            && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr)
+            && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr
+            && dynamic_cast<LoudnessMeterPlugin*> (p) == nullptr)
             result.add (p);
     return result;
 }

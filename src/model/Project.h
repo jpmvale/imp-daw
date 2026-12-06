@@ -6,6 +6,7 @@
 
 namespace imp
 {
+    class LoudnessMeterPlugin;
     namespace te = tracktion;
 
     /** What a track is for. Stored on the track's state so it survives save/load. */
@@ -152,6 +153,7 @@ namespace imp
 
         /** The limiter on the master bus (new projects start with it on). */
         te::Plugin* getMasterLimiter() const;
+        LoudnessMeterPlugin* getLoudnessMeter() const;   // at the end of the master bus
         void setMasterLimiterEnabled (bool);
 
         //==============================================================================

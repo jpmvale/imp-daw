@@ -4,6 +4,7 @@
 #include "model/VocalTuner.h"
 #include "model/ImpEffects.h"
 #include "model/VocalEffects.h"
+#include "model/Loudness.h"
 
 namespace imp
 {
@@ -143,5 +144,6 @@ void registerImpPlugins (te::Engine& engine)
     engine.getPluginManager().createBuiltInType<ImpReverbPlugin>();
     engine.getPluginManager().createBuiltInType<DeEsserPlugin>();
     engine.getPluginManager().createBuiltInType<GatePlugin>();
+    engine.getPluginManager().createBuiltInType<LoudnessMeterPlugin>();
 }
 }
