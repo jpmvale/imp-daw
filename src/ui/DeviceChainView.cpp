@@ -1,4 +1,5 @@
 #include "ui/DeviceChainView.h"
+#include "model/VocalEffects.h"
 #include "model/MidiEffects.h"
 #include "model/VocalTuner.h"
 #include "model/PitchDetect.h"
@@ -883,6 +884,33 @@ void DeviceChainView::showAddMenu()
             state.edit().getUndoManager().beginNewTransaction();
             state.project.addEffect (*t, type);
         });
+
+    // Ready vocal chains (gate, EQ, compressor, de-esser...)
+    if (auto at = dynamic_cast<te::AudioTrack*> (t.get()); at != nullptr && getTrackKind (*at) != TrackKind::returnBus)
+    {
+        juce::PopupMenu chains;
+        const auto names = VocalChains::getNames();
+        for (int i = 0; i < names.size(); ++i)
+        {
+            juce::PopupMenu::Item item (names[i] + juce::String::fromUTF8 (" \xe2\x80\x94 ") + VocalChains::getDescription ((VocalChains::Style) i));
+            item.setAction ([this, at = te::AudioTrack::Ptr (at), i]
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                VocalChains::apply (state.project, *at, (VocalChains::Style) i);
+            });
+            chains.addItem (item);
+        }
+        bool hasChain = false;
+        for (auto p : at->pluginList.getPlugins()) hasChain = hasChain || VocalChains::isChainPlugin (*p);
+        chains.addSeparator();
+        chains.addItem (juce::String::fromUTF8 ("Tirar a cadeia de voz"), hasChain, false, [this, at = te::AudioTrack::Ptr (at)]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            VocalChains::remove (state.project, *at);
+        });
+        m.addSeparator();
+        m.addSubMenu ("Cadeia de voz pronta", chains);
+    }
 
     // Ducking: a compressor already wired to another track
     juce::PopupMenu sidechain;

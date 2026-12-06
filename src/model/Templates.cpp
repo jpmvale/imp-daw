@@ -1,4 +1,5 @@
 #include "model/Templates.h"
+#include "model/VocalEffects.h"
 #include "model/Project.h"
 #include "model/Patterns.h"
 #include "model/SynthPresets.h"
@@ -137,6 +138,8 @@ static void song (Project& p)
     }
     auto voice = p.addAudioTrack ("Voz");
     addReverbReturn (p, { { piano, -14.0f }, { voice, -10.0f } });
+    if (voice != nullptr)
+        VocalChains::apply (p, *voice, VocalChains::Style::pop);   // ready to sing into
 }
 
 void create (Project& p, Kind kind)

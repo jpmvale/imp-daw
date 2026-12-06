@@ -6,6 +6,7 @@
 #include "model/MidiEffects.h"
 #include "model/VocalTuner.h"
 #include "model/ImpEffects.h"
+#include "model/VocalEffects.h"
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
 #include "model/Timeline.h"
@@ -59,6 +60,8 @@ const std::vector<EffectType>& getBuiltInEffects()
         { "Filtro",          te::LowPassPlugin::xmlTypeName },
         { "Pitch shift",     te::PitchShiftPlugin::xmlTypeName },
         { "Limiter",         LimiterPlugin::xmlTypeName },
+        { "De-esser (voz)",  DeEsserPlugin::xmlTypeName },
+        { "Noise gate",      GatePlugin::xmlTypeName },
         { "Afinador (voz)",  VocalTunerPlugin::xmlTypeName },
         { "Reverb simples",  te::ReverbPlugin::xmlTypeName },
     };

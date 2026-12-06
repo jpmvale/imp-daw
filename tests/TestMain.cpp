@@ -20,6 +20,7 @@
 #include "model/Timeline.h"
 #include "model/VocalTuner.h"
 #include "model/PitchEdit.h"
+#include "model/VocalEffects.h"
 #include "model/PitchDetect.h"
 #include "model/AudioToMidi.h"
 #include "model/DrumKit.h"
@@ -2057,6 +2058,137 @@ namespace
                     imp::AudioClips::setReversed (*clip, false);
                 }
             }
+        }
+
+        std::cout << "De-esser, gate e cadeias de voz" << std::endl;
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            static constexpr double rate = 44100.0;
+            auto process = [&] (te::Plugin& fx, juce::AudioBuffer<float>& b, int block)
+            {
+                fx.initialise ({ te::TimePosition(), rate, block });
+                for (int start = 0; start < b.getNumSamples(); start += block)
+                {
+                    const int n = std::min (block, b.getNumSamples() - start);
+                    te::PluginRenderContext fc (&b, start, n, nullptr, 0.0,
+                                                te::TimeRange (te::TimePosition::fromSeconds (start / rate), te::TimeDuration::fromSeconds (n / rate)),
+                                                true, false, true, false);
+                    fx.applyToBuffer (fc);
+                }
+            };
+            auto level = [] (const juce::AudioBuffer<float>& b, double hz, double from, double len)
+            {
+                const int a = (int) (from * rate), n = (int) (len * rate);
+                const double w = juce::MathConstants<double>::twoPi * hz / rate, k = 2.0 * std::cos (w);
+                double s1 = 0, s2 = 0;
+                for (int i = a; i < a + n; ++i) { const double s0 = b.getSample (0, i) + k * s1 - s2; s2 = s1; s1 = s0; }
+                return std::sqrt (s1 * s1 + s2 * s2 - k * s1 * s2) * 2.0 / n;
+            };
+            auto dB = [] (double x) { return juce::Decibels::gainToDecibels ((float) x, -200.0f); };
+
+            // A voice-like tone with a burst of hiss (10 kHz, well above the de-esser's split)
+            auto makeSibilant = [] (float hissAmp)
+            {
+                juce::AudioBuffer<float> b (2, (int) (2.0 * rate));
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                {
+                    const double t = i / rate;
+                    float x = 0.3f * (float) std::sin (juce::MathConstants<double>::twoPi * 300.0 * t);
+                    if (t >= 0.6 && t < 0.9) x += hissAmp * (float) std::sin (juce::MathConstants<double>::twoPi * 10000.0 * t);
+                    b.setSample (0, i, x);
+                    b.setSample (1, i, x);
+                }
+                return b;
+            };
+
+            auto deessPlugin = p.getEdit().getPluginCache().createNewPlugin (imp::DeEsserPlugin::xmlTypeName, {});
+            auto deess = dynamic_cast<imp::DeEsserPlugin*> (deessPlugin.get());
+            check (deess != nullptr, "de-esser criado");
+            if (deess != nullptr)
+            {
+                auto in = makeSibilant (0.3f), out = in;
+                process (*deess, out, 512);
+                const double hissCut = dB (level (out, 10000.0, 0.65, 0.2)) - dB (level (in, 10000.0, 0.65, 0.2));
+                const double voiceDuring = dB (level (out, 300.0, 0.65, 0.2)) - dB (level (in, 300.0, 0.65, 0.2));
+                const double voiceAfter = dB (level (out, 300.0, 1.3, 0.4)) - dB (level (in, 300.0, 1.3, 0.4));
+                check (hissCut < -7.0 && hissCut > -11.0, "chiado forte abaixa ate o limite de 10 dB (" + juce::String (hissCut, 1) + " dB)");
+                check (std::abs (voiceDuring) < 0.6 && std::abs (voiceAfter) < 0.3,
+                       "o resto da voz fica igual (" + juce::String (voiceDuring, 2) + " / " + juce::String (voiceAfter, 2) + " dB)");
+                check (deess->getReductionDb() >= 0.0f, "reducao para a tela");
+
+                auto softIn = makeSibilant (0.01f), softOut = softIn;
+                process (*deess, softOut, 512);
+                const double softCut = dB (level (softOut, 10000.0, 0.65, 0.2)) - dB (level (softIn, 10000.0, 0.65, 0.2));
+                check (std::abs (softCut) < 0.6, "chiado fraco (abaixo do limiar) nao muda (" + juce::String (softCut, 2) + " dB)");
+
+                deess->listenParam->setParameter (1.0f, juce::sendNotification);
+                auto listen = makeSibilant (0.3f);
+                process (*deess, listen, 512);
+                check (dB (level (listen, 300.0, 1.3, 0.4)) < -40.0 && level (listen, 10000.0, 0.65, 0.2) > 0.03,
+                       "ouvir o chiado: so o que esta sendo tirado");
+            }
+
+            auto gatePlugin = p.getEdit().getPluginCache().createNewPlugin (imp::GatePlugin::xmlTypeName, {});
+            auto gate = dynamic_cast<imp::GatePlugin*> (gatePlugin.get());
+            check (gate != nullptr, "gate criado");
+            if (gate != nullptr)
+            {
+                // Room noise at -60 dB, a sung phrase from 0.5 to 1.0 s
+                juce::Random rnd (3);
+                juce::AudioBuffer<float> in (2, (int) (2.0 * rate));
+                for (int i = 0; i < in.getNumSamples(); ++i)
+                {
+                    const double t = i / rate;
+                    float x = 0.001f * (rnd.nextFloat() * 2.0f - 1.0f);
+                    if (t >= 0.5 && t < 1.0) x += 0.3f * (float) std::sin (juce::MathConstants<double>::twoPi * 300.0 * t);
+                    in.setSample (0, i, x);
+                    in.setSample (1, i, x);
+                }
+                auto out = in;
+                process (*gate, out, 256);
+                auto rms = [] (const juce::AudioBuffer<float>& b, double from, double len) { return b.getRMSLevel (0, (int) (from * rate), (int) (len * rate)); };
+                const double before = dB (rms (out, 0.1, 0.3)) - dB (rms (in, 0.1, 0.3));
+                const double after = dB (rms (out, 1.5, 0.4)) - dB (rms (in, 1.5, 0.4));
+                const double during = dB (rms (out, 0.52, 0.45)) - dB (rms (in, 0.52, 0.45));
+                check (before < -35.0 && after < -35.0, "gate corta o ruido da sala (" + juce::String (before, 1) + " / " + juce::String (after, 1) + " dB)");
+                check (std::abs (during) < 0.3, "a frase passa inteira (" + juce::String (during, 2) + " dB)");
+                check (dB (rms (out, 0.5, 0.005)) - dB (rms (in, 0.5, 0.005)) > -6.0, "abre rapido no inicio da frase");
+                check (dB (rms (out, 1.0, 0.05)) - dB (rms (in, 1.0, 0.05)) > -30.0, "fecha suave depois da frase (sem corte seco)");
+            }
+
+            // Ready chains on a vocal track
+            namespace VC = imp::VocalChains;
+            check (VC::getNames().size() == 3, "3 cadeias de voz");
+            auto voice = p.addAudioTrack ("Voz");
+            auto chainCount = [&voice]
+            {
+                int n = 0;
+                for (auto pl : voice->pluginList.getPlugins()) if (VC::isChainPlugin (*pl)) ++n;
+                return n;
+            };
+            auto added = VC::apply (p, *voice, VC::Style::pop);
+            check (added.size() == 4 && chainCount() == 4, "voz pop: gate, EQ, compressor e de-esser");
+            check (dynamic_cast<imp::GatePlugin*> (added[0]) != nullptr && dynamic_cast<imp::DeEsserPlugin*> (added[3]) != nullptr
+                   && voice->pluginList.indexOf (added[3]) < voice->pluginList.indexOf (imp::Project::getVolumePlugin (*voice)),
+                   "na ordem certa, antes do volume");
+            auto comp = dynamic_cast<te::CompressorPlugin*> (added[2]);
+            check (comp != nullptr && std::abs (1.0f / comp->ratio.getCurrentValue() - 4.0f) < 0.05f, "compressor 4:1");
+            check (p.getReturnTracks().size() == 1 && std::abs (p.getSendDb (*voice, 0) + 14.0f) < 0.1f, "reverb com envio de -14 dB");
+
+            added = VC::apply (p, *voice, VC::Style::rap);
+            check (added.size() == 5 && chainCount() == 5 && p.getReturnTracks().size() == 1, "voz rap troca a cadeia (com saturacao) sem outro reverb");
+            p.addEffect (*voice, imp::SaturatorPlugin::xmlTypeName);   // the user's own effect
+            VC::remove (p, *voice);
+            check (chainCount() == 0 && voice->pluginList.findFirstPluginOfType<imp::SaturatorPlugin>() != nullptr, "tirar a cadeia deixa os efeitos do usuario");
+
+            added = VC::apply (p, *voice, VC::Style::podcast);
+            check (added.size() == 4, "podcast: sem reverb nem saturacao extra");
+            auto file = tmp.getChildFile ("fala.wav");
+            writeWav (file, 2.0, [] (double t) { return (float) (t > 0.3 && t < 1.6 ? 0.3 * std::sin (juce::MathConstants<double>::twoPi * 180.0 * t) : 0.0005 * std::sin (t * 9000.0)); });
+            p.importAudio (*voice, file, te::TimePosition());
+            auto out = tmp.getChildFile ("fala_cadeia.wav");
+            check (p.exportWav (out).wasOk() && analyse (engine, out, 0.5, 0.8).rms > 0.05f, "exporta com a cadeia");
         }
 
         std::cout << "Fatiar loops em pads" << std::endl;
