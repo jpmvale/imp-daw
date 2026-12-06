@@ -113,6 +113,7 @@ juce_add_gui_app(Imp
     PRODUCT_NAME "Imp"
     COMPANY_NAME "Imp"
     BUNDLE_ID "io.github.jpmvale.imp"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon.png"
     VERSION ${PROJECT_VERSION}
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "O Imp usa o microfone para gravar audio."
@@ -121,7 +122,9 @@ juce_add_gui_app(Imp
     PLUGINHOST_AU TRUE)
 
 juce_generate_juce_header(Imp)
+juce_add_binary_data(ImpAssets SOURCES resources/icon.png)
 target_sources(Imp PRIVATE ${CORE_SOURCES} ${UI_SOURCES})
+target_link_libraries(Imp PRIVATE ImpAssets)
 imp_configure(Imp)
 target_link_libraries(Imp PRIVATE juce::juce_recommended_warning_flags)
 

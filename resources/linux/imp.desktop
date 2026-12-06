@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Imp
+Comment=Estúdio de música livre e gratuito
+Exec=Imp %f
+Icon=imp
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+MimeType=application/x-impdaw;
+StartupWMClass=Imp

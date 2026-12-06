@@ -96,7 +96,11 @@ jobs:
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
-        run: tar -czf Imp-Linux.tar.gz -C build/Imp_artefacts/Release Imp
+        run: |
+          mkdir -p Imp-Linux
+          cp build/Imp_artefacts/Release/Imp resources/linux/imp.desktop resources/linux/instalar.sh Imp-Linux/
+          python3 -c "from PIL import Image; Image.open('resources/icon.png').resize((256, 256), Image.LANCZOS).save('Imp-Linux/imp.png')" || cp resources/icon.png Imp-Linux/imp.png
+          tar -czf Imp-Linux.tar.gz Imp-Linux
 
       - uses: actions/upload-artifact@v4
         with:

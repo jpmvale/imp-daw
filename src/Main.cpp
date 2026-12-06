@@ -1,5 +1,6 @@
 #include "ui/Translations.h"
 #include <JuceHeader.h>
+#include <BinaryData.h>
 #include "model/Project.h"
 #include "model/LimiterPlugin.h"
 #include "ui/MainComponent.h"
@@ -15,6 +16,8 @@ public:
         : DocumentWindow ("Imp", Colours::background, DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar (true);
+        // Taskbar/window icon on Windows and Linux (the Mac app bundle has its own .icns)
+        setIcon (juce::ImageCache::getFromMemory (BinaryData::icon_png, BinaryData::icon_pngSize));
         main = new MainComponent (engine, project);
         setContentOwned (main, true);
 
