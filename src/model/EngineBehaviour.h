@@ -45,4 +45,17 @@ namespace imp
 
         bool headless = false;
     };
+
+    /** Engine-wide limits: the master bus holds the limiter, meters and the mastering
+        chain, more than Tracktion's default of 4 plugins. */
+    struct ImpEngineSettings : public te::EngineBehaviour
+    {
+        te::EditLimits getEditLimits() override
+        {
+            te::EditLimits l;
+            l.maxNumMasterPlugins = 16;
+            l.maxPluginsOnTrack = 24;
+            return l;
+        }
+    };
 }

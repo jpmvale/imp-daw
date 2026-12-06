@@ -22,6 +22,7 @@
 #include "model/PitchEdit.h"
 #include "model/VocalEffects.h"
 #include "model/Loudness.h"
+#include "model/Mastering.h"
 #include "model/PitchDetect.h"
 #include "model/AudioToMidi.h"
 #include "model/DrumKit.h"
@@ -2233,6 +2234,61 @@ namespace
             check (lufs != nullptr && p.getEdit().getMasterPluginList().getPlugins().getLast() == lufs, "medidor no fim do master");
             if (auto master = p.getEdit().getMasterTrack())
                 check (! p.getUserPlugins (*master).contains (lufs), "medidor nao aparece entre os efeitos");
+            // Export aimed at a loudness, and one-click mastering
+            {
+                namespace M = imp::Mastering;
+                namespace X = imp::Export;
+                auto masterVol = p.getEdit().getMasterVolumePlugin();
+                const float volBefore = masterVol->getVolumeDb();
+                auto measureFile = [&engine] (const juce::File& f, float& peak)
+                {
+                    std::unique_ptr<juce::AudioFormatReader> rd (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f));
+                    if (rd == nullptr) return -100.0f;
+                    juce::AudioBuffer<float> b ((int) rd->numChannels, (int) rd->lengthInSamples);
+                    rd->read (&b, 0, b.getNumSamples(), 0, true, true);
+                    peak = imp::Loudness::measurePeakDb (b);
+                    return imp::Loudness::measureIntegrated (b, rd->sampleRate);
+                };
+                X::Settings s;
+                s.loudnessTarget = -16.0f;
+                auto out = tmp.getChildFile ("alvo.wav");
+                float reported = -100.0f, peak = 0.0f;
+                check (X::render (p, out, s, nullptr, &reported).wasOk(), "exporta mirando -16 LUFS");
+                const float got = measureFile (out, peak);
+                check (std::abs (got + 16.0f) < 0.5f && std::abs (reported - got) < 0.05f, "arquivo em -16 LUFS (" + juce::String (got, 2) + ")");
+                check (std::abs (masterVol->getVolumeDb() - volBefore) < 0.001f, "volume do master volta ao que era");
+
+                p.setMasterLimiterEnabled (false);
+                s.loudnessTarget = -6.0f;
+                X::render (p, out, s);
+                const float unlimited = measureFile (out, peak);
+                check (peak <= -0.3f && unlimited < -6.5f, "sem limiter o pico fica perto do teto (" + juce::String (unlimited, 1) + " LUFS, pico " + juce::String (peak, 2) + ")");
+                p.setMasterLimiterEnabled (true);
+
+                juce::AudioBuffer<float> mix;
+                double sr = 0.0;
+                check (X::renderToBuffer (p, false, true, mix, sr).wasOk() && mix.getNumSamples() > 0, "mix para analise");
+                float lowDb = 0, highDb = 0;
+                M::measureBalance (mix, sr, lowDb, highDb);
+                check (std::isfinite (lowDb) && std::isfinite (highDb), "equilibrio de graves e agudos");
+
+                M::Report rep;
+                const auto& spotify = imp::Loudness::getTargets()[0];
+                check (M::master (p, spotify, &rep).wasOk(), "masterizar");
+                int chain = 0;
+                for (auto pl : p.getEdit().getMasterPluginList().getPlugins()) if (M::isMasteringPlugin (*pl)) ++chain;
+                check (M::isMastered (p) && chain == 2, "EQ e compressor no master");
+                check (std::abs (rep.finalLufs + 14.0f) < 0.5f && rep.finalPeakDb <= -0.8f,
+                       "chega em -14 LUFS sem passar do teto (" + juce::String (rep.finalLufs, 2) + " LUFS, pico " + juce::String (rep.finalPeakDb, 2) + ", mix " + juce::String (rep.mixLufs, 1) + ")");
+                check (std::abs (rep.lowShelfDb) <= 3.0f && std::abs (rep.highShelfDb) <= 3.0f, "EQ suave");
+                M::master (p, imp::Loudness::getTargets()[1], &rep);
+                chain = 0;
+                for (auto pl : p.getEdit().getMasterPluginList().getPlugins()) if (M::isMasteringPlugin (*pl)) ++chain;
+                check (chain == 2 && std::abs (rep.finalLufs + 16.0f) < 0.5f, "de novo, com outra meta, troca a masterizacao (" + juce::String (rep.finalLufs, 2) + ")");
+                M::remove (p);
+                check (! M::isMastered (p) && dynamic_cast<imp::LimiterPlugin*> (p.getMasterLimiter())->gainParam->getCurrentValue() == 0.0f, "tirar a masterizacao");
+            }
+
         }
 
         std::cout << "Fatiar loops em pads" << std::endl;
@@ -3195,7 +3251,7 @@ int main()
     {
         auto behaviour = std::make_unique<imp::EngineBehaviour>();
         behaviour->headless = true;
-        te::Engine engine ("ImpTests", std::move (behaviour), nullptr);
+        te::Engine engine ("ImpTests", std::move (behaviour), std::make_unique<imp::ImpEngineSettings>());
         imp::registerImpPlugins (engine);
         // With IMP_TEST_AUDIO=JACK (and a running `jackd -d dummy`) the engine gets a real
         // audio thread, so live playback such as the Session View can be checked too.

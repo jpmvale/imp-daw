@@ -1,4 +1,5 @@
 #include "model/Exporter.h"
+#include "model/Loudness.h"
 #include "model/AudioClips.h"
 
 namespace imp::Export
@@ -296,7 +297,17 @@ static juce::Result renderMidi (Project& project, const juce::File& dest, te::Ti
 }
 
 //==============================================================================
-juce::Result render (Project& project, const juce::File& dest, const Settings& s, juce::Array<juce::File>* written)
+static bool readWav (te::Engine& engine, const juce::File& f, juce::AudioBuffer<float>& dest, double& sampleRate)
+{
+    std::unique_ptr<juce::AudioFormatReader> r (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f));
+    if (r == nullptr) return false;
+    sampleRate = r->sampleRate;
+    dest.setSize ((int) std::max (1u, std::min (2u, r->numChannels)), (int) r->lengthInSamples);
+    r->read (&dest, 0, dest.getNumSamples(), 0, true, dest.getNumChannels() > 1);
+    return true;
+}
+
+juce::Result render (Project& project, const juce::File& dest, const Settings& s, juce::Array<juce::File>* written, float* finalLufs)
 {
     auto& edit = project.getEdit();
     edit.getTransport().stop (false, true);
@@ -357,7 +368,7 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
     base.normalise = s.normalise;
     base.normaliseToLevelDb = s.normaliseDb;
     base.usePlugins = true;
-    base.useMasterPlugins = ! s.stems;   // stems are taken before the master bus
+    base.useMasterPlugins = ! s.stems && s.masterPlugins;   // stems are taken before the master bus
 
     const auto ext = getFileExtension (s.format);
 
@@ -366,10 +377,63 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
         for (auto t : te::getAllTracks (edit))
             base.tracks.add (t->itemID);
 
+        // Aiming at a loudness: measure, move the master volume, measure again
+        auto masterVolume = edit.getMasterVolumePlugin();
+        struct RestoreVolume
+        {
+            te::VolumeAndPanPlugin::Ptr v; float db;
+            ~RestoreVolume() { if (v != nullptr) v->setVolumeDb (db); }
+        } restoreVolume { masterVolume, masterVolume != nullptr ? masterVolume->getVolumeDb() : 0.0f };
+
+        if (s.loudnessTarget < 0.0f && masterVolume != nullptr)
+        {
+            base.normalise = false;
+            auto limiter = project.getMasterLimiter();
+            const bool limited = s.masterPlugins && limiter != nullptr && limiter->isEnabled();
+            auto temp = juce::File::createTempFile (".wav");
+            auto measureSpec = base;
+            measureSpec.format = te::RenderFormat::wav;
+            measureSpec.bitDepth = 32;
+            measureSpec.destination = temp;
+
+            float extra = 0.0f;
+            float allowed = 24.0f;   // without a limiter the peaks cap the gain (renders vary a little, so keep a margin)
+            for (int pass = 0; pass < 5; ++pass)
+            {
+                masterVolume->setVolumeDb (restoreVolume.db + extra);
+                auto r = renderSpec (edit, measureSpec, project.getName());
+                juce::AudioBuffer<float> mix;
+                double sr = 44100.0;
+                if (r.failed() || ! readWav (edit.engine, temp, mix, sr))
+                    break;
+                const float lufs = Loudness::measureIntegrated (mix, sr), peak = Loudness::measurePeakDb (mix);
+                if (lufs <= -99.0f)
+                    break;   // silence: nothing to aim
+                float next = extra + (s.loudnessTarget - lufs);
+                if (! limited)
+                {
+                    allowed = std::min (allowed, extra + (s.loudnessCeilingDb - peak) - 0.3f);
+                    next = std::min (next, allowed);
+                }
+                next = juce::jlimit (-40.0f, 24.0f, next);
+                if (std::abs (next - extra) < 0.1f)
+                    break;
+                extra = next;
+            }
+            temp.deleteFile();
+            masterVolume->setVolumeDb (restoreVolume.db + extra);
+        }
+
         base.destination = dest.withFileExtension (ext);
         auto r = renderSpec (edit, base, project.getName());
         if (r.wasOk() && written != nullptr)
             written->add (base.destination);
+        if (r.wasOk() && finalLufs != nullptr)
+        {
+            juce::AudioBuffer<float> mix;
+            double sr = 44100.0;
+            *finalLufs = readWav (edit.engine, base.destination, mix, sr) ? Loudness::measureIntegrated (mix, sr) : -100.0f;
+        }
         return r;
     }
 
@@ -397,5 +461,19 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
     }
 
     return juce::Result::ok();
+}
+
+juce::Result renderToBuffer (Project& project, bool loopOnly, bool masterPlugins, juce::AudioBuffer<float>& dest, double& sampleRate)
+{
+    Settings s;
+    s.format = Format::wav;
+    s.loopOnly = loopOnly;
+    s.masterPlugins = masterPlugins;
+    auto temp = juce::File::createTempFile (".wav");
+    auto r = render (project, temp, s);
+    if (r.wasOk() && ! readWav (project.getEdit().engine, temp, dest, sampleRate))
+        r = juce::Result::fail (tr ("Não foi possível ler o áudio renderizado."));
+    temp.deleteFile();
+    return r;
 }
 }

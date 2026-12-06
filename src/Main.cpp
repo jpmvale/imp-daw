@@ -62,7 +62,7 @@ public:
         juce::LookAndFeel::setDefaultLookAndFeel (&theme);
         imp::installTranslations();
 
-        engine = std::make_unique<te::Engine> ("Imp", std::make_unique<AppBehaviour>(), nullptr);
+        engine = std::make_unique<te::Engine> ("Imp", std::make_unique<AppBehaviour>(), std::make_unique<imp::ImpEngineSettings>());
         imp::registerImpPlugins (*engine);
 
         // The on-screen keyboard is a virtual MIDI input like any hardware keyboard

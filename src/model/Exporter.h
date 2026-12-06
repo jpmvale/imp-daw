@@ -18,6 +18,13 @@ namespace imp
             bool normalise = false;     // peak-normalise each file to normaliseDb
             float normaliseDb = -0.3f;
             double sampleRate = 44100.0;
+            bool masterPlugins = true;    // the master bus effects (stems never use them)
+
+            /** Full mix only: the master volume is adjusted so the file lands on this integrated
+                loudness (LUFS, e.g. -14). 0 = as mixed. Without the master limiter on, the peaks
+                are kept under loudnessCeilingDb, which may leave the file a little quieter. */
+            float loudnessTarget = 0.0f;
+            float loudnessCeilingDb = -1.0f;
         };
 
         /** The formats this build can write (MP3 only if an encoder is available). */
@@ -37,6 +44,10 @@ namespace imp
             With stems, dest is a folder (created if needed) that gets "01 Name.wav" etc.
             MIDI always writes one file with one MIDI track per instrument/drum track.
             The files written are added to 'written' if given. */
-        juce::Result render (Project&, const juce::File& dest, const Settings&, juce::Array<juce::File>* written = nullptr);
+        juce::Result render (Project&, const juce::File& dest, const Settings&, juce::Array<juce::File>* written = nullptr,
+                             float* finalLufs = nullptr);
+
+        /** The full mix (or the loop) as audio, for analysis. */
+        juce::Result renderToBuffer (Project&, bool loopOnly, bool masterPlugins, juce::AudioBuffer<float>&, double& sampleRate);
     }
 }

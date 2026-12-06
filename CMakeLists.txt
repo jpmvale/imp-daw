@@ -80,6 +80,7 @@ set(CORE_SOURCES
     src/model/PitchEdit.cpp
     src/model/VocalEffects.cpp
     src/model/Loudness.cpp
+    src/model/Mastering.cpp
     src/model/AudioToMidi.cpp
     src/model/LoopSlicer.cpp
     src/model/AudioQuantize.cpp
