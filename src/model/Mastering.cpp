@@ -69,6 +69,9 @@ juce::Result master (Project& project, const Loudness::Target& target, Report* r
         return juce::Result::fail ("Limiter do master indisponível.");
     limiter->ceilingParam->setParameter (target.ceilingDb, juce::sendNotification);
     limiter->gainParam->setParameter (0.0f, juce::sendNotification);
+    // The fader comes after the limiter: at 0 dB the ceiling is what the file peaks at
+    if (auto fader = edit.getMasterVolumePlugin())
+        fader->setVolumeDb (0.0f);
 
     // 1. Listen to the mix as it is
     juce::AudioBuffer<float> mix;

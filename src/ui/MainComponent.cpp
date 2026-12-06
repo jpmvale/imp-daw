@@ -1,5 +1,7 @@
 #include "ui/MainComponent.h"
 #include "ui/PitchEditorView.h"
+#include "ui/MasterView.h"
+#include "model/Loudness.h"
 #include "model/InstrumentLibrary.h"
 #include "model/ImpEffects.h"
 #include "ui/Theme.h"
@@ -192,6 +194,7 @@ void MainComponent::buildViews()
     tabs->addTab ("Mixer", Colours::panel, new MixerView (*state), true);
     tabs->addTab ("Instrumento e efeitos", Colours::panel, new DeviceChainView (*state), true);
     tabs->addTab ("Afinação"_u, Colours::panel, new PitchEditorView (*state), true);
+    tabs->addTab ("Master", Colours::panel, new MasterView (*state), true);
     addAndMakeVisible (*tabs);
 
     auto* kbState = &fallbackKeyboardState;
@@ -447,7 +450,7 @@ bool MainComponent::runCommand (const juce::String& id)
     else if (id == "session")    state->showSession (! state->isSessionShowing());
     else if (id.startsWith ("tab"))
     {
-        const juce::StringArray tabIds { "tabPiano", "tabSteps", "tabAudio", "tabMixer", "tabDevices", "tabPitch" };
+        const juce::StringArray tabIds { "tabPiano", "tabSteps", "tabAudio", "tabMixer", "tabDevices", "tabPitch", "tabMaster" };
         if (auto i = tabIds.indexOf (id); i >= 0) tabs->setCurrentTabIndex (i);
     }
     else return false;
@@ -730,26 +733,38 @@ void MainComponent::exportAudio (bool loopOnly)
     formatBox->setSelectedItemIndex (juce::jmax (0, formats.indexOf (lastExport.format)));
     filesBox->setSelectedItemIndex (lastExport.stems ? 1 : 0);
 
-    auto normalise = std::make_shared<juce::ToggleButton> ("Normalizar o volume (pico em -0,3 dB)"_u);
-    normalise->setToggleState (lastExport.normalise, juce::dontSendNotification);
-    normalise->setName ({});   // AlertWindow would show the name as a label above it
-    normalise->setSize (320, 24);
-    w->addCustomComponent (normalise.get());
+    // Final level: as mixed, peak-normalised, or aimed at a streaming loudness
+    juce::StringArray levels { "Como está na mixagem"_u, "Normalizar o pico em -0,3 dB"_u };
+    const auto& targets = Loudness::getTargets();
+    int levelIndex = lastExport.normalise ? 1 : 0;
+    for (size_t i = 0; i < targets.size(); ++i)
+    {
+        levels.add ("Meta de loudness: "_u + targets[i].name);
+        if (lastExport.loudnessTarget < 0.0f && targets[i].lufs == lastExport.loudnessTarget
+             && targets[i].ceilingDb == lastExport.loudnessCeilingDb)
+            levelIndex = 2 + (int) i;
+    }
+    w->addComboBox ("level", levels, "Volume final");
+    auto levelBox = w->getComboBoxComponent ("level");
+    levelBox->setSelectedItemIndex (levelIndex);
+    levelBox->setTooltip ("Com uma meta, o Imp mede a música e ajusta o volume do master até ela chegar no loudness "
+                          "que o serviço usa. Com o limiter ligado, os picos ficam abaixo do teto."_u);
 
     // MIDI is always one file of notes: the other options don't apply
-    auto updateEnabled = [formatBox, filesBox, normalise, formats]
+    auto updateEnabled = [formatBox, filesBox, levelBox, formats]
     {
         const bool midi = formats[formatBox->getSelectedItemIndex()] == Export::Format::midi;
         filesBox->setEnabled (! midi);
-        normalise->setEnabled (! midi);
+        levelBox->setEnabled (! midi && filesBox->getSelectedItemIndex() == 0);
     };
     formatBox->onChange = updateEnabled;
+    filesBox->onChange = updateEnabled;
     updateEnabled();
 
     w->addButton ("Exportar...", 1, juce::KeyPress (juce::KeyPress::returnKey));
     w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
-    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, normalise, formats] (int r)
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, formats] (int r)
     {
         if (r != 1)
             return;
@@ -758,7 +773,14 @@ void MainComponent::exportAudio (bool loopOnly)
         s.loopOnly = w->getComboBoxComponent ("what")->getSelectedItemIndex() == 1;
         s.format = formats[juce::jmax (0, w->getComboBoxComponent ("format")->getSelectedItemIndex())];
         s.stems = s.format != Export::Format::midi && w->getComboBoxComponent ("files")->getSelectedItemIndex() == 1;
-        s.normalise = normalise->getToggleState();
+        const int level = w->getComboBoxComponent ("level")->getSelectedItemIndex();
+        s.normalise = level == 1;
+        if (level >= 2 && ! s.stems)
+        {
+            const auto& target = Loudness::getTargets()[(size_t) (level - 2)];
+            s.loudnessTarget = target.lufs;
+            s.loudnessCeilingDb = target.ceilingDb;
+        }
         lastExport = s;
 
         // Let the dialog close before the file chooser opens
@@ -788,7 +810,8 @@ void MainComponent::runExport (Export::Settings s)
         auto dest = s.stems ? f.getParentDirectory().getChildFile (f.getFileNameWithoutExtension()) : f.withFileExtension (ext);
 
         juce::Array<juce::File> written;
-        auto r = Export::render (project, dest, s, &written);
+        float lufs = -100.0f;
+        auto r = Export::render (project, dest, s, &written, &lufs);
         if (r.failed())
         {
             juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Imp", r.getErrorMessage());
@@ -797,6 +820,8 @@ void MainComponent::runExport (Export::Settings s)
 
         auto message = s.stems ? juce::String (written.size()) + " arquivos exportados para a pasta " + dest.getFullPathName()
                                : "Exportado para " + dest.getFullPathName();
+        if (s.loudnessTarget < 0.0f && lufs > -99.0f)
+            message << "\n\nLoudness integrado: " << juce::String (lufs, 1).replaceCharacter ('.', ',') << " LUFS";
         auto reveal = s.stems ? (written.isEmpty() ? dest : written.getFirst()) : dest;
         auto opts = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::InfoIcon, "Imp", message,
                                                                    "OK", "Mostrar na pasta", this);

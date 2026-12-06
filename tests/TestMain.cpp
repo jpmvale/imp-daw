@@ -2287,6 +2287,38 @@ namespace
                 check (chain == 2 && std::abs (rep.finalLufs + 16.0f) < 0.5f, "de novo, com outra meta, troca a masterizacao (" + juce::String (rep.finalLufs, 2) + ")");
                 M::remove (p);
                 check (! M::isMastered (p) && dynamic_cast<imp::LimiterPlugin*> (p.getMasterLimiter())->gainParam->getCurrentValue() == 0.0f, "tirar a masterizacao");
+
+                // Louder than the mix with the limiter on: the limiter is pushed, the peaks stay under the ceiling
+                check (masterVol->getPanLaw() == te::PanLawLinear && std::abs (volBefore) < 0.001f, "fader do master em 0 dB, sem perda de pan law");
+                auto lim = dynamic_cast<imp::LimiterPlugin*> (p.getMasterLimiter());
+                const float limGain = lim->gainParam->getCurrentValue(), limCeiling = lim->ceilingParam->getCurrentValue(), faderNow = masterVol->getVolumeDb();
+                s.loudnessTarget = -9.0f;
+                s.loudnessCeilingDb = -0.5f;
+                check (X::render (p, out, s, nullptr, &reported).wasOk(), "exporta mirando -9 LUFS");
+                const float loud = measureFile (out, peak);
+                check (std::abs (loud + 9.0f) < 0.7f && peak <= -0.4f,
+                       "limiter empurrado: -9 LUFS e pico no teto (" + juce::String (loud, 2) + " LUFS, pico " + juce::String (peak, 2) + ")");
+                check (lim->gainParam->getCurrentValue() == limGain && lim->ceilingParam->getCurrentValue() == limCeiling
+                       && std::abs (masterVol->getVolumeDb() - faderNow) < 0.001f, "limiter e fader voltam ao que eram");
+
+                // The live meter reads what the file will have
+                if (engine.getDeviceManager().deviceManager.getCurrentAudioDevice() != nullptr)
+                {
+                    p.setLoopRangeBars (1, 2);   // 4 s at 120 BPM
+                    p.setLooping (true);
+                    juce::AudioBuffer<float> loopMix;
+                    check (X::renderToBuffer (p, true, true, loopMix, sr).wasOk(), "render do loop");
+                    const float rendered = imp::Loudness::measureIntegrated (loopMix, sr);
+                    auto& transport = p.getEdit().getTransport();
+                    transport.setPosition (te::TimePosition());
+                    transport.play (false);
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (8500);
+                    transport.stop (false, false);
+                    const float live = p.getLoudnessMeter()->getIntegrated() + masterVol->getVolumeDb();
+                    check (std::abs (live - rendered) < 1.0f && p.getLoudnessMeter()->getSecondsMeasured() > 6.0,
+                           "medidor ao vivo bate com o arquivo (" + juce::String (live, 2) + " x " + juce::String (rendered, 2) + " LUFS)");
+                    p.setLooping (false);
+                }
             }
 
         }

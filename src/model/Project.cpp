@@ -194,6 +194,11 @@ void Project::prepareEdit()
         midiIn->setEnabled (true);
     }
 
+    // The master fader is unity at 0 dB: Tracktion's default pan law would take 3 dB off after
+    // the limiter, so the file would never match the loudness meter or the limiter's ceiling
+    if (auto masterVolume = edit->getMasterVolumePlugin(); masterVolume != nullptr && masterVolume->getPanLaw() != te::PanLawLinear)
+        masterVolume->setPanLaw (te::PanLawLinear);
+
     if (getMasterMeter() == nullptr)
         if (auto meter = edit->getPluginCache().createNewPlugin (te::LevelMeterPlugin::xmlTypeName, {}))
             edit->getMasterPluginList().insertPlugin (meter, -1, nullptr);
@@ -230,6 +235,10 @@ void Project::createNew (bool withDemoContent)
 
     edit = std::move (newEdit);
     trackCounter = 0;
+
+    // Master fader at 0 dB: the limiter's ceiling is then what the file peaks at
+    if (auto masterVolume = edit->getMasterVolumePlugin())
+        masterVolume->setVolumeDb (0.0f);
 
     if (withDemoContent)
         addDemoContent();

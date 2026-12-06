@@ -1,5 +1,6 @@
 #include "model/Exporter.h"
 #include "model/Loudness.h"
+#include "model/LimiterPlugin.h"
 #include "model/AudioClips.h"
 
 namespace imp::Export
@@ -385,6 +386,17 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
             ~RestoreVolume() { if (v != nullptr) v->setVolumeDb (db); }
         } restoreVolume { masterVolume, masterVolume != nullptr ? masterVolume->getVolumeDb() : 0.0f };
 
+        struct RestoreLimiter
+        {
+            LimiterPlugin* l = nullptr; float db = 0.0f, ceiling = 0.0f;
+            ~RestoreLimiter()
+            {
+                if (l == nullptr) return;
+                l->gainParam->setParameter (db, juce::dontSendNotification);
+                l->ceilingParam->setParameter (ceiling, juce::dontSendNotification);
+            }
+        } restoreLimiter;
+
         if (s.loudnessTarget < 0.0f && masterVolume != nullptr)
         {
             base.normalise = false;
@@ -396,11 +408,33 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
             measureSpec.bitDepth = 32;
             measureSpec.destination = temp;
 
+            // With the limiter on, louder means pushing the limiter (it comes before the master
+            // fader); quieter, or without a limiter, moves the master fader
+            if (auto limiterPlugin = dynamic_cast<LimiterPlugin*> (limiter); limited && limiterPlugin != nullptr)
+            {
+                restoreLimiter = { limiterPlugin, limiterPlugin->gainParam->getCurrentValue(), limiterPlugin->ceilingParam->getCurrentValue() };
+                limiterPlugin->ceilingParam->setParameter (std::min (restoreLimiter.ceiling, s.loudnessCeilingDb), juce::dontSendNotification);
+            }
+            auto applyExtra = [&] (float e)
+            {
+                if (restoreLimiter.l == nullptr)
+                {
+                    masterVolume->setVolumeDb (restoreVolume.db + e);
+                    return;
+                }
+                // Gain before the limiter first, so the fader can sit at 0 dB and the limiter's
+                // ceiling is what the file peaks at; turning down beyond that is on the fader
+                const float total = restoreVolume.db + restoreLimiter.db + e;
+                const float push = juce::jlimit (0.0f, 24.0f, total);
+                restoreLimiter.l->gainParam->setParameter (push, juce::dontSendNotification);
+                masterVolume->setVolumeDb (std::min (0.0f, total - push));
+            };
+
             float extra = 0.0f;
             float allowed = 24.0f;   // without a limiter the peaks cap the gain (renders vary a little, so keep a margin)
             for (int pass = 0; pass < 5; ++pass)
             {
-                masterVolume->setVolumeDb (restoreVolume.db + extra);
+                applyExtra (extra);
                 auto r = renderSpec (edit, measureSpec, project.getName());
                 juce::AudioBuffer<float> mix;
                 double sr = 44100.0;
@@ -421,7 +455,7 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
                 extra = next;
             }
             temp.deleteFile();
-            masterVolume->setVolumeDb (restoreVolume.db + extra);
+            applyExtra (extra);
         }
 
         base.destination = dest.withFileExtension (ext);
