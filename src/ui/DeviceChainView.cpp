@@ -579,7 +579,7 @@ void PluginCard::addSamplerControls (SamplerInstrument& sampler)
     if (eqGraph != nullptr) eqGraph->repaint();
         for (auto k : knobs) k->update();
     });
-    combos.getLast()->setTooltip ("Piano, cordas, violão, baixo e marimba do Imp, ou o som que você carregar"_u);
+    combos.getLast()->setTooltip ("Os instrumentos do Imp (teclas, cordas, guitarras, baixos, sopros, coral e percussão melódica), ou o som que você carregar"_u);
 
     addCombo ("Vozes", { "Poli", "Mono (glide)" }, sampler.voiceMode.get(), [keep] (int i)
     {

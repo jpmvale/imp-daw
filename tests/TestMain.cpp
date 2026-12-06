@@ -1843,7 +1843,7 @@ namespace
         std::cout << "Modelos de projeto" << std::endl;
         {
             namespace T = imp::Templates;
-            check (T::getAll().size() == 4, "4 modelos");
+            check (T::getAll().size() == 12, "12 modelos (5 beats, 5 musicas com voz, exemplo e vazio)");
             imp::Project p (engine);
             auto names = [&p]
             {
@@ -1881,6 +1881,40 @@ namespace
             check (tracks.size() == 5 && p.getDrumKit (*tracks[0]) == "acustico" && notes (*tracks[1]) >= 12 && notes (*tracks[2]) == 12
                    && imp::getTrackKind (*tracks[3]) == imp::TrackKind::audio && p.getSendDb (*tracks[3], 0) > -20.0f,
                    "musica com voz: piano, baixo e voz com reverb");
+
+            // Every style of beat and song: tracks with notes, the voice ready, and sound when exported
+            for (auto& info : T::getAll())
+            {
+                if (info.kind != T::Kind::beat && info.kind != T::Kind::song) continue;
+                T::create (p, info.kind, info.variant);
+                tracks = p.getTracks();
+                int withNotes = 0, voices = 0;
+                for (auto t : tracks)
+                {
+                    if (notes (*t) > 0) ++withNotes;
+                    if (imp::getTrackKind (*t) == imp::TrackKind::audio && t->getName() == "Voz")
+                    {
+                        ++voices;
+                        bool chain = false;
+                        for (auto pl : t->pluginList.getPlugins()) chain = chain || imp::VocalChains::isChainPlugin (*pl);
+                        check (chain, info.name + ": voz com a cadeia pronta");
+                    }
+                }
+                check (withNotes >= 2 && p.getReturnTracks().size() == 1 && p.getEdit().getUndoManager().getNumActionsInCurrentTransaction() == 0
+                       && ! p.getEdit().hasChangedSinceSaved(), info.name + ": " + juce::String (tracks.size()) + " faixas, " + juce::String (withNotes) + " com notas");
+                check ((info.kind == T::Kind::song) == (voices == 1), info.name + ": faixa de voz so nas musicas");
+                auto wav = tmp.getChildFile ("modelo-" + juce::String (info.variant) + ".wav");
+                float rms = 0.0f, peak = 0.0f;
+                if (p.exportWav (wav).wasOk())
+                    if (std::unique_ptr<juce::AudioFormatReader> rd (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (wav)); rd != nullptr)
+                    {
+                        juce::AudioBuffer<float> b (2, (int) rd->lengthInSamples);
+                        rd->read (&b, 0, b.getNumSamples(), 0, true, true);
+                        rms = b.getRMSLevel (0, 0, b.getNumSamples());
+                        peak = b.getMagnitude (0, b.getNumSamples());
+                    }
+                check (rms > 0.02f && peak <= 1.0f, info.name + " tem som (rms " + juce::String (rms, 3) + ", pico " + juce::String (peak, 2) + ")");
+            }
 
             // The UI drops its views (which hold tracks) before the old Edit is deleted
             int released = 0;
@@ -2521,7 +2555,7 @@ namespace
                 return found[found.size() / 2];
             };
 
-            check (IL::getInstruments().size() == 5, "5 instrumentos");
+            check (IL::getInstruments().size() >= 25 && IL::getCategories().size() == 6, "25 instrumentos em 6 categorias");
             auto dir = tmp.getChildFile ("instrumentos");
             for (auto& info : IL::getInstruments())
             {
@@ -2873,7 +2907,7 @@ namespace
             namespace P = imp::Patterns;
             imp::Project p (engine);
             p.createNew (false);
-            check (P::getDrumPatternNames().size() == 8, "8 grooves de bateria");
+            check (P::getDrumPatternNames().size() == 12, "12 grooves de bateria");
 
             auto drums = p.addDrumTrack();
             auto sc = drums != nullptr ? p.addStepClip (*drums, te::BeatPosition(), te::BeatDuration::fromBeats (4.0)) : nullptr;
@@ -2924,7 +2958,7 @@ namespace
             auto drumLoops = lib.getChildFile ("Bateria").findChildFiles (juce::File::findFiles, false, "*.wav");
             auto drumMidi = lib.getChildFile ("Bateria").findChildFiles (juce::File::findFiles, false, "*.mid");
             auto chordMidi = lib.getChildFile ("Acordes").findChildFiles (juce::File::findFiles, false, "*.mid");
-            check (drumLoops.size() == 8 && drumMidi.size() == 8 && chordMidi.size() == 8, "biblioteca de loops: 8 WAV + 8 MIDI de bateria, 8 de acordes");
+            check (drumLoops.size() == 12 && drumMidi.size() == 12 && chordMidi.size() == 8, "biblioteca de loops: 12 WAV + 12 MIDI de bateria, 8 de acordes");
             auto house = lib.getChildFile ("Bateria").getChildFile ("House 124 BPM.wav");
             auto stats = analyse (engine, house);
             check (std::abs (stats.seconds - 8 * 60.0 / 124.0) < 0.01 && stats.peak > 0.8f && stats.peak < 0.95f,

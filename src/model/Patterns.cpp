@@ -38,6 +38,18 @@ namespace
         { "Lo-fi", 80,
           { "x......x.x......", "....x.......x...", "................", "x.xox.x.x.xox.x.",
             "................", "................", "...o........o...", "................" } },
+        { "Funk carioca", 130,
+          { "x..x..x...x..x..", "................", "....x.......x...", "x.x.x.x.x.x.x.x.",
+            "................", "..o....o..o....o", ".o...o...o...o..", "................" } },
+        { "Balada", 72,
+          { "x.......x.x.....", "....x.......x...", "................", "o.o.o.o.o.o.o.o.",
+            "................", "..............o.", "................", "x..............." } },
+        { "Sertanejo", 96,
+          { "x.....x.x.....x.", "....x.......x...", "................", "xoxoxoxoxoxoxoxo",
+            "......o.......o.", "................", "................", "x..............." } },
+        { "R&B", 85,
+          { "x......x..x.x...", "....x.......x...", "....o.......o...", "x.x.x.x.x.xxx.x.",
+            "................", "................", ".......o......o.", "................" } },
     };
 
     constexpr int numGrooves = (int) (sizeof (grooves) / sizeof (grooves[0]));
@@ -315,7 +327,7 @@ juce::File getOrCreateLoopLibrary (const juce::File& directory)
 {
     auto loops = directory.getChildFile ("Loops");
     auto version = loops.getChildFile (".versao");
-    const juce::String current ("1");
+    const juce::String current ("2");   // 2: funk carioca, balada, sertanejo, R&B
 
     if (version.loadFileAsString().trim() != current)
     {

@@ -4,14 +4,14 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 
 ## O que já funciona
 
-- **Tela de boas-vindas** ao abrir o Imp e em Novo projeto: comece de um modelo (**Beat** trap a 140 BPM, **Música com voz** pop a 100 BPM com faixa pronta para gravar, **Exemplo** ou **Vazio**), abra um projeto recente e veja dicas rápidas. Dá para desligar em "Mostrar ao abrir o Imp" e reabrir em Ajuda > Tela de boas-vindas.
+- **Tela de boas-vindas** ao abrir o Imp e em Novo projeto: comece de um modelo, com 5 estilos de **Beat** (trap, boom bap, funk carioca, lo-fi, house) e 5 de **Música com voz** (pop, balada, sertanejo, R&B, pop rock, todos com a faixa de voz pronta para gravar), ou do **Exemplo** ou **Vazio**. Os modelos já tocam em loop. Abra um projeto recente e veja uma dica. Dá para desligar em "Mostrar ao abrir o Imp" e reabrir em Ajuda > Tela de boas-vindas.
 - **Linha do tempo** com faixas e clipes: criar (clique duplo), mover, mudar o tamanho, duplicar, apagar, levar para outra faixa, zoom e rolagem.
 - **Três tipos de faixa**: instrumento (sintetizador), bateria (step sequencer com kit próprio) e áudio (importar ou gravar).
 - **Piano roll**: criar, mover, esticar e apagar notas; grade de 1/4 a 1/32 e tercinas; quantizar; linha de velocidade; preview do som ao editar.
 - **Step sequencer** estilo FL Studio: 8, 16 ou 32 passos, pintar arrastando, intensidade com a roda do mouse, trocar o som de cada linha por qualquer sample.
-- **Sintetizador 4OSC** com 7 presets (Pad, Baixo, Lead, Pluck, Órgão, Supersaw...), forma de onda por oscilador, filtro, modo de vozes e todos os parâmetros em knobs.
+- **Sintetizador 4OSC** com presets (Pad, Baixo, Lead, Pluck, Órgão, Supersaw...), forma de onda por oscilador, filtro, modo de vozes e todos os parâmetros em knobs.
 - **Sampler**: qualquer som tocado no teclado (Faixa > Nova faixa de sampler, ou arraste um som para uma faixa de sampler), com nota raiz, início/fim, loop, ADSR, afinação e modo mono com glide.
-- **Instrumentos do Imp** (Faixa > Nova faixa com instrumento do Imp, ou o menu "Instrumento" do sampler): piano de cauda, cordas, violão de nylon, baixo elétrico e marimba, multi-amostrados e gerados pelo próprio app na primeira vez (sem samples de terceiros). No piano, violão, baixo e marimba as notas fracas soam mais escuras, como no instrumento de verdade.
+- **25 instrumentos do Imp** (Faixa > Nova faixa com instrumento do Imp, ou o menu "Instrumento" do sampler), multi-amostrados e gerados pelo próprio app na primeira vez (sem samples de terceiros): **teclas** (piano de cauda, piano elétrico, órgão, cravo, sanfona), **cordas** (naipe, pizzicato, harpa), **violões e guitarras** (violão de nylon, guitarra limpa, guitarra distorcida, cavaquinho), **baixos** (elétrico, contrabaixo), **sopros e vozes** (flauta, metais, saxofone, coral) e **percussão melódica** (marimba, vibrafone, caixinha de música, kalimba, glockenspiel, steel drum, sinos). Nos instrumentos tocados as notas fracas soam mais escuras, como no instrumento de verdade.
 - **Baixo 808** pronto (Faixa > Nova faixa de baixo 808): sampler mono com glide e um 808 gerado pelo app.
 - **Kits de bateria** gerados pelo próprio app (bumbo, caixa, palmas, chimbal, tom, aro, prato), sem samples de terceiros: Eletrônico, Acústico, 808 e Lo-fi. Troque no menu de kit do step sequencer; os padrões continuam.
 - **Efeitos**: equalizador, compressor, reverb, saturação, delay, chorus, phaser, filtro e pitch shift, com knobs em português e ordem ajustável.
@@ -43,7 +43,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Progressões prontas** (Piano roll > Acordes): Pop, Emotivo, Anos 50, Jazz, Sombrio, Reggaeton e outras, em qualquer tom, com condução de vozes suave e baixo.
 - **Grooves de bateria** (Step sequencer > Grooves): Pop/Rock, House, Trap, Boom bap, Reggaeton, Breakbeat, Drum and bass e Lo-fi.
 - **Loops do Imp** no navegador: loops de bateria em WAV e MIDI e progressões em MIDI, gerados pelo app, prontos para arrastar.
-- **14 presets** no sintetizador 4OSC (piano elétrico, sino, cordas, sub grave, acid, metais, pads...).
+- **26 presets** no sintetizador 4OSC (piano elétrico, sino, cordas, sub grave, acid, metais, pads, baixo reese, pluck house, chiptune, lead gritante, riser de ruído, synth anos 80...).
 - **Limiter no master** (botão Limiter no mixer, ligado em projetos novos): segura os picos em -0,3 dB para a música soar alta sem distorcer. Também dá para pôr um Limiter em qualquer faixa.
 - **Afinador de voz** (+ Efeito > Afinador (voz)): corrige a voz para a nota mais perto no tom e escala escolhidos (cromática, maior, menor, pentatônicas, blues). Velocidade 0 dá o efeito robótico tipo "auto-tune"; valores maiores corrigem de forma natural. O medidor mostra a nota que ele ouve e para onde vai.
 - **Editor de afinação** (aba Afinação, ou botão direito num clipe de áudio > Editar afinação): mostra cada nota cantada como um bloco sobre o teclado, com a curva de afinação. Arraste uma nota para cima ou para baixo (encaixa nos semitons; com Alt, livre em cents), dê duplo clique para pôr na nota certa, corrija tudo na escala com a força que quiser e achate o vibrato. Arraste no vazio para escolher várias notas; Delete desfaz as mudanças delas. O arquivo original nunca é alterado: cada edição gera um áudio novo e "Voltar ao original" desfaz tudo.
@@ -130,7 +130,7 @@ web         Imp LITE: a versão do navegador (TypeScript, Vite, Web Audio)
 
 ## Imp LITE (no navegador)
 
-A pasta `web/` tem uma versão leve do Imp que roda no navegador, sem instalar nada: linha do tempo, step sequencer, piano roll, sintetizador com os mesmos 14 presets, bateria, loop, desfazer e exportar WAV. Ela abre e salva arquivos `.impdaw`: um projeto começado no navegador abre no app completo (que completa os instrumentos, o kit e os faders) e vice-versa (clipes de áudio só tocam no app).
+A pasta `web/` tem uma versão leve do Imp que roda no navegador, sem instalar nada: linha do tempo, step sequencer, piano roll, sintetizador com 14 dos presets, bateria, loop, desfazer e exportar WAV. Ela abre e salva arquivos `.impdaw`: um projeto começado no navegador abre no app completo (que completa os instrumentos, o kit e os faders) e vice-versa (clipes de áudio só tocam no app).
 
 ```bash
 cd web

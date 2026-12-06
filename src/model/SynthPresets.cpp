@@ -47,7 +47,10 @@ namespace
 juce::StringArray SynthPresets::getNames()
 {
     return { juce::String::fromUTF8 ("Básico"), "Pad suave", "Baixo", "Lead", "Pluck", juce::String::fromUTF8 ("Órgão"), "Supersaw",
-             juce::String::fromUTF8 ("Piano elétrico"), "Sino", "Cordas", "Sub grave", "Acid", "Metais", "Pad escuro" };
+             juce::String::fromUTF8 ("Piano elétrico"), "Sino", "Cordas", "Sub grave", "Acid", "Metais", "Pad escuro",
+             "Baixo reese", "Pluck house", "Chiptune", "Arpejo cristal", juce::String::fromUTF8 ("Pad etéreo"), "Lead gritante",
+             "Teclado lo-fi", "Baixo funk", juce::String::fromUTF8 ("Flauta sintética"), juce::String::fromUTF8 ("Riser de ruído"),
+             "Pad de vidro", "Synth anos 80" };
 }
 
 juce::StringArray SynthPresets::getWaveNames()
@@ -299,6 +302,214 @@ void SynthPresets::apply (te::FourOscPlugin& s, int index)
             s.delayOnValue = true;
             set (s.delayMix, 0.15f);
             set (s.masterLevel, -12.0f);
+            break;
+
+        case 14: // Baixo reese
+            s.voiceModeValue = 1;
+            set (s.legato, 30.0f);
+            osc (0)->waveShapeValue = (int) saw;
+            osc (0)->voicesValue = 2;
+            set (osc (0)->detune, 0.3f);
+            osc (1)->waveShapeValue = (int) sine;
+            set (osc (1)->tune, -12.0f);
+            set (osc (1)->level, -4.0f);
+            s.filterTypeValue = 1;
+            set (s.filterFreq, 76.0f);
+            set (s.filterResonance, 20.0f);
+            set (s.ampSustain, 100.0f);
+            set (s.ampRelease, 0.1f);
+            s.distortionOnValue = true;
+            set (s.masterLevel, -8.0f);
+            break;
+
+        case 15: // Pluck house
+            osc (0)->waveShapeValue = (int) saw;
+            osc (0)->voicesValue = 3;
+            set (osc (0)->detune, 0.15f);
+            osc (1)->waveShapeValue = (int) square;
+            set (osc (1)->tune, 12.0f);
+            set (osc (1)->level, -10.0f);
+            s.filterTypeValue = 1;
+            set (s.filterFreq, 62.0f);
+            set (s.filterAmount, 0.7f);
+            set (s.filterAttack, 0.0f);
+            set (s.filterDecay, 0.15f);
+            set (s.filterSustain, 0.0f);
+            set (s.ampAttack, 0.001f);
+            set (s.ampDecay, 0.25f);
+            set (s.ampSustain, 0.0f);
+            set (s.ampRelease, 0.2f);
+            s.reverbOnValue = true;
+            set (s.reverbMix, 0.25f);
+            s.delayOnValue = true;
+            set (s.delayMix, 0.2f);
+            set (s.masterLevel, -9.0f);
+            break;
+
+        case 16: // Chiptune
+            s.voiceModeValue = 1;
+            osc (0)->waveShapeValue = (int) square;
+            set (osc (0)->pulseWidth, 0.25f);
+            set (s.ampAttack, 0.001f);
+            set (s.ampSustain, 100.0f);
+            set (s.ampRelease, 0.02f);
+            set (s.masterLevel, -12.0f);
+            break;
+
+        case 17: // Arpejo cristal
+            osc (0)->waveShapeValue = (int) triangle;
+            osc (1)->waveShapeValue = (int) sine;
+            set (osc (1)->tune, 24.0f);
+            set (osc (1)->level, -9.0f);
+            set (s.ampAttack, 0.001f);
+            set (s.ampDecay, 0.5f);
+            set (s.ampSustain, 0.0f);
+            set (s.ampRelease, 0.4f);
+            s.delayOnValue = true;
+            set (s.delayMix, 0.3f);
+            s.reverbOnValue = true;
+            set (s.reverbMix, 0.3f);
+            break;
+
+        case 18: // Pad etéreo
+            osc (0)->waveShapeValue = (int) saw;
+            osc (0)->voicesValue = 5;
+            set (osc (0)->detune, 0.2f);
+            set (osc (0)->spread, 90.0f);
+            osc (1)->waveShapeValue = (int) triangle;
+            set (osc (1)->tune, 12.0f);
+            set (osc (1)->level, -8.0f);
+            s.filterTypeValue = 1;
+            set (s.filterFreq, 85.0f);
+            set (s.ampAttack, 1.2f);
+            set (s.ampSustain, 95.0f);
+            set (s.ampRelease, 2.5f);
+            s.chorusOnValue = true;
+            s.reverbOnValue = true;
+            set (s.reverbMix, 0.5f);
+            set (s.reverbSize, 0.9f);
+            set (s.masterLevel, -12.0f);
+            break;
+
+        case 19: // Lead gritante
+            s.voiceModeValue = 1;
+            set (s.legato, 30.0f);
+            osc (0)->waveShapeValue = (int) square;
+            osc (1)->waveShapeValue = (int) saw;
+            set (osc (1)->tune, 7.0f);
+            set (osc (1)->level, -6.0f);
+            s.filterTypeValue = 1;
+            set (s.filterFreq, 100.0f);
+            set (s.filterResonance, 40.0f);
+            s.distortionOnValue = true;
+            s.delayOnValue = true;
+            set (s.delayMix, 0.2f);
+            set (s.masterLevel, -10.0f);
+            break;
+
+        case 20: // Teclado lo-fi
+            osc (0)->waveShapeValue = (int) triangle;
+            osc (1)->waveShapeValue = (int) sine;
+            set (osc (1)->tune, 12.0f);
+            set (osc (1)->level, -10.0f);
+            s.filterTypeValue = 1;
+            set (s.filterFreq, 80.0f);
+            set (s.ampAttack, 0.003f);
+            set (s.ampDecay, 0.8f);
+            set (s.ampSustain, 30.0f);
+            set (s.ampRelease, 0.3f);
+            s.chorusOnValue = true;
+            s.reverbOnValue = true;
+            set (s.reverbMix, 0.2f);
+            break;
+
+        case 21: // Baixo funk
+            s.voiceModeValue = 1;
+            osc (0)->waveShapeValue = (int) saw;
+            s.filterTypeValue = 1;
+            set (s.filterFreq, 60.0f);
+            set (s.filterResonance, 35.0f);
+            set (s.filterAmount, 0.5f);
+            set (s.filterAttack, 0.0f);
+            set (s.filterDecay, 0.15f);
+            set (s.filterSustain, 20.0f);
+            set (s.ampDecay, 0.3f);
+            set (s.ampSustain, 50.0f);
+            set (s.ampRelease, 0.05f);
+            set (s.masterLevel, -5.0f);
+            break;
+
+        case 22: // Flauta sintética
+            s.voiceModeValue = 1;
+            set (s.legato, 50.0f);
+            osc (0)->waveShapeValue = (int) sine;
+            osc (1)->waveShapeValue = (int) triangle;
+            set (osc (1)->tune, 12.0f);
+            set (osc (1)->level, -14.0f);
+            osc (2)->waveShapeValue = (int) noise;
+            set (osc (2)->level, -30.0f);
+            set (s.ampAttack, 0.06f);
+            set (s.ampSustain, 100.0f);
+            set (s.ampRelease, 0.15f);
+            s.chorusOnValue = true;
+            s.reverbOnValue = true;
+            set (s.reverbMix, 0.2f);
+            break;
+
+        case 23: // Riser de ruído
+            osc (0)->waveShapeValue = (int) noise;
+            osc (1)->waveShapeValue = (int) saw;
+            set (osc (1)->tune, -12.0f);
+            set (osc (1)->level, -10.0f);
+            s.filterTypeValue = 3;     // band-pass, opening up
+            set (s.filterFreq, 70.0f);
+            set (s.filterResonance, 30.0f);
+            set (s.filterAmount, 0.8f);
+            set (s.filterAttack, 3.0f);
+            set (s.filterSustain, 100.0f);
+            set (s.ampAttack, 1.0f);
+            set (s.ampSustain, 100.0f);
+            set (s.ampRelease, 1.0f);
+            s.reverbOnValue = true;
+            set (s.reverbMix, 0.4f);
+            set (s.masterLevel, -8.0f);
+            break;
+
+        case 24: // Pad de vidro
+            osc (0)->waveShapeValue = (int) sine;
+            osc (0)->voicesValue = 3;
+            set (osc (0)->detune, 0.1f);
+            osc (1)->waveShapeValue = (int) square;
+            set (osc (1)->tune, 19.0f);
+            set (osc (1)->level, -18.0f);
+            set (s.ampAttack, 0.5f);
+            set (s.ampSustain, 90.0f);
+            set (s.ampRelease, 1.5f);
+            s.chorusOnValue = true;
+            s.delayOnValue = true;
+            set (s.delayMix, 0.25f);
+            s.reverbOnValue = true;
+            set (s.reverbMix, 0.4f);
+            break;
+
+        case 25: // Synth anos 80
+            osc (0)->waveShapeValue = (int) saw;
+            osc (0)->voicesValue = 2;
+            set (osc (0)->detune, 0.1f);
+            osc (1)->waveShapeValue = (int) square;
+            set (osc (1)->tune, -12.0f);
+            set (osc (1)->level, -6.0f);
+            s.filterTypeValue = 1;
+            set (s.filterFreq, 92.0f);
+            set (s.filterAmount, 0.3f);
+            set (s.filterDecay, 0.5f);
+            set (s.filterSustain, 60.0f);
+            set (s.ampSustain, 85.0f);
+            set (s.ampRelease, 0.3f);
+            s.chorusOnValue = true;
+            s.reverbOnValue = true;
+            set (s.reverbMix, 0.25f);
+            set (s.masterLevel, -10.0f);
             break;
 
         default: break;

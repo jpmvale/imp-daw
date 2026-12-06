@@ -103,10 +103,15 @@ void MainComponent::showWelcome()
 {
     welcome = std::make_unique<WelcomeScreen> (getRecentFiles(), welcomePrefFile (engine).loadFileAsString().trim() != "1");
     welcome->onClose = [this] { hideWelcome(); };
-    welcome->onTemplate = [this] (Templates::Kind kind)
+    welcome->onTemplate = [this] (Templates::Kind kind, int variant)
     {
         hideWelcome();
-        confirmDiscardChanges ([this, kind] { Templates::create (project, kind); });
+        confirmDiscardChanges ([this, kind, variant]
+        {
+            juce::MouseCursor::showWaitCursor();   // the first time, the library instruments are made
+            Templates::create (project, kind, variant);
+            juce::MouseCursor::hideWaitCursor();
+        });
     };
     welcome->onOpen = [this] { hideWelcome(); openProject(); };
     welcome->onOpenRecent = [this] (const juce::File& f)
@@ -844,15 +849,21 @@ void MainComponent::importAudio()
 juce::PopupMenu MainComponent::libraryInstrumentsMenu()
 {
     juce::PopupMenu sub;
-    for (auto& info : InstrumentLibrary::getInstruments())
-        sub.addItem (info.name + "  -  " + info.description, [this, id = info.id]
-        {
-            // The first time, the app makes the samples (about a second for the piano)
-            juce::MouseCursor::showWaitCursor();
-            project.getUndoManager().beginNewTransaction();
-            state->selectTrack (project.addLibraryInstrumentTrack (id));
-            juce::MouseCursor::hideWaitCursor();
-        });
+    for (auto& category : InstrumentLibrary::getCategories())
+    {
+        juce::PopupMenu group;
+        for (auto& info : InstrumentLibrary::getInstruments())
+            if (info.category == category)
+                group.addItem (info.name + "  -  " + info.description, [this, id = info.id]
+                {
+                    // The first time, the app makes the samples (about a second for the piano)
+                    juce::MouseCursor::showWaitCursor();
+                    project.getUndoManager().beginNewTransaction();
+                    state->selectTrack (project.addLibraryInstrumentTrack (id));
+                    juce::MouseCursor::hideWaitCursor();
+                });
+        sub.addSubMenu (category, group);
+    }
     return sub;
 }
 

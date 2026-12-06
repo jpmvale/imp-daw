@@ -12,7 +12,7 @@ namespace imp
         WelcomeScreen (const juce::StringArray& recentFiles, bool showOnStartup);
         ~WelcomeScreen() override;
 
-        std::function<void (Templates::Kind)> onTemplate;
+        std::function<void (Templates::Kind, int variant)> onTemplate;
         std::function<void (const juce::File&)> onOpenRecent;
         std::function<void()> onOpen, onClose;
         std::function<void (bool)> onShowOnStartupChanged;
@@ -27,6 +27,8 @@ namespace imp
         juce::OwnedArray<Card> cards;
         juce::OwnedArray<juce::TextButton> recentButtons;
         juce::StringArray recent;
+        juce::Image icon;
+        juce::String tip;
         juce::TextButton openButton { "Abrir projeto..." }, closeButton { "Fechar" };
         juce::ToggleButton showToggle { "Mostrar ao abrir o Imp" };
         juce::Rectangle<int> panel() const;

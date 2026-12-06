@@ -29,7 +29,8 @@ public:
 
         setResizable (true, true);
         setResizeLimits (900, 600, 10000, 10000);
-        auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt();
+        auto display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+        auto area = display != nullptr ? display->userBounds.toNearestInt() : juce::Rectangle<int> (0, 0, 1540, 1010);
         centreWithSize (std::min (1500, area.getWidth() - 40), std::min (950, area.getHeight() - 60));
         setVisible (true);
         setName ("Imp - " + project.getName());
