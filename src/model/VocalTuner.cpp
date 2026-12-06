@@ -1,6 +1,7 @@
 #include "model/VocalTuner.h"
 #include "model/PitchDetect.h"
 #include "model/MidiEffects.h"
+#include "model/PitchShift.h"
 
 namespace imp
 {
@@ -8,11 +9,9 @@ const char* VocalTunerPlugin::xmlTypeName = "impTuner";
 
 static const juce::Identifier keyID ("key"), scaleID ("scale"), speedID ("speedMs"), amountID ("amount"), minHzID ("lowestHz");
 
-/*  How it works: the voice goes into a short delay line and is read back a little faster or
-    slower than it was written, which raises or lowers the pitch by an exact amount. When the
-    reading head drifts too far, it jumps by whole periods of the sung note (so the waveform
-    lines up) with a short crossfade. This is the classic way pitch correctors work: exact
-    pitch, low latency, no smearing of the voice. */
+/*  How it works: YIN finds the sung pitch every few milliseconds; the nearest note of the
+    scale gives the correction, which glides at the chosen speed; PeriodShifter moves the
+    voice there (see PitchShift.h). */
 struct VocalTunerPlugin::Impl
 {
     double sampleRate = 44100.0;
@@ -23,14 +22,8 @@ struct VocalTunerPlugin::Impl
     int analysisSize = 2048, frameSize = 1200, hop = 256;
     int writePos = 0, sinceHop = 0;
     double currentSemis = 0.0, wantedSemis = 0.0;
-    double period = 0.0;                  // of the voice now, samples (0 = no clear pitch)
 
-    // Delay line and reading heads
-    std::vector<float> lineL, lineR;
-    int lineMask = 0, linePos = 0;
-    double delay = 0.0, oldDelay = 0.0;   // reading head (and the one fading out after a jump)
-    int fadeLeft = 0, fadeLength = 256;
-    double minDelay = 0.0, centreDelay = 0.0, maxDelay = 0.0;
+    PeriodShifter shifter;
 
     void prepare (double sr, float lowestHz)
     {
@@ -42,15 +35,7 @@ struct VocalTunerPlugin::Impl
         workspace.assign ((size_t) maxPeriod + 4, 0.0f);
         hop = std::max (64, (int) (sr * 0.005));
         setLowest (lowestHz);
-
-        fadeLength = std::max (32, (int) (sr * 0.006));
-        minDelay = 8.0 + fadeLength * 0.3;       // room for the fading head when reading fast
-        centreDelay = std::max (minDelay + maxPeriod, (double) frameSize * 0.5);
-        maxDelay = centreDelay + maxPeriod + fadeLength * 0.3;
-        const int lineSize = juce::nextPowerOfTwo ((int) (maxDelay + 3 * maxPeriod + 8));
-        lineL.assign ((size_t) lineSize, 0.0f);
-        lineR.assign ((size_t) lineSize, 0.0f);
-        lineMask = lineSize - 1;
+        shifter.prepare (sr, maxPeriod, (double) frameSize * 0.5);
         reset();
     }
 
@@ -63,48 +48,9 @@ struct VocalTunerPlugin::Impl
     void reset()
     {
         std::fill (analysis.begin(), analysis.end(), 0.0f);
-        std::fill (lineL.begin(), lineL.end(), 0.0f);
-        std::fill (lineR.begin(), lineR.end(), 0.0f);
-        writePos = sinceHop = linePos = 0;
+        writePos = sinceHop = 0;
         currentSemis = wantedSemis = 0.0;
-        period = 0.0;
-        delay = oldDelay = centreDelay;
-        fadeLeft = 0;
-    }
-
-    static float hermite (const std::vector<float>& line, int mask, double pos)
-    {
-        const int i = (int) std::floor (pos);
-        const float t = (float) (pos - i);
-        const float xm1 = line[(size_t) ((i - 1) & mask)], x0 = line[(size_t) (i & mask)];
-        const float x1 = line[(size_t) ((i + 1) & mask)], x2 = line[(size_t) ((i + 2) & mask)];
-        const float c1 = 0.5f * (x1 - xm1);
-        const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
-        const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
-        return ((c3 * t + c2) * t + c1) * t + x0;
-    }
-
-    void read (double d, float& l, float& r) const
-    {
-        const double pos = linePos - d;
-        l = hermite (lineL, lineMask, pos);
-        r = hermite (lineR, lineMask, pos);
-    }
-
-    /** Move the head by whole periods back towards the middle of the line, crossfading. */
-    void jump()
-    {
-        const double p = period > 0.0 ? period : sampleRate * 0.01;   // no pitch: any short splice
-        double target = delay;
-        if (delay < centreDelay)
-            while (target < centreDelay - p * 0.5) target += p;
-        else
-            while (target > centreDelay + p * 0.5) target -= p;
-        if (std::abs (target - delay) < 1.0)
-            return;
-        oldDelay = delay;
-        delay = juce::jlimit (minDelay, maxDelay, target);
-        fadeLeft = fadeLength;
+        shifter.reset();
     }
 };
 
@@ -161,7 +107,7 @@ double VocalTunerPlugin::getLatencySeconds()
     if (impl->analysis.empty())   // not prepared yet: work it out for the usual rate
         impl->prepare (edit.engine.getDeviceManager().getSampleRate() > 0 ? edit.engine.getDeviceManager().getSampleRate() : 44100.0,
                        minHzValue.get());
-    return impl->centreDelay / impl->sampleRate;
+    return impl->shifter.getLatencySamples() / impl->sampleRate;
 }
 
 void VocalTunerPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
@@ -212,14 +158,14 @@ void VocalTunerPlugin::applyToBuffer (const te::PluginRenderContext& fc)
                 const double midi = PitchDetect::hzToMidi (hz);
                 const int note = PitchDetect::nearestInScale (midi, key, scale);
                 d.wantedSemis = (note - midi) * amount;
-                d.period = d.sampleRate / hz;
+                d.shifter.setPeriod (d.sampleRate / hz);
                 detected.store ((float) midi);
                 target.store (note);
             }
             else
             {
                 // Breath, consonant, silence: keep the last correction, forget the period
-                d.period = 0.0;
+                d.shifter.setPeriod (0.0);
                 detected.store (-1.0f);
                 target.store (-1);
             }
@@ -229,38 +175,10 @@ void VocalTunerPlugin::applyToBuffer (const te::PluginRenderContext& fc)
         d.currentSemis += (d.wantedSemis - d.currentSemis) * glide;
         const double rate = std::pow (2.0, d.currentSemis / 12.0);
 
-        // Write, then read the head(s)
-        d.lineL[(size_t) d.linePos] = inL;
-        d.lineR[(size_t) d.linePos] = inR;
-
         float outL, outR;
-        d.read (d.delay, outL, outR);
-        if (d.fadeLeft > 0)
-        {
-            float oldL, oldR;
-            d.read (d.oldDelay, oldL, oldR);
-            const float g = (float) d.fadeLeft / (float) d.fadeLength;   // 1 -> 0
-            const float gOld = std::sin (g * juce::MathConstants<float>::halfPi);
-            const float gNew = std::cos (g * juce::MathConstants<float>::halfPi);
-            outL = outL * gNew + oldL * gOld;
-            outR = outR * gNew + oldR * gOld;
-            d.oldDelay = juce::jlimit (1.0, (double) d.lineMask - 4.0, d.oldDelay + 1.0 - rate);
-            --d.fadeLeft;
-        }
-
+        d.shifter.process (inL, inR, rate, outL, outR);
         l[i] = outL;
         if (r != nullptr) r[i] = outR;
-
-        d.linePos = (d.linePos + 1) & d.lineMask;
-        d.delay += 1.0 - rate;   // reading faster than writing = higher pitch
-        if (d.fadeLeft == 0)
-        {
-            // Stay within about one period of the middle, so the timing barely moves
-            const double reach = d.period > 0.0 ? d.period : d.sampleRate * 0.01;
-            if (std::abs (d.delay - d.centreDelay) > reach || d.delay < d.minDelay || d.delay > d.maxDelay)
-                d.jump();
-        }
-        d.delay = juce::jlimit (1.0, (double) d.lineMask - 4.0, d.delay);
     }
 }
 }

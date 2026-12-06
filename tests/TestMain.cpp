@@ -19,6 +19,7 @@
 #include "model/MidiEdit.h"
 #include "model/Timeline.h"
 #include "model/VocalTuner.h"
+#include "model/PitchEdit.h"
 #include "model/PitchDetect.h"
 #include "model/AudioToMidi.h"
 #include "model/DrumKit.h"
@@ -1890,6 +1891,154 @@ namespace
             check (p.getTracks().isEmpty(), "vazio nao tem faixas");
             T::create (p, T::Kind::example);
             check (p.getTracks().size() == 3, "exemplo e a demonstracao");
+        }
+
+        std::cout << "Editor de afinacao" << std::endl;
+        {
+            namespace PE = imp::PitchEdit;
+            namespace PD = imp::PitchDetect;
+            const double sr = 44100.0;
+            // A sung line: a sharp C, an E after a short breath, a G with vibrato, a flat D
+            struct Sung { double start, length, midi, vibrato; };
+            const std::vector<Sung> line { { 0.20, 0.60, 60.3, 0.0 }, { 0.90, 0.50, 64.0, 0.0 }, { 1.45, 0.75, 67.0, 0.4 }, { 2.25, 0.55, 62.8, 0.0 } };
+            const int n = (int) (3.0 * sr);
+            juce::AudioBuffer<float> voice (1, n);
+            voice.clear();
+            {
+                double phase = 0.0;
+                for (int i = 0; i < n; ++i)
+                {
+                    const double t = i / sr;
+                    for (auto& s : line)
+                        if (t >= s.start && t < s.start + s.length)
+                        {
+                            const double midi = s.midi + s.vibrato * std::sin (2.0 * juce::MathConstants<double>::pi * 5.5 * (t - s.start));
+                            phase += 2.0 * juce::MathConstants<double>::pi * PD::midiToHz (midi) / sr;
+                            const double env = std::min ({ 1.0, (t - s.start) / 0.01, (s.start + s.length - t) / 0.01 });
+                            voice.setSample (0, i, (float) (env * (0.4 * std::sin (phase) + 0.15 * std::sin (2 * phase) + 0.08 * std::sin (3 * phase))));
+                        }
+                }
+            }
+
+            auto a = PE::analyse (voice, sr);
+            check (a.notes.size() == line.size(), "acha as 4 notas cantadas (" + juce::String ((int) a.notes.size()) + ")");
+            if (a.notes.size() == line.size())
+            {
+                bool timesOk = true, pitchesOk = true;
+                for (size_t k = 0; k < line.size(); ++k)
+                {
+                    timesOk = timesOk && std::abs (a.notes[k].start - line[k].start) < 0.03 && std::abs (a.notes[k].end - (line[k].start + line[k].length)) < 0.03;
+                    pitchesOk = pitchesOk && std::abs (a.notes[k].centre - line[k].midi) < 0.1;
+                }
+                check (timesOk, "inicio e fim das notas");
+                check (pitchesOk, "altura de cada nota (" + juce::String (a.notes[0].centre, 2) + ", " + juce::String (a.notes[2].centre, 2) + ", " + juce::String (a.notes[3].centre, 2) + ")");
+
+                // Pitch of a stretch of audio: median and spread of YIN frames
+                auto measure = [sr] (const juce::AudioBuffer<float>& b, double from, double to, double* spread = nullptr)
+                {
+                    std::vector<double> m;
+                    for (int pos = (int) (from * sr); pos + 2048 <= (int) (to * sr); pos += 256)
+                        if (auto hz = PD::detect (b.getReadPointer (0, pos), 2048, sr); hz > 0.0f)
+                            m.push_back (PD::hzToMidi (hz));
+                    if (m.empty()) return -1.0;
+                    std::sort (m.begin(), m.end());
+                    if (spread != nullptr) *spread = m.back() - m.front();
+                    return m[m.size() / 2];
+                };
+
+                auto notes = a.notes;
+                auto same = PE::render (voice, a, notes);
+                float diff = 0.0f;
+                for (int i = 0; i < n; ++i) diff = std::max (diff, std::abs (same.getSample (0, i) - voice.getSample (0, i)));
+                check (diff < 1.0e-4f, "sem edicao o audio sai igual (" + juce::String (diff, 6) + ")");
+
+                notes[1].shift = 2.0f;
+                auto up = PE::render (voice, a, notes);
+                const double e = measure (up, 0.97, 1.33), c = measure (up, 0.27, 0.73);
+                check (std::abs (e - 66.0) < 0.1, "Mi movido 2 semitons vira Fa# (" + juce::String (e, 2) + ")");
+                check (std::abs (c - 60.3) < 0.08, "as outras notas ficam como estavam (" + juce::String (c, 2) + ")");
+                {
+                    // Still starts on time: level in the first 30 ms of the note
+                    const auto onset = up.getRMSLevel (0, (int) (0.91 * sr), (int) (0.03 * sr)), before = up.getRMSLevel (0, (int) (0.84 * sr), (int) (0.04 * sr));
+                    check (onset > 0.1f && before < 0.02f, "a nota movida continua no mesmo lugar");
+                }
+                check (std::abs (PE::getEditedPitch (a, notes, a.frameAt (1.1)) - 66.0f) < 0.15f, "curva editada para a tela");
+
+                double spreadBefore = 0.0, spreadAfter = 0.0;
+                measure (voice, 1.55, 2.1, &spreadBefore);
+                notes = a.notes;
+                notes[2].flatten = 1.0f;
+                auto flat = PE::render (voice, a, notes);
+                const double g = measure (flat, 1.55, 2.1, &spreadAfter);
+                check (spreadAfter < spreadBefore * 0.4 && std::abs (g - 67.0) < 0.1,
+                       "achatar tira o vibrato (" + juce::String (spreadBefore, 2) + " -> " + juce::String (spreadAfter, 2) + ")");
+
+                notes = a.notes;
+                PE::correctToScale (notes, 0, 1, 1.0f, 0.0f);   // C major
+                check (std::abs (notes[0].getEditedCentre() - 60.0) < 0.01 && std::abs (notes[3].getEditedCentre() - 62.0) < 0.01
+                       && std::abs (notes[1].shift) < 0.1f, "corrigir na escala: Do e Re no lugar");
+                juce::Array<int> only { 3 };
+                notes = a.notes;
+                PE::correctToScale (notes, 0, 1, 0.5f, 0.5f, &only);
+                check (std::abs (notes[0].shift) < 0.001f && std::abs (notes[3].shift + 0.4f) < 0.01f && notes[3].flatten == 0.5f, "corrigir so a nota escolhida, pela metade");
+
+                // On a clip: renders a new file, keeps the original, undo goes back
+                imp::Project p (engine);
+                p.createNew (false);
+                auto track = p.addAudioTrack ("Voz");
+                auto file = tmp.getChildFile ("linha_cantada.wav");
+                writeWav (file, 3.0, [&voice, sr] (double t) { return voice.getSample (0, std::min (voice.getNumSamples() - 1, (int) std::lround (t * sr))); });
+                auto clip = p.importAudio (*track, file, te::TimePosition());
+                if (clip != nullptr && imp::AudioClips::isFollowingTempo (*clip))
+                    imp::AudioClips::setFollowTempo (*clip, false);
+                check (clip != nullptr && PE::canEdit (*clip), "clipe de voz pode ser editado");
+                if (clip != nullptr)
+                {
+                    juce::AudioBuffer<float> original;
+                    double rate = 0.0;
+                    check (PE::loadOriginal (*clip, original, rate) && original.getNumSamples() == n, "le o arquivo original");
+                    auto an = PE::analyse (original, rate);
+                    auto edited = an.notes;
+                    if (edited.size() > 1) edited[1].shift = 2.0f;
+                    auto& um = p.getUndoManager();
+                    um.beginNewTransaction();
+                    check (PE::apply (*clip, original, an, edited, p.getAudioFolder()), "aplica a edicao");
+                    const auto renderedFile = clip->getSourceFileReference().getFile();
+                    check (renderedFile != file && renderedFile.existsAsFile() && file.existsAsFile() && PE::getOriginalFile (*clip) == file,
+                           "toca um arquivo novo e guarda o original");
+                    check (PE::hasEdits (*clip) && PE::getSavedNotes (*clip).size() == an.notes.size()
+                           && std::abs (PE::getSavedNotes (*clip)[1].shift - 2.0f) < 0.001f, "notas salvas no clipe");
+
+                    auto out = tmp.getChildFile ("afinacao.wav");
+                    p.exportWav (out);
+                    if (std::unique_ptr<juce::AudioFormatReader> rd (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (out)); rd != nullptr)
+                    {
+                        juce::AudioBuffer<float> b (1, (int) rd->lengthInSamples);
+                        rd->read (&b, 0, b.getNumSamples(), 0, true, false);
+                        const double m = measure (b, 0.97, 1.33);
+                        check (std::abs (m - 66.0) < 0.1, "a exportacao sai afinada (" + juce::String (m, 2) + ")");
+                    }
+
+                    um.undo();
+                    check (clip->getSourceFileReference().getFile() == file && ! PE::hasEdits (*clip), "desfazer volta ao original");
+                    um.redo();
+                    check (clip->getSourceFileReference().getFile() == renderedFile && PE::hasEdits (*clip), "refazer volta a edicao");
+
+                    // Editing again starts from the original, not from the edited file
+                    edited[1].shift = -1.0f;
+                    um.beginNewTransaction();
+                    PE::apply (*clip, original, an, edited, p.getAudioFolder());
+                    check (PE::getOriginalFile (*clip) == file && clip->getSourceFileReference().getFile() != renderedFile, "editar de novo parte do original");
+
+                    PE::revert (*clip);
+                    check (clip->getSourceFileReference().getFile() == file && ! PE::hasEdits (*clip), "voltar ao original");
+
+                    imp::AudioClips::setReversed (*clip, true);
+                    juce::String why;
+                    check (! PE::canEdit (*clip, &why) && why.isNotEmpty(), "clipe invertido nao pode ser editado");
+                    imp::AudioClips::setReversed (*clip, false);
+                }
+            }
         }
 
         std::cout << "Fatiar loops em pads" << std::endl;
