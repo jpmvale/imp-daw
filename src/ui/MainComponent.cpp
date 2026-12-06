@@ -1,4 +1,5 @@
 #include "ui/MainComponent.h"
+#include "ui/PitchEditorView.h"
 #include "model/InstrumentLibrary.h"
 #include "model/ImpEffects.h"
 #include "ui/Theme.h"
@@ -190,6 +191,7 @@ void MainComponent::buildViews()
     tabs->addTab ("Áudio"_u, Colours::panel, new AudioClipEditor (*state), true);
     tabs->addTab ("Mixer", Colours::panel, new MixerView (*state), true);
     tabs->addTab ("Instrumento e efeitos", Colours::panel, new DeviceChainView (*state), true);
+    tabs->addTab ("Afinação"_u, Colours::panel, new PitchEditorView (*state), true);
     addAndMakeVisible (*tabs);
 
     auto* kbState = &fallbackKeyboardState;
@@ -209,9 +211,15 @@ void MainComponent::buildViews()
         else if (dynamic_cast<te::StepClip*> (c) != nullptr)      tabs->setCurrentTabIndex (stepSeqTab);
         else if (dynamic_cast<te::WaveAudioClip*> (c) != nullptr) tabs->setCurrentTabIndex (audioTab);
     };
+    state->onPitchEditorOpened = [this] (te::Clip* c)
+    {
+        state->selectClip (c);
+        tabs->setCurrentTabIndex (pitchTab);
+    };
     state->onClipSelected = [this] (te::Clip* c)
     {
         const int tab = tabs->getCurrentTabIndex();
+        if (tab == pitchTab && dynamic_cast<te::WaveAudioClip*> (c) != nullptr) return;   // keep tuning the newly selected clip
         if (tab != pianoRollTab && tab != stepSeqTab && tab != audioTab) return;
         if (dynamic_cast<te::MidiClip*> (c) != nullptr)           tabs->setCurrentTabIndex (pianoRollTab);
         else if (dynamic_cast<te::StepClip*> (c) != nullptr)      tabs->setCurrentTabIndex (stepSeqTab);
@@ -439,7 +447,7 @@ bool MainComponent::runCommand (const juce::String& id)
     else if (id == "session")    state->showSession (! state->isSessionShowing());
     else if (id.startsWith ("tab"))
     {
-        const juce::StringArray tabIds { "tabPiano", "tabSteps", "tabAudio", "tabMixer", "tabDevices" };
+        const juce::StringArray tabIds { "tabPiano", "tabSteps", "tabAudio", "tabMixer", "tabDevices", "tabPitch" };
         if (auto i = tabIds.indexOf (id); i >= 0) tabs->setCurrentTabIndex (i);
     }
     else return false;

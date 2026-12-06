@@ -91,6 +91,7 @@ set(UI_SOURCES
     src/ui/Theme.cpp
     src/ui/Translations.cpp
     src/ui/WelcomeScreen.cpp
+    src/ui/PitchEditorView.cpp
     src/ui/TransportBar.cpp
     src/ui/ArrangementView.cpp
     src/ui/SessionView.cpp

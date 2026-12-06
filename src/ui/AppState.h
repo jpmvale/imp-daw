@@ -88,6 +88,8 @@ namespace imp
 
         /** Called by the arrangement when the user double-clicks a clip (to open its editor). */
         std::function<void (te::Clip*)> onClipSelected, onClipOpened;
+        /** Opens the tuning editor ("Afinação") for an audio clip. */
+        std::function<void (te::Clip*)> onPitchEditorOpened;
 
         /** Per-track automation lane: shown or not, and which parameter. */
         struct LaneInfo { bool visible = false; juce::String paramID; };

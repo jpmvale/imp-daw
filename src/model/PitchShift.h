@@ -33,6 +33,7 @@ namespace imp
         int lineMask = 0, linePos = 0;
         double delay = 0.0, oldDelay = 0.0;   // reading head (and the one fading out after a jump)
         int fadeLeft = 0, fadeLength = 256;
+        bool coherentFade = false;   // the two heads read the same waveform a period apart
         double minDelay = 0.0, centreDelay = 0.0, maxDelay = 0.0;
 
         void read (double d, float& l, float& r) const;

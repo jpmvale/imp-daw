@@ -59,6 +59,7 @@ void PeriodShifter::jump()
     oldDelay = delay;
     delay = juce::jlimit (minDelay, maxDelay, target);
     fadeLeft = fadeLength;
+    coherentFade = period > 0.0;
 }
 
 void PeriodShifter::process (float inL, float inR, double rate, float& outL, float& outR)
@@ -72,8 +73,19 @@ void PeriodShifter::process (float inL, float inR, double rate, float& outL, flo
         float oldL, oldR;
         read (oldDelay, oldL, oldR);
         const float g = (float) fadeLeft / (float) fadeLength;   // 1 -> 0
-        const float gOld = std::sin (g * juce::MathConstants<float>::halfPi);
-        const float gNew = std::cos (g * juce::MathConstants<float>::halfPi);
+        float gOld, gNew;
+        if (coherentFade)
+        {
+            // Same waveform, lined up: gains that add up to 1 keep the level steady
+            gOld = 0.5f + 0.5f * std::cos ((1.0f - g) * juce::MathConstants<float>::pi);
+            gNew = 1.0f - gOld;
+        }
+        else
+        {
+            // Unrelated sound (breath, noise): equal power
+            gOld = std::sin (g * juce::MathConstants<float>::halfPi);
+            gNew = std::cos (g * juce::MathConstants<float>::halfPi);
+        }
         outL = outL * gNew + oldL * gOld;
         outR = outR * gNew + oldR * gOld;
         oldDelay = juce::jlimit (1.0, (double) lineMask - 4.0, oldDelay + 1.0 - rate);
@@ -95,6 +107,7 @@ void PeriodShifter::process (float inL, float inR, double rate, float& outL, flo
             oldDelay = delay;
             delay = centreDelay;
             fadeLeft = fadeLength;
+            coherentFade = false;
         }
     }
     delay = juce::jlimit (1.0, (double) lineMask - 4.0, delay);

@@ -1964,6 +1964,24 @@ namespace
                 }
                 check (std::abs (PE::getEditedPitch (a, notes, a.frameAt (1.1)) - 66.0f) < 0.15f, "curva editada para a tela");
 
+                // The level stays steady where the voice is shifted (no bumps where the reading head jumps)
+                auto levelSwing = [sr] (const juce::AudioBuffer<float>& b, double from, double to)
+                {
+                    float lo = 1.0e9f, hi = -1.0e9f;
+                    for (int pos = (int) (from * sr); pos + 1024 <= (int) (to * sr); pos += 256)
+                    {
+                        const float db = juce::Decibels::gainToDecibels (b.getRMSLevel (0, pos, 1024));
+                        lo = std::min (lo, db); hi = std::max (hi, db);
+                    }
+                    return hi - lo;
+                };
+                auto down = a.notes;
+                down[3].shift = -0.8f;
+                auto lower = PE::render (voice, a, down);
+                const float swingUp = levelSwing (up, 0.95, 1.35), swingDown = levelSwing (lower, 2.3, 2.75), swingIn = levelSwing (voice, 2.3, 2.75);
+                check (swingUp < swingIn + 0.25f && swingDown < swingIn + 0.25f,
+                       "nivel estavel na nota movida (" + juce::String (swingUp, 2) + " / " + juce::String (swingDown, 2) + " dB, original " + juce::String (swingIn, 2) + ")");
+
                 double spreadBefore = 0.0, spreadAfter = 0.0;
                 measure (voice, 1.55, 2.1, &spreadBefore);
                 notes = a.notes;
