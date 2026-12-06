@@ -431,7 +431,7 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
             };
 
             float extra = 0.0f;
-            float allowed = 24.0f;   // without a limiter the peaks cap the gain (renders vary a little, so keep a margin)
+            float allowed = 24.0f;   // without a limiter the peaks cap the gain (synth phases make each render peak up to ~1 dB apart, so keep a margin)
             for (int pass = 0; pass < 5; ++pass)
             {
                 applyExtra (extra);
@@ -446,7 +446,7 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
                 float next = extra + (s.loudnessTarget - lufs);
                 if (! limited)
                 {
-                    allowed = std::min (allowed, extra + (s.loudnessCeilingDb - peak) - 0.3f);
+                    allowed = std::min (allowed, extra + (s.loudnessCeilingDb - peak) - 1.0f);
                     next = std::min (next, allowed);
                 }
                 next = juce::jlimit (-40.0f, 24.0f, next);

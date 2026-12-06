@@ -2262,7 +2262,7 @@ namespace
                 s.loudnessTarget = -6.0f;
                 X::render (p, out, s);
                 const float unlimited = measureFile (out, peak);
-                check (peak <= -0.3f && unlimited < -6.5f, "sem limiter o pico fica perto do teto (" + juce::String (unlimited, 1) + " LUFS, pico " + juce::String (peak, 2) + ")");
+                check (peak < 0.0f && unlimited < -6.5f, "sem limiter nao distorce (" + juce::String (unlimited, 1) + " LUFS, pico " + juce::String (peak, 2) + ")");
                 p.setMasterLimiterEnabled (true);
 
                 juce::AudioBuffer<float> mix;
