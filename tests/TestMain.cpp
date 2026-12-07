@@ -29,6 +29,8 @@
 #include "model/InstrumentLibrary.h"
 #include "model/Shortcuts.h"
 #include "model/StemSeparator.h"
+#include "model/WavetableSynth.h"
+#include "model/GranularSynth.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -161,6 +163,294 @@ namespace
 
     /** Stem separation: the piece/thread plumbing with a stand-in network, the clip -> stems
         tracks flow, and the real Demucs model when it is on this computer (CI downloads it). */
+    //==============================================================================
+    /** Magnitude spectrum (Hann window) of channel 0 from a time, 16384 points. */
+    std::vector<float> spectrumOf (const juce::AudioBuffer<float>& b, double sr, double from, int channel = 0)
+    {
+        constexpr int order = 14, n = 1 << order;
+        std::vector<float> data ((size_t) n * 2, 0.0f);
+        const int start = (int) (from * sr);
+        for (int i = 0; i < n && start + i < b.getNumSamples(); ++i)
+            data[(size_t) i] = b.getSample (channel, start + i) * (0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) n));
+        juce::dsp::FFT fft (order);
+        fft.performFrequencyOnlyForwardTransform (data.data());
+        data.resize ((size_t) n / 2);
+        return data;
+    }
+
+    double centroidOf (const std::vector<float>& mags, double sr)
+    {
+        double num = 0, den = 0;
+        const double binHz = sr / (2.0 * (double) mags.size());
+        for (size_t k = 1; k < mags.size(); ++k) { num += k * binHz * mags[k]; den += mags[k]; }
+        return den > 0 ? num / den : 0.0;
+    }
+
+    float pitchAt (const juce::AudioBuffer<float>& b, double sr, double from, int channel = 0)
+    {
+        const int n = (int) (0.1 * sr);
+        if ((int) (from * sr) + n > b.getNumSamples()) return 0.0f;
+        return imp::PitchDetect::detect (b.getReadPointer (channel, (int) (from * sr)), n, sr, 60.0f, 2000.0f);
+    }
+
+    bool finiteAndSane (const juce::AudioBuffer<float>& b, float maxPeak)
+    {
+        for (int c = 0; c < b.getNumChannels(); ++c)
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                if (! std::isfinite (b.getSample (c, i)) || std::abs (b.getSample (c, i)) > maxPeak) return false;
+        return true;
+    }
+
+    void testSynths (te::Engine& engine)
+    {
+        std::cout << "Wavetable e granular" << std::endl;
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-synth-tests");
+        tmp.deleteRecursively();
+        tmp.createDirectory();
+
+        // Tables: every built-in exists, band limits never pass Nyquist, frame 0 of Básico is a sine
+        for (auto& info : imp::Wavetables::getBuiltIn())
+        {
+            auto t = imp::Wavetables::get (info.id);
+            check (t != nullptr && t->getNumFrames() == 32, "tabela " + info.id);
+        }
+        bool limits = true;
+        for (double c = 1.0e-4; c < 0.49; c *= 1.05)
+        {
+            const int l = imp::Wavetable::levelFor (c);
+            if (l < imp::Wavetable::levels - 1 && (1024 >> l) * c >= 0.5) limits = false;
+            if (l > 0 && (1024 >> (l - 1)) * c < 0.5 * 0.45) limits = false;   // not needlessly dull
+        }
+        check (limits, "cada oitava guarda os harmonicos que cabem abaixo de Nyquist");
+        if (auto basic = imp::Wavetables::get ("basico"))
+        {
+            float err = 0.0f;
+            for (int i = 0; i < imp::Wavetable::size; ++i)
+                err = std::max (err, std::abs (basic->getFrame (0, 0)[i] - (float) std::sin (juce::MathConstants<double>::twoPi * i / imp::Wavetable::size)));
+            check (err < 1.0e-3f, "Basico comeca num seno (erro " + juce::String (err, 5) + ")");
+        }
+
+        // A wavetable WAV: 4 frames of 2048 samples
+        {
+            auto f = tmp.getChildFile ("tabela.wav");
+            writeWav (f, 4 * 2048 / 44100.0, [] (double t)
+            {
+                const int i = (int) std::llround (t * 44100.0), frame = i / 2048;
+                const double ph = (i % 2048) / 2048.0;
+                return (float) (frame == 0 ? std::sin (juce::MathConstants<double>::twoPi * ph) : 2.0 * ph - 1.0) * 0.8f;
+            });
+            juce::String why;
+            auto t = imp::Wavetable::fromFile (f, &why);
+            check (t != nullptr && t->getNumFrames() == 4, "wavetable de arquivo com 4 quadros " + why);
+            auto single = tmp.getChildFile ("ciclo.wav");
+            writeWav (single, 600 / 44100.0, [] (double t) { return (float) std::sin (juce::MathConstants<double>::twoPi * t * 44100.0 / 600.0); });
+            auto one = imp::Wavetable::fromFile (single);
+            check (one != nullptr && one->getNumFrames() == 1 && std::abs (one->getFrame (0, 0)[512] - 1.0f) < 0.01f, "um ciclo de qualquer tamanho vira tabela");
+        }
+
+        imp::Project p (engine);
+        auto render = [&] (juce::AudioBuffer<float>& b) { double sr = 0; p.getEdit().getTransport().stop (false, true); imp::Export::renderToBuffer (p, false, false, b, sr); return sr; };
+        auto fresh = [&] (std::function<te::AudioTrack*()> make, std::initializer_list<std::array<double, 3>> notes)   // pitch, start beat, length
+        {
+            p.createNew (false);
+            p.setBpm (120.0);
+            auto t = make();
+            if (t != nullptr)
+                if (auto c = p.addMidiClip (*t, te::BeatPosition(), te::BeatDuration::fromBeats (8.0)))
+                    for (auto& n : notes)
+                        c->getSequence().addNote ((int) n[0], te::BeatPosition::fromBeats (n[1]), te::BeatDuration::fromBeats (n[2]), 100, 0, nullptr);
+            return t;
+        };
+        auto wavetableOf = [] (te::AudioTrack* t) { return t != nullptr ? t->pluginList.findFirstPluginOfType<imp::WavetableSynth>() : nullptr; };
+        auto granularOf = [] (te::AudioTrack* t) { return t != nullptr ? t->pluginList.findFirstPluginOfType<imp::GranularSynth>() : nullptr; };
+
+        // Pitch and timbre: a sine is A4, the saw further along the table is brighter
+        juce::AudioBuffer<float> sine, saw;
+        double sr = 44100.0;
+        {
+            auto t = fresh ([&] { return p.addWavetableTrack (0); }, { { 69, 0, 2 } });
+            auto w = wavetableOf (t);
+            check (w != nullptr, "faixa com o Wavetable");
+            if (w != nullptr)
+            {
+                w->set ("posA", 0.0f);
+                sr = render (sine);
+                const float hz = pitchAt (sine, sr, 0.3);
+                check (std::abs (hz - 440.0f) < 2.0f, "Wavetable afinado: A4 = " + juce::String (hz, 1) + " Hz");
+                check (sine.getRMSLevel (0, (int) (0.2 * sr), (int) (0.5 * sr)) > 0.05f, "Wavetable soa");
+                w->set ("posA", 0.66f);
+                render (saw);
+                const double cSine = centroidOf (spectrumOf (sine, sr, 0.2), sr), cSaw = centroidOf (spectrumOf (saw, sr, 0.2), sr);
+                check (cSaw > cSine * 3.0, "andar na tabela muda o timbre (centroide " + juce::String (cSine, 0) + " -> " + juce::String (cSaw, 0) + " Hz)");
+                check (std::abs (pitchAt (saw, sr, 0.3) - 440.0f) < 3.0f, "a serra continua em A4");
+                const float diff = [&] { float d = 0; for (int i = 0; i < saw.getNumSamples(); ++i) d = std::max (d, std::abs (saw.getSample (0, i) - saw.getSample (1, i))); return d; }();
+                check (diff < 1.0e-4f, "uma voz so: mono no centro");
+            }
+        }
+
+        // No aliasing: C8 saw only has energy at its harmonics
+        {
+            auto t = fresh ([&] { return p.addWavetableTrack (0); }, { { 108, 0, 2 } });
+            if (auto w = wavetableOf (t))
+            {
+                juce::AudioBuffer<float> b;
+                sr = render (b);
+                auto mags = spectrumOf (b, sr, 0.5);   // after the decay: a steady note
+                const double f0 = 440.0 * std::pow (2.0, (108 - 69) / 12.0), binHz = sr / (2.0 * mags.size());
+                double inside = 0, outside = 0;
+                for (size_t k = 1; k < mags.size(); ++k)
+                {
+                    const double hz = k * binHz, nearest = std::round (hz / f0) * f0;
+                    const double e = (double) mags[k] * mags[k];
+                    (std::abs (hz - nearest) < 12 * binHz && nearest > 0 ? inside : outside) += e;   // the window's skirt counts as the harmonic
+                }
+                const double db = 10.0 * std::log10 (outside / std::max (1.0e-12, inside));
+                check (db < -50.0, "serra em C8 sem aliasing (" + juce::String (db, 1) + " dB fora dos harmonicos)");
+            }
+        }
+
+        // Unison opens the stereo; the filter darkens; mono glides to the last note
+        {
+            auto t = fresh ([&] { return p.addWavetableTrack (0); }, { { 57, 0, 2 } });
+            if (auto w = wavetableOf (t))
+            {
+                w->set ("unison", 7); w->set ("detune", 0.5f); w->set ("width", 1.0f);
+                juce::AudioBuffer<float> b;
+                sr = render (b);
+                double lr = 0, ll = 0, rr = 0;
+                for (int i = (int) (0.2 * sr); i < (int) (0.8 * sr); ++i)
+                {
+                    lr += b.getSample (0, i) * b.getSample (1, i); ll += b.getSample (0, i) * b.getSample (0, i); rr += b.getSample (1, i) * b.getSample (1, i);
+                }
+                const double corr = lr / std::sqrt (ll * rr + 1e-12);
+                check (corr < 0.9, "unissono abre o estereo (correlacao " + juce::String (corr, 2) + ")");
+
+                w->set ("unison", 1);
+                juce::AudioBuffer<float> open, closed;
+                render (open);
+                w->set ("cutoff", 400.0f);
+                render (closed);
+                const double cOpen = centroidOf (spectrumOf (open, sr, 0.2), sr), cClosed = centroidOf (spectrumOf (closed, sr, 0.2), sr);
+                check (cClosed < cOpen * 0.5, "filtro fecha o som (" + juce::String (cOpen, 0) + " -> " + juce::String (cClosed, 0) + " Hz)");
+                w->filterType = (int) imp::WavetableSynth::FilterType::highpass;
+                juce::AudioBuffer<float> high;
+                render (high);
+                check (centroidOf (spectrumOf (high, sr, 0.2), sr) > cOpen, "passa-alta deixa so o brilho");
+            }
+
+            t = fresh ([&] { return p.addWavetableTrack (0); }, { { 57, 0, 1.5 }, { 69, 1, 1.5 } });
+            if (auto w = wavetableOf (t))
+            {
+                w->set ("posA", 0.0f);
+                w->voiceMode = 1;
+                w->set ("glide", 80.0f);
+                juce::AudioBuffer<float> b;
+                sr = render (b);
+                const float before = pitchAt (b, sr, 0.3), after = pitchAt (b, sr, 0.8);
+                check (std::abs (before - 220.0f) < 2.0f && std::abs (after - 440.0f) < 3.0f,
+                       "mono com glide: " + juce::String (before, 1) + " -> " + juce::String (after, 1) + " Hz");
+            }
+        }
+
+        // Every preset plays a chord, sanely, and the state survives saving
+        {
+            const auto names = imp::WavetableSynth::getPresetNames();
+            juce::StringArray bad;
+            for (int i = 0; i < names.size(); ++i)
+            {
+                fresh ([&] { return p.addWavetableTrack (i); }, { { 48, 0, 3 }, { 60, 0, 3 }, { 64, 0, 3 }, { 67, 0, 3 } });
+                juce::AudioBuffer<float> b;
+                sr = render (b);
+                if (! finiteAndSane (b, 2.0f) || b.getRMSLevel (0, 0, (int) (2.0 * sr)) < 0.01f) bad.add (names[i]);
+            }
+            check (names.size() == 9 && bad.isEmpty(), "presets do Wavetable tocam: " + bad.joinIntoString (", "));
+
+            auto t = fresh ([&] { return p.addWavetableTrack (2); }, {});
+            if (auto w = wavetableOf (t))
+            {
+                w->tableB = "fm";
+                w->set ("posB", 0.4f);
+                auto f = tmp.getChildFile ("wavetable.impdaw");
+                check (p.saveAs (f).wasOk(), "salvar com o Wavetable");
+                imp::Project q (engine);
+                check (q.load (f).wasOk(), "abrir com o Wavetable");
+                auto w2 = q.getTracks().isEmpty() ? nullptr : q.getTracks()[0]->pluginList.findFirstPluginOfType<imp::WavetableSynth>();
+                check (w2 != nullptr && w2->tableA.get() == "vogais" && w2->tableB.get() == "fm" && std::abs (w2->posBParam->getCurrentValue() - 0.4f) < 1.0e-4f
+                       && std::abs (w2->lfoAmountParam->getCurrentValue() - 0.8f) < 1.0e-4f && w2->getTable (1) != nullptr && w2->getTable (1)->name.startsWith ("FM"),
+                       "Wavetable reabre com tabelas e botoes");
+            }
+        }
+
+        // Granular: a sound in two halves (330 Hz, then 660 Hz)
+        auto halves = tmp.getChildFile ("metades.wav");
+        writeWav (halves, 2.0, [] (double t) { return (float) (0.5 * std::sin (juce::MathConstants<double>::twoPi * (t < 1.0 ? 330.0 : 660.0) * t)); });
+        {
+            auto t = fresh ([&] { return p.addGranularTrack (0); }, { { 64, 0, 2 } });   // E4 = 329.6 Hz plays the sound at its pitch
+            auto g = granularOf (t);
+            check (g != nullptr && g->getSoundName() == "Coral", "Granular comeca com o coral do Imp");
+            if (g != nullptr)
+            {
+                check (g->loadSound (halves, 64), "Granular carrega um arquivo");
+                g->set ("spray", 0.0f); g->set ("attack", 5.0f); g->set ("size", 80.0f); g->set ("density", 40.0f);
+                g->set ("position", 0.25f);
+                juce::AudioBuffer<float> b;
+                sr = render (b);
+                const float first = pitchAt (b, sr, 0.4);
+                check (std::abs (first - 330.0f) < 4.0f, "posicao no comeco: " + juce::String (first, 1) + " Hz");
+                const float rms = b.getRMSLevel (0, (int) (0.3 * sr), (int) (0.5 * sr));
+                check (rms > 0.5f * 0.707f * 0.3f && rms < 0.5f * 0.707f * 2.5f, "a nuvem tem o volume do som (rms " + juce::String (rms, 3) + ")");
+                g->set ("position", 0.75f);
+                render (b);
+                const float second = pitchAt (b, sr, 0.4);
+                check (std::abs (second - 660.0f) < 6.0f, "posicao no fim: " + juce::String (second, 1) + " Hz");
+
+                // A key an octave up plays the cloud an octave up
+                if (auto c = dynamic_cast<te::MidiClip*> (t->getClips().getFirst()))
+                {
+                    c->getSequence().clear (nullptr);
+                    c->getSequence().addNote (76, {}, te::BeatDuration::fromBeats (2.0), 100, 0, nullptr);
+                }
+                render (b);
+                const float octave = pitchAt (b, sr, 0.4);
+                check (std::abs (octave - 1320.0f) < 12.0f, "uma oitava acima: " + juce::String (octave, 1) + " Hz");
+
+                // Scan at 1x walks through the sound in real time
+                if (auto c = dynamic_cast<te::MidiClip*> (t->getClips().getFirst()))
+                {
+                    c->getSequence().clear (nullptr);
+                    c->getSequence().addNote (64, {}, te::BeatDuration::fromBeats (3.6), 100, 0, nullptr);
+                }
+                g->set ("position", 0.0f);
+                g->set ("scan", 1.0f);
+                render (b);
+                const float early = pitchAt (b, sr, 0.3), late = pitchAt (b, sr, 1.4);
+                check (std::abs (early - 330.0f) < 5.0f && std::abs (late - 660.0f) < 8.0f,
+                       "andar percorre o som: " + juce::String (early, 1) + " -> " + juce::String (late, 1) + " Hz");
+
+                auto f = tmp.getChildFile ("granular.impdaw");
+                check (p.saveAs (f).wasOk(), "salvar com o Granular");
+                imp::Project q (engine);
+                check (q.load (f).wasOk(), "abrir com o Granular");
+                auto g2 = q.getTracks().isEmpty() ? nullptr : q.getTracks()[0]->pluginList.findFirstPluginOfType<imp::GranularSynth>();
+                check (g2 != nullptr && g2->hasSound() && g2->getSoundName() == "metades" && g2->rootNote.get() == 64
+                       && std::abs (g2->scanParam->getCurrentValue() - 1.0f) < 1.0e-4f, "Granular reabre com o som e os botoes");
+            }
+        }
+        {
+            const auto names = imp::GranularSynth::getPresetNames();
+            juce::StringArray bad;
+            for (int i = 0; i < names.size(); ++i)
+            {
+                fresh ([&] { return p.addGranularTrack (i); }, { { 60, 0, 4 }, { 67, 0, 4 } });
+                juce::AudioBuffer<float> b;
+                sr = render (b);
+                if (! finiteAndSane (b, 2.0f) || b.getRMSLevel (0, 0, (int) (2.0 * sr)) < 0.005f) bad.add (names[i]);
+            }
+            check (names.size() == 6 && bad.isEmpty(), "presets do Granular tocam: " + bad.joinIntoString (", "));
+        }
+        tmp.deleteRecursively();
+    }
+
     void testStems (te::Engine& engine)
     {
         namespace SS = imp::StemSeparator;
@@ -3647,10 +3937,13 @@ int main()
             printTemplateLevels (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "stems")
             testStems (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "synths")
+            testSynths (engine);
         else
         {
             runTests (engine);
             testStems (engine);
+            testSynths (engine);
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;

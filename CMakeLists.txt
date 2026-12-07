@@ -108,6 +108,9 @@ set(CORE_SOURCES
     src/model/InstrumentLibrary.cpp
     src/model/ImpEffects.cpp
     src/model/StemSeparator.cpp
+    src/model/ImpSynth.cpp
+    src/model/WavetableSynth.cpp
+    src/model/GranularSynth.cpp
 )
 
 set(UI_SOURCES

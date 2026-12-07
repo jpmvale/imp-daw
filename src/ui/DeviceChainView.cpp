@@ -8,6 +8,8 @@
 #include "ui/Strings.h"
 #include "model/SynthPresets.h"
 #include "ui/BrowserPanel.h"
+#include "model/WavetableSynth.h"
+#include "model/GranularSynth.h"
 
 namespace imp
 {
@@ -125,6 +127,12 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
 
     if (auto sampler = dynamic_cast<SamplerInstrument*> (&p))
         addSamplerControls (*sampler);
+
+    if (auto wavetable = dynamic_cast<WavetableSynth*> (&p))
+        addWavetableControls (*wavetable);
+
+    if (auto granular = dynamic_cast<GranularSynth*> (&p))
+        addGranularControls (*granular);
 
     if (auto eq = dynamic_cast<te::EqualiserPlugin*> (&p))
     {
@@ -617,6 +625,360 @@ void PluginCard::addSamplerControls (SamplerInstrument& sampler)
     addAndMakeVisible (*waveform);
 }
 
+namespace
+{
+    /** The wavetable's frames stacked in depth, the frame now playing in front. */
+    class WavetableView : public juce::Component
+    {
+    public:
+        explicit WavetableView (WavetableSynth& w) : synth (&w) {}
+
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat();
+            g.setColour (Colours::background);
+            g.fillRoundedRectangle (r, 4.0f);
+            auto w = dynamic_cast<WavetableSynth*> (synth.get());
+            if (w == nullptr) return;
+            auto table = w->getTable (0);
+            if (table == nullptr) return;
+
+            auto area = r.reduced (10.0f, 18.0f);
+            const int frames = table->getNumFrames();
+            const int shown = std::min (frames, 16);
+            const float depthX = area.getWidth() * 0.25f, depthY = area.getHeight() * 0.35f;
+            const float waveW = area.getWidth() - depthX, waveH = area.getHeight() - depthY;
+            const float pos = juce::jlimit (0.0f, 1.0f, w->posAParam->getCurrentValue());
+
+            auto drawFrame = [&] (float framePos, float depth, juce::Colour colour, float thickness)
+            {
+                juce::Path path;
+                const float x0 = area.getX() + depth * depthX, y0 = area.getBottom() - waveH * 0.5f - depth * depthY;
+                for (int i = 0; i <= 128; ++i)
+                {
+                    const float v = table->read (3, framePos, i / 128.0 * 0.999);
+                    const float x = x0 + waveW * (float) i / 128.0f, y = y0 - v * waveH * 0.45f;
+                    if (i == 0) path.startNewSubPath (x, y); else path.lineTo (x, y);
+                }
+                g.setColour (colour);
+                g.strokePath (path, juce::PathStrokeType (thickness));
+            };
+
+            for (int k = shown - 1; k >= 0; --k)
+            {
+                const float t = shown > 1 ? (float) k / (float) (shown - 1) : 0.0f;
+                drawFrame (t * (float) (frames - 1), t, Colours::accentBlue.withAlpha (0.25f), 1.0f);
+            }
+            drawFrame (pos * (float) (frames - 1), pos, Colours::accent, 2.0f);
+
+            g.setColour (Colours::text);
+            g.setFont (juce::FontOptions (10.5f));
+            g.drawText ("A: " + table->name, getLocalBounds().reduced (6, 2), juce::Justification::topLeft);
+            if (w->levelBParam->getCurrentValue() > 0.001f)
+                if (auto b = w->getTable (1))
+                    g.drawText ("B: " + b->name, getLocalBounds().reduced (6, 2), juce::Justification::bottomRight);
+        }
+
+    private:
+        te::Plugin::Ptr synth;
+    };
+
+    /** The granular sound: where the grains come from (position and spray), where the cloud
+        is now, and a drop target for sound files. */
+    class GranularView : public juce::Component, public juce::FileDragAndDropTarget, public juce::DragAndDropTarget,
+                         public juce::SettableTooltipClient
+    {
+    public:
+        explicit GranularView (GranularSynth& s) : synth (&s)
+        {
+            setTooltip ("Arraste para mudar a posição; solte um som aqui para usá-lo"_u);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat();
+            g.setColour (Colours::background);
+            g.fillRoundedRectangle (r, 4.0f);
+            auto s = dynamic_cast<GranularSynth*> (synth.get());
+            if (s == nullptr || ! s->hasSound()) return;
+
+            const int w = std::max (1, getWidth());
+            const auto name = s->getSoundName();
+            if (cachedName != name || peaks.getNumSamples() != w)
+            {
+                peaks = s->getWaveformForDisplay (w);
+                cachedName = name;
+            }
+            const float mid = r.getCentreY(), half = r.getHeight() * 0.4f;
+            g.setColour (Colours::accentBlue.withAlpha (0.8f));
+            for (int x = 0; x < w; ++x)
+            {
+                const float v = std::min (1.0f, peaks.getSample (0, x)) * half;
+                g.drawVerticalLine (x, mid - v, mid + v);
+            }
+
+            // Where grains come from: position +- spray, wrapping around
+            const float pos = s->positionParam->getCurrentValue(), spray = s->sprayParam->getCurrentValue() * 0.5f;
+            g.setColour (Colours::accent.withAlpha (0.18f));
+            for (float offset : { -1.0f, 0.0f, 1.0f })
+            {
+                const float a = (pos - spray + offset) * r.getWidth(), b = (pos + spray + offset) * r.getWidth();
+                g.fillRect (juce::Rectangle<float>::leftTopRightBottom (std::max (0.0f, a), r.getY(), std::min (r.getRight(), b), r.getBottom()));
+            }
+            g.setColour (Colours::accent);
+            g.fillRect (pos * r.getWidth() - 1.0f, r.getY(), 2.0f, r.getHeight());
+            if (const float now = s->getPlayPosition(); now >= 0.0f)
+            {
+                g.setColour (Colours::text);
+                g.drawVerticalLine ((int) (now * r.getWidth()), r.getY(), r.getBottom());
+            }
+
+            g.setColour (Colours::text);
+            g.setFont (juce::FontOptions (10.5f));
+            g.drawText (name + "  (" + juce::MidiMessage::getMidiNoteName (s->rootNote.get(), true, true, 4) + ")",
+                        getLocalBounds().reduced (6, 2), juce::Justification::topLeft);
+        }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            if (auto s = dynamic_cast<GranularSynth*> (synth.get()))
+                s->edit.getUndoManager().beginNewTransaction();
+            mouseDrag (e);
+        }
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (auto s = dynamic_cast<GranularSynth*> (synth.get()))
+                s->positionParam->setParameter (juce::jlimit (0.0f, 1.0f, (float) e.x / (float) std::max (1, getWidth())), juce::sendNotification);
+            repaint();
+        }
+
+        bool isInterestedInFileDrag (const juce::StringArray& files) override   { return BrowserPanel::isAudioFile (juce::File (files[0])); }
+        void filesDropped (const juce::StringArray& files, int, int) override   { load (juce::File (files[0])); }
+        bool isInterestedInDragSource (const SourceDetails& d) override         { return BrowserPanel::isAudioFile (BrowserPanel::getDraggedFile (d)); }
+        void itemDropped (const SourceDetails& d) override                     { load (BrowserPanel::getDraggedFile (d)); }
+
+        void load (const juce::File& f)
+        {
+            if (auto s = dynamic_cast<GranularSynth*> (synth.get()))
+            {
+                s->edit.getUndoManager().beginNewTransaction();
+                s->loadSound (f, s->rootNote.get());
+                if (onLoaded) onLoaded();
+                repaint();
+            }
+        }
+        std::function<void()> onLoaded;
+
+    private:
+        te::Plugin::Ptr synth;
+        juce::AudioBuffer<float> peaks;
+        juce::String cachedName;
+    };
+
+    juce::Label* makeComboLabel (juce::OwnedArray<juce::Label>& labels, juce::Component& parent, const juce::String& text)
+    {
+        auto l = labels.add (new juce::Label ({}, text));
+        l->setFont (juce::FontOptions (10.5f));
+        l->setColour (juce::Label::textColourId, Colours::textDim);
+        parent.addAndMakeVisible (l);
+        return l;
+    }
+
+    /** Fills a table menu: the built-in tables, the loaded file (if any), then "load a file". */
+    void fillTableBox (juce::ComboBox& box, const juce::String& current)
+    {
+        box.clear (juce::dontSendNotification);
+        int selected = -1, id = 1;
+        for (auto& info : Wavetables::getBuiltIn())
+        {
+            if (info.id == current) selected = id;
+            box.addItem (info.name, id++);
+        }
+        if (juce::File::isAbsolutePath (current))
+        {
+            box.addItem (juce::File (current).getFileNameWithoutExtension(), id);
+            selected = id;
+        }
+        box.addItem ("Carregar arquivo WAV..."_u, 1000);
+        box.setSelectedId (selected, juce::dontSendNotification);
+    }
+
+    void fillSourceBox (juce::ComboBox& box, GranularSynth& s)
+    {
+        box.clear (juce::dontSendNotification);
+        int selected = -1, id = 1;
+        for (auto& src : GranularSynth::getSources())
+        {
+            if (src.id == s.sourceId.get()) selected = id;
+            box.addItem (src.name, id++);
+        }
+        if (s.sourceId.get().isEmpty() && s.hasSound())
+        {
+            box.addItem (s.getSoundName(), id);
+            selected = id;
+        }
+        box.addItem ("Carregar som..."_u, 1000);
+        box.setSelectedId (selected, juce::dontSendNotification);
+    }
+}
+
+void PluginCard::addWavetableControls (WavetableSynth& synth)
+{
+    te::Plugin::Ptr keep = &synth;
+    auto add = [this] (const juce::String& label) -> juce::ComboBox&
+    {
+        auto c = combos.add (new juce::ComboBox());
+        addAndMakeVisible (c);
+        makeComboLabel (comboLabels, *this, label);
+        return *c;
+    };
+
+    auto& preset = add ("Preset");
+    preset.addItemList (WavetableSynth::getPresetNames(), 1);
+    preset.setTextWhenNothingSelected ("Escolher...");
+    preset.onChange = [this, keep, &preset]
+    {
+        if (auto w = dynamic_cast<WavetableSynth*> (keep.get()); w != nullptr && preset.getSelectedItemIndex() >= 0)
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            w->applyPreset (preset.getSelectedItemIndex());
+            juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PluginCard> (this)] { if (sp != nullptr) sp->update(); });
+        }
+    };
+
+    for (int osc = 0; osc < 2; ++osc)
+    {
+        auto& box = add (osc == 0 ? "Tabela A" : "Tabela B");
+        fillTableBox (box, osc == 0 ? synth.tableA.get() : synth.tableB.get());
+        box.setTooltip ("As tabelas do Imp, ou um WAV de wavetable (quadros de 2048 amostras, como os do Serum e do Vital)"_u);
+        box.onChange = [this, keep, &box, osc]
+        {
+            auto w = dynamic_cast<WavetableSynth*> (keep.get());
+            if (w == nullptr) return;
+            auto& value = osc == 0 ? w->tableA : w->tableB;
+            const int id = box.getSelectedId();
+            if (id == 1000)
+            {
+                fillTableBox (box, value.get());
+                chooser = std::make_shared<juce::FileChooser> ("Wavetable (WAV)", juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac");
+                chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                      [this, keep, osc] (const juce::FileChooser& fc)
+                {
+                    auto ws = dynamic_cast<WavetableSynth*> (keep.get());
+                    if (ws == nullptr || ! fc.getResult().existsAsFile()) return;
+                    juce::String why;
+                    if (Wavetable::fromFile (fc.getResult(), &why) == nullptr)
+                    {
+                        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Wavetable", why);
+                        return;
+                    }
+                    state.edit().getUndoManager().beginNewTransaction();
+                    (osc == 0 ? ws->tableA : ws->tableB) = fc.getResult().getFullPathName();
+                    update();
+                });
+                return;
+            }
+            const auto& builtIn = Wavetables::getBuiltIn();
+            if (id >= 1 && id <= (int) builtIn.size())
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                value = builtIn[(size_t) id - 1].id;
+            }
+        };
+    }
+
+    auto& filter = add ("Filtro");
+    filter.addItemList (WavetableSynth::getFilterNames(), 1);
+    filter.setSelectedItemIndex (synth.filterType.get(), juce::dontSendNotification);
+    filter.onChange = [keep, &filter] { if (auto w = dynamic_cast<WavetableSynth*> (keep.get())) w->filterType = filter.getSelectedItemIndex(); };
+
+    auto& voices = add ("Vozes");
+    voices.addItemList ({ "Poli", "Mono (glide)" }, 1);
+    voices.setSelectedItemIndex (synth.voiceMode.get(), juce::dontSendNotification);
+    voices.onChange = [keep, &voices] { if (auto w = dynamic_cast<WavetableSynth*> (keep.get())) w->voiceMode = voices.getSelectedItemIndex(); };
+
+    eqGraph = std::make_unique<WavetableView> (synth);
+    addAndMakeVisible (*eqGraph);
+}
+
+void PluginCard::addGranularControls (GranularSynth& synth)
+{
+    te::Plugin::Ptr keep = &synth;
+    auto add = [this] (const juce::String& label) -> juce::ComboBox&
+    {
+        auto c = combos.add (new juce::ComboBox());
+        addAndMakeVisible (c);
+        makeComboLabel (comboLabels, *this, label);
+        return *c;
+    };
+
+    auto& preset = add ("Preset");
+    preset.addItemList (GranularSynth::getPresetNames(), 1);
+    preset.setTextWhenNothingSelected ("Escolher...");
+    preset.onChange = [this, keep, &preset]
+    {
+        if (auto g = dynamic_cast<GranularSynth*> (keep.get()); g != nullptr && preset.getSelectedItemIndex() >= 0)
+        {
+            juce::MouseCursor::showWaitCursor();
+            state.edit().getUndoManager().beginNewTransaction();
+            g->applyPreset (preset.getSelectedItemIndex());
+            juce::MouseCursor::hideWaitCursor();
+            juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PluginCard> (this)] { if (sp != nullptr) sp->update(); });
+        }
+    };
+
+    auto& source = add ("Som");
+    fillSourceBox (source, synth);
+    source.setTooltip ("Os grãos saem deste som: um instrumento do Imp ou qualquer arquivo (solte um som no desenho)"_u);
+    source.onChange = [this, keep, &source]
+    {
+        auto g = dynamic_cast<GranularSynth*> (keep.get());
+        if (g == nullptr) return;
+        const int id = source.getSelectedId();
+        if (id == 1000)
+        {
+            fillSourceBox (source, *g);
+            chooser = std::make_shared<juce::FileChooser> ("Som para o granular", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                           "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                  [this, keep] (const juce::FileChooser& fc)
+            {
+                auto gs = dynamic_cast<GranularSynth*> (keep.get());
+                if (gs == nullptr || ! fc.getResult().existsAsFile()) return;
+                state.edit().getUndoManager().beginNewTransaction();
+                gs->loadSound (fc.getResult(), gs->rootNote.get());
+                update();
+            });
+            return;
+        }
+        const auto& sources = GranularSynth::getSources();
+        if (id >= 1 && id <= (int) sources.size())
+        {
+            juce::MouseCursor::showWaitCursor();
+            state.edit().getUndoManager().beginNewTransaction();
+            g->loadSource (sources[(size_t) id - 1].id);
+            juce::MouseCursor::hideWaitCursor();
+            update();
+        }
+    };
+
+    auto& root = add ("Nota base");
+    root.addItemList (noteNames(), 1);
+    root.setSelectedItemIndex (synth.rootNote.get(), juce::dontSendNotification);
+    root.setTooltip ("A nota em que o som toca na altura original");
+    root.onChange = [keep, &root] { if (auto g = dynamic_cast<GranularSynth*> (keep.get()); g != nullptr && root.getSelectedItemIndex() >= 0) g->rootNote = root.getSelectedItemIndex(); };
+
+    auto& voices = add ("Vozes");
+    voices.addItemList ({ "Poli", "Mono (glide)" }, 1);
+    voices.setSelectedItemIndex (synth.voiceMode.get(), juce::dontSendNotification);
+    voices.onChange = [keep, &voices] { if (auto g = dynamic_cast<GranularSynth*> (keep.get())) g->voiceMode = voices.getSelectedItemIndex(); };
+
+    auto view = std::make_unique<GranularView> (synth);
+    view->onLoaded = [sp = juce::Component::SafePointer<PluginCard> (this)] { if (sp != nullptr) sp->update(); };
+    eqGraph = std::move (view);
+    addAndMakeVisible (*eqGraph);
+}
+
 void PluginCard::addSidechainControl()
 {
     sidechainBox = combos.add (new juce::ComboBox());
@@ -785,6 +1147,22 @@ void PluginCard::update()
     for (auto k : knobs) k->update();
     refreshSidechainBox();
     if (waveform != nullptr) waveform->repaint();
+    if (eqGraph != nullptr) eqGraph->repaint();
+
+    if (auto w = dynamic_cast<WavetableSynth*> (plugin.get()); w != nullptr && combos.size() >= 5)
+    {
+        if (! combos[1]->isPopupActive()) fillTableBox (*combos[1], w->tableA.get());
+        if (! combos[2]->isPopupActive()) fillTableBox (*combos[2], w->tableB.get());
+        combos[3]->setSelectedItemIndex (w->filterType.get(), juce::dontSendNotification);
+        combos[4]->setSelectedItemIndex (w->voiceMode.get(), juce::dontSendNotification);
+    }
+
+    if (auto g = dynamic_cast<GranularSynth*> (plugin.get()); g != nullptr && combos.size() >= 4)
+    {
+        if (! combos[1]->isPopupActive()) fillSourceBox (*combos[1], *g);
+        if (! combos[2]->isPopupActive()) combos[2]->setSelectedItemIndex (g->rootNote.get(), juce::dontSendNotification);
+        combos[3]->setSelectedItemIndex (g->voiceMode.get(), juce::dontSendNotification);
+    }
 
     if (auto s = dynamic_cast<te::FourOscPlugin*> (plugin.get()); s != nullptr && combos.size() >= 7)
     {
@@ -930,6 +1308,21 @@ void DeviceChainView::showAddMenu()
     {
         state.edit().getUndoManager().beginNewTransaction();
         if (auto p = state.edit().getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}))
+            t->pluginList.insertPlugin (p, 0, nullptr);
+    });
+    instruments.addItem ("Wavetable (tabelas de onda que se transformam)", [this, t]
+    {
+        state.edit().getUndoManager().beginNewTransaction();
+        if (auto p = state.edit().getPluginCache().createNewPlugin (WavetableSynth::xmlTypeName, {}))
+        {
+            t->pluginList.insertPlugin (p, 0, nullptr);
+            if (auto w = dynamic_cast<WavetableSynth*> (p.get())) w->applyPreset (1);
+        }
+    });
+    instruments.addItem (juce::String::fromUTF8 ("Granular (nuvem de grãos de um som)"), [this, t]
+    {
+        state.edit().getUndoManager().beginNewTransaction();
+        if (auto p = state.edit().getPluginCache().createNewPlugin (GranularSynth::xmlTypeName, {}))
             t->pluginList.insertPlugin (p, 0, nullptr);
     });
     instruments.addItem ("Sampler (um som no teclado)", [this, t]

@@ -2,6 +2,11 @@
 
 ## Próxima versão
 
+### Sons
+- **Wavetable**: sintetizador de tabelas de onda com dois osciladores, 8 tabelas do Imp (ou qualquer WAV de wavetable), uníssono de até 7 vozes, filtro com envelope, LFO na posição da tabela e 9 presets. Sem aliasing nas notas agudas.
+- **Granular**: sintetizador de grãos que toca qualquer som (ou um instrumento do Imp) como uma nuvem: posição, espalhar, tamanho, densidade, andar pelo som ou congelar, variação de tom e grãos ao contrário. 6 presets.
+- Os dois estão em + Faixa e em Instrumento e efeitos > + Efeito > Instrumentos internos.
+
 ### Áudio
 - **Separar stems com IA**: botão direito num clipe de áudio > Separar stems (IA). Voz, bateria, baixo e o resto viram faixas novas num grupo, alinhadas com o clipe, que fica mudo. Roda o Demucs (htdemucs) no próprio computador, usando vários núcleos; o modelo de 84 MB é baixado na primeira vez, com barra de progresso e cancelar.
 

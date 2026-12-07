@@ -1,4 +1,6 @@
 #include "model/Project.h"
+#include "model/WavetableSynth.h"
+#include "model/GranularSynth.h"
 #include "model/Session.h"
 #include "model/AudioClips.h"
 #include "model/Exporter.h"
@@ -580,6 +582,34 @@ te::AudioTrack* Project::add808Track (const juce::String& name)
             s->glideParam->setParameter (60.0f, juce::sendNotification);
             s->releaseParam->setParameter (80.0f, juce::sendNotification);
         }
+    return track;
+}
+
+te::AudioTrack* Project::addWavetableTrack (int preset, const juce::String& name)
+{
+    auto track = insertTrack (name.isNotEmpty() ? name : nextTrackName ("Wavetable"), TrackKind::instrument);
+    if (track == nullptr)
+        return nullptr;
+    if (auto p = edit->getPluginCache().createNewPlugin (WavetableSynth::xmlTypeName, {}))
+    {
+        track->pluginList.insertPlugin (p, 0, nullptr);
+        if (auto w = dynamic_cast<WavetableSynth*> (p.get()))
+            w->applyPreset (preset);
+    }
+    return track;
+}
+
+te::AudioTrack* Project::addGranularTrack (int preset, const juce::String& name)
+{
+    auto track = insertTrack (name.isNotEmpty() ? name : nextTrackName ("Granular"), TrackKind::instrument);
+    if (track == nullptr)
+        return nullptr;
+    if (auto p = edit->getPluginCache().createNewPlugin (GranularSynth::xmlTypeName, {}))
+    {
+        track->pluginList.insertPlugin (p, 0, nullptr);
+        if (auto g = dynamic_cast<GranularSynth*> (p.get()))
+            g->applyPreset (preset);
+    }
     return track;
 }
 

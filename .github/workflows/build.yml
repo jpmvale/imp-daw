@@ -94,15 +94,6 @@ jobs:
           path: models
           key: demucs-htdemucs-4s-f16
 
-      # Temporary: lets the cloud dev box (which can't reach huggingface.co) test the real model
-      - name: Upload the stem model (temporary)
-        if: runner.os == 'Linux' && hashFiles('models/ggml-model-htdemucs-4s-f16.bin') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: demucs-model
-          path: models/ggml-model-htdemucs-4s-f16.bin
-          retention-days: 1
-
       - name: Test
         shell: bash
         env:

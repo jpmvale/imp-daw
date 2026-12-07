@@ -5,6 +5,8 @@
 #include "model/ImpEffects.h"
 #include "model/VocalEffects.h"
 #include "model/Loudness.h"
+#include "model/WavetableSynth.h"
+#include "model/GranularSynth.h"
 
 namespace imp
 {
@@ -145,5 +147,7 @@ void registerImpPlugins (te::Engine& engine)
     engine.getPluginManager().createBuiltInType<DeEsserPlugin>();
     engine.getPluginManager().createBuiltInType<GatePlugin>();
     engine.getPluginManager().createBuiltInType<LoudnessMeterPlugin>();
+    engine.getPluginManager().createBuiltInType<WavetableSynth>();
+    engine.getPluginManager().createBuiltInType<GranularSynth>();
 }
 }

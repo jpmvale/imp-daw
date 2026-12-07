@@ -7,6 +7,8 @@
 namespace imp
 {
     class VocalTunerPlugin;
+    class WavetableSynth;
+    class GranularSynth;
     /** A knob bound to one automatable parameter of a plugin. */
     class ParamKnob : public juce::Component
     {
@@ -51,6 +53,8 @@ namespace imp
         std::unique_ptr<juce::Component> waveform;
         std::shared_ptr<juce::FileChooser> chooser;
         void addSamplerControls (SamplerInstrument&);
+        void addWavetableControls (WavetableSynth&);
+        void addGranularControls (GranularSynth&);
         void addTunerControls (VocalTunerPlugin&);
         std::unique_ptr<juce::Component> eqGraph;           // equaliser: the response curve
         static constexpr int knobW = 66, knobH = 78, eqGraphW = 300;

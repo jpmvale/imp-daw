@@ -874,6 +874,15 @@ void MainComponent::addTrackMenu()
     m.addItem ("Bateria (step sequencer)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addDrumTrack()); });
     m.addItem ("Sampler (um som tocado no teclado)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addSamplerTrack()); if (tabs != nullptr) tabs->setCurrentTabIndex (4); });
     m.addItem ("Baixo 808 (com glide)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.add808Track()); });
+    m.addItem ("Wavetable (tabelas de onda que se transformam)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addWavetableTrack()); if (tabs != nullptr) tabs->setCurrentTabIndex (4); });
+    m.addItem ("Granular (nuvem de grãos de um som)"_u, [this]
+    {
+        juce::MouseCursor::showWaitCursor();
+        project.getUndoManager().beginNewTransaction();
+        state->selectTrack (project.addGranularTrack());
+        juce::MouseCursor::hideWaitCursor();
+        if (tabs != nullptr) tabs->setCurrentTabIndex (4);
+    });
     m.addSubMenu ("Instrumentos do Imp (piano, cordas...)", libraryInstrumentsMenu());
     m.addItem ("Áudio (gravar ou importar)"_u, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addAudioTrack()); });
     m.addItem ("Retorno com reverb (envios no mixer)", [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (imp::ImpReverbPlugin::xmlTypeName, "Reverb"); });

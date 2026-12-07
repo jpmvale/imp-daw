@@ -87,6 +87,10 @@ namespace imp
         te::AudioTrack* addSamplerTrack (const juce::File& sound = {}, int rootNote = 60, const juce::String& name = {});
         /** A sampler track with the built-in 808 bass, mono with glide. */
         te::AudioTrack* add808Track (const juce::String& name = {});
+        /** A track with Imp's wavetable synth, starting from one of its presets. */
+        te::AudioTrack* addWavetableTrack (int preset = 1, const juce::String& name = {});
+        /** A track with Imp's granular synth, starting from one of its presets. */
+        te::AudioTrack* addGranularTrack (int preset = 0, const juce::String& name = {});
         /** Drum tracks: which built-in kit plays (DrumKit::getKitIds()). Swaps the sounds, keeps the patterns. */
         juce::String getDrumKit (te::AudioTrack&) const;
         bool setDrumKit (te::AudioTrack&, const juce::String& kitId);
