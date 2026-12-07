@@ -61,13 +61,11 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 
 ## Baixar
 
-Cada envio para `main` gera os apps na aba **Actions** do GitHub (artefatos `Imp-macOS`, `Imp-Windows`, `Imp-Linux`). Versões marcadas com tag `v*` aparecem em **Releases**.
+As versões prontas ficam em [Releases](https://github.com/jpmvale/imp-daw/releases) (`Imp-macOS.zip`, `Imp-Windows.zip`, `Imp-Linux.tar.gz`), e as novidades de cada uma estão em [CHANGELOG.md](CHANGELOG.md). Cada envio para `main` também gera os apps na aba **Actions** do GitHub (artefatos `Imp-macOS`, `Imp-Windows`, `Imp-Linux`).
 
-No macOS o app ainda não é assinado pela Apple. Na primeira vez, clique com o botão direito em `Imp.app` e escolha **Abrir**, ou rode:
-
-```sh
-xattr -dr com.apple.quarantine /caminho/para/Imp.app
-```
+- **macOS** (Apple Silicon e Intel): o app ainda não é assinado pela Apple. Na primeira vez, abra o `Imp.app`. Quando o macOS bloquear, vá em Ajustes do Sistema > Privacidade e Segurança e clique em **Abrir Mesmo Assim**. Outra opção é rodar `xattr -dr com.apple.quarantine /caminho/para/Imp.app`.
+- **Windows**: descompacte e abra o `Imp.exe`. Se o SmartScreen avisar, clique em **Mais informações > Executar assim mesmo**.
+- **Linux**: descompacte e rode `./instalar.sh` na pasta `Imp-Linux` para pôr o Imp no menu de aplicativos, ou abra o `Imp` direto.
 
 ## Compilar
 

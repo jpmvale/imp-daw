@@ -1,0 +1,35 @@
+# Novidades do Imp
+
+## v0.2.0
+
+### Comece mais rápido
+- **Tela de boas-vindas** com 5 estilos de beat (trap, boom bap, funk carioca, lo-fi, house) e 5 músicas com voz (pop, balada, sertanejo, R&B, pop rock), todos tocando em loop e com a faixa de voz já tratada, além do Exemplo e do Vazio.
+- **Ícone** novo do Imp no Mac, no Windows e no Linux. O pacote de Linux vem com `instalar.sh`, que põe o Imp no menu de aplicativos.
+
+### Sons
+- **25 instrumentos do Imp**, gerados pelo próprio app (sem samples de terceiros), em 6 categorias: teclas (piano, piano elétrico, órgão, cravo, sanfona), cordas (naipe, pizzicato, harpa), violões e guitarras (violão, guitarra limpa, guitarra distorcida, cavaquinho), baixos (elétrico, contrabaixo), sopros e vozes (flauta, metais, sax, coral) e percussão melódica (marimba, vibrafone, caixinha de música, kalimba, glockenspiel, steel drum, sinos).
+- **26 presets** no sintetizador, entre eles baixo reese, pluck house, chiptune, pad etéreo e synth anos 80.
+- **4 kits de bateria** (Eletrônico, Acústico, 808 e Lo-fi) e **12 grooves**, com funk carioca, balada, sertanejo e R&B.
+- **Saturação**, **Reverb do Imp** e **equalizador com gráfico**. Os efeitos do Tracktion aparecem com nomes em português.
+
+### Voz
+- **Editor de afinação** (aba Afinação): arraste as notas cantadas, corrija tudo na escala, achate o vibrato e volte ao original quando quiser.
+- **Afinador** (estilo auto-tune) e **áudio para MIDI** (melodia ou bateria).
+- **Cadeia de voz pronta** (Voz pop, Voz rap, Podcast), com **de-esser** e **noise gate** do Imp.
+
+### Master
+- **Aba Master**: loudness em LUFS (integrado, curto prazo, momentâneo e pico) e espectro do que sai do master.
+- **Masterizar** com um clique na meta escolhida: Spotify/YouTube (-14 LUFS), Apple Music (-16), clube (-9) ou podcast (-16).
+- **Exportar mirando uma meta de loudness**, com os picos abaixo do teto.
+- O fader do master não perde mais 3 dB depois do limiter, e começa em 0 dB nos projetos novos.
+
+### Edição
+- Editar trechos de áudio, remover silêncios, esticar o clipe (Cmd/Ctrl + arrastar a borda) e quantizar áudio.
+- **Fatiar loops em pads**, clipe mudo e exportação sem vazamento de clipes mudos.
+
+### Web
+- **Imp LITE**: uma versão leve que roda no navegador (https://jpmvale.github.io/imp-daw/) e abre e salva os mesmos arquivos `.impdaw`.
+
+## v0.1.0
+
+Primeira versão pública: linha do tempo, piano roll, step sequencer, mixer com retornos e grupos, Session View, plugins VST3/AU, sidechain e limiter, sampler, arpejador e acordes, MIDI learn, gravação com punch, tomadas e comping, automação, marcadores e mudanças de andamento, congelar faixa, salvamento automático com recuperação, e exportação em WAV, FLAC, OGG, MP3, stems e MIDI.
