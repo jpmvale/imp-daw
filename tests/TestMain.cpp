@@ -4811,6 +4811,69 @@ namespace
         tmp.deleteRecursively();
     }
 
+    void testLiteRoadmap (te::Engine& engine)
+    {
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-lite-roadmap-tests");
+        tmp.deleteRecursively();
+        tmp.createDirectory();
+        std::cout << "Roadmap feito no Imp LITE" << std::endl;
+        {
+            // The web's layers (wavetable, library piano, synth preset), LFO, macro, MPE, Session View and scale
+            auto f = tmp.getChildFile ("lite-roadmap.impdaw");
+            check (juce::File (IMP_SOURCE_DIR).getChildFile ("web/test/fixtures/lite-roadmap.impdaw").copyFileTo (f), "arquivo do roadmap da web");
+            imp::Project p (engine);
+            check (p.load (f).wasOk(), "abre o projeto da web");
+            auto& edit = p.getEdit();
+            auto tracks = p.getTracks();
+            check (tracks.size() == 2, "2 faixas");
+            const auto scale = imp::Scales::get (edit);
+            check (scale.key == 2 && scale.scale == 1, "escala Ré maior");
+            check (imp::Session::getQuantisation (edit) == te::LaunchQType::quarter, "lançar em 1/4");
+            check (imp::Session::getSceneName (edit, 0) == "A" && imp::Session::getSceneName (edit, 1) == "B", "cenas A e B");
+            if (tracks.size() == 2)
+            {
+                auto keys = tracks[0], drums = tracks[1];
+                auto rack = keys->pluginList.findFirstPluginOfType<te::RackInstance>();
+                auto type = rack != nullptr ? rack->type.get() : nullptr;
+                check (type != nullptr && keys->pluginList.findFirstPluginOfType<te::FourOscPlugin>() == nullptr, "camadas no lugar do instrumento");
+                if (type != nullptr)
+                {
+                    check (! type->state.hasProperty ("impLite"), "o app arruma as camadas da web");
+                    auto chains = imp::Racks::getChains (*type);
+                    check (chains.size() == 3, "3 camadas");
+                    if (chains.size() == 3)
+                    {
+                        auto wt = chains[0].plugins.isEmpty() ? nullptr : dynamic_cast<imp::WavetableSynth*> (chains[0].plugins.getLast());
+                        check (wt != nullptr && (bool) wt->state["mpe"], "wavetable em MPE");
+                        auto piano = chains[1].plugins.isEmpty() ? nullptr : dynamic_cast<imp::SamplerInstrument*> (chains[1].plugins.getLast());
+                        check (piano != nullptr && piano->isInstrument() && piano->instrumentId.get() == "piano", "piano do Imp carregado");
+                        auto range = chains[1].getRange();
+                        check (range != nullptr && range->passes (48, 100) && range->passes (96, 100) && ! range->passes (47, 100) && ! range->passes (97, 100), "faixa de teclas do piano");
+                        auto pad = chains[2].plugins.isEmpty() ? nullptr : dynamic_cast<te::FourOscPlugin*> (chains[2].plugins.getLast());
+                        check (pad != nullptr && pad->state["impPreset"].toString() == "Pad suave" && chains[2].muted, "4OSC com o preset, mudo");
+                        check (chains[0].fader != nullptr && std::abs (chains[0].fader->panParam->getCurrentValue() + 0.3f) < 0.01f, "pan da camada");
+                        auto macros = imp::Racks::getMacros (*type);
+                        check (macros.size() == 8 && std::abs (macros[0]->getCurrentValue() - 0.25f) < 0.01f, "macro 1 em 25%");
+                    }
+                }
+                auto lfos = imp::Modulation::getLfos (*keys);
+                check (lfos.size() == 1 && (int) lfos[0]->rateType.get() == 4, "LFO da faixa");
+                auto mc = dynamic_cast<te::MidiClip*> (keys->getClips().getFirst());
+                check (mc != nullptr && mc->getMPEMode() && mc->getSequence().getNumNotes() == 2, "clipe MPE");
+                check (imp::Session::getClip (*drums, 0) != nullptr && imp::Session::getClip (*drums, 1) != nullptr, "2 clipes na Session View");
+                if (auto c = imp::Session::getClip (*drums, 1))
+                {
+                    auto fo = imp::Session::getFollow (*c);
+                    check (fo.action == te::FollowAction::trackRoundRobin && fo.other == te::FollowAction::globalStop, "ações de seguimento da web");
+                }
+                auto out = tmp.getChildFile ("lite-roadmap.wav");
+                const auto a = p.exportWav (out).wasOk() ? analyse (engine, out, 0.0, 2.4) : AudioStats {};
+                check (a.rms > 0.01f, "as camadas tocam no app (rms " + juce::String (a.rms, 3) + ")");
+            }
+        }
+        tmp.deleteRecursively();
+    }
+
     void testRacks (te::Engine& engine)
     {
         std::cout << "Racks, macros e LFO" << std::endl;
@@ -5618,6 +5681,70 @@ namespace
         tmp.deleteRecursively();
     }
 
+    /** A project with every feature of the 2026-12-07 roadmap, for the web LITE's tests. */
+    void writeRoadmapFixture (te::Engine& engine, const juce::File& dest)
+    {
+        namespace R = imp::Racks;
+        namespace M = imp::Modulation;
+        namespace NE = imp::NoteExpression;
+        imp::Project p (engine);
+        p.createNew (false);
+        p.setBpm (110.0);
+        imp::Scales::set (p.getEdit(), { 9, 2 }, nullptr);   // A minor
+
+        // Wavetable lead with an MPE clip and an LFO on the cutoff
+        auto lead = p.addWavetableTrack (5, "Lead");
+        if (auto c = p.addMidiClip (*lead, te::BeatPosition(), te::BeatDuration::fromBeats (8.0)))
+        {
+            c->getSequence().addNote (69, te::BeatPosition(), te::BeatDuration::fromBeats (2.0), 100, 0, nullptr);
+            c->getSequence().addNote (72, te::BeatPosition::fromBeats (2.0), te::BeatDuration::fromBeats (2.0), 90, 0, nullptr);
+            NE::setClipMPE (*c, true, nullptr);
+            auto n = c->getSequence().getNotes()[0];
+            NE::drawLine (*c, *n, NE::Type::pitch, 1.0, 0.0f, 2.0, 2.0f, 0.5, nullptr);
+            NE::drawLine (*c, *n, NE::Type::pressure, 0.0, 0.2f, 2.0, 0.9f, 1.0, nullptr);
+            NE::drawLine (*c, *n, NE::Type::timbre, 0.0, 0.7f, 0.0, 0.7f, 1.0, nullptr);
+        }
+        if (auto w = lead->pluginList.findFirstPluginOfType<imp::WavetableSynth>())
+        {
+            auto lfo = M::addLfo (*lead);
+            M::link (*w->cutoffParam, *lfo, 0.3f);
+        }
+
+        // Granular pad
+        auto pad = p.addGranularTrack (1, "Nuvem");
+        if (auto c = p.addMidiClip (*pad, te::BeatPosition(), te::BeatDuration::fromBeats (8.0)))
+            c->getSequence().addNote (57, te::BeatPosition(), te::BeatDuration::fromBeats (8.0), 80, 0, nullptr);
+
+        // Keyboard split rack with a macro on the second chain's volume
+        auto keys = p.addInstrumentTrack ("Camadas");
+        if (auto rack = R::createPreset (p, *keys, R::Preset::keyboardSplit))
+        {
+            auto chains = R::getChains (*rack->type);
+            auto macros = R::getMacros (*rack->type);
+            if (chains.size() > 1 && chains[1].fader != nullptr)
+                M::link (*chains[1].fader->volParam, *macros[0], 0.5f);
+        }
+        if (auto c = p.addMidiClip (*keys, te::BeatPosition(), te::BeatDuration::fromBeats (4.0)))
+        {
+            c->getSequence().addNote (40, te::BeatPosition(), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+            c->getSequence().addNote (64, te::BeatPosition(), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+        }
+
+        // Drums in the Session View: two scenes, follow actions
+        auto drums = p.addDrumTrack ("Bateria");
+        imp::Session::ensureSlots (p.getEdit(), 4);
+        imp::Session::setSceneName (p.getEdit(), 0, "Verso");
+        imp::Session::setSceneName (p.getEdit(), 1, juce::String::fromUTF8 ("Refrão"));
+        imp::Session::setQuantisation (p.getEdit(), te::LaunchQType::half);
+        if (auto a = imp::Session::createClip (p, *drums, 0))
+            imp::Session::setFollow (*a, { te::FollowAction::trackNext, te::FollowAction::trackOther, 0.7, true, 2.0 });
+        if (auto b = imp::Session::createClip (p, *drums, 1))
+            imp::Session::setFollow (*b, { te::FollowAction::trackFirst, te::FollowAction::none, 1.0, false, 4.0 });
+        imp::Session::createClip (p, *lead, 0);
+
+        std::cout << "roadmap fixture: " << (p.saveAs (dest).wasOk() ? "ok" : "falhou") << std::endl;
+    }
+
 }
 
 int main()
@@ -5648,7 +5775,9 @@ int main()
             std::cout << "Dispositivo de audio: " << (dm.getCurrentAudioDevice() != nullptr ? dm.getCurrentAudioDevice()->getName() : juce::String ("nenhum")) << std::endl;
         }
 
-        if (juce::SystemStats::getEnvironmentVariable ("IMP_TEMPLATE_LEVELS", {}).isNotEmpty())
+        if (auto f = juce::SystemStats::getEnvironmentVariable ("IMP_WRITE_ROADMAP_FIXTURE", {}); f.isNotEmpty())
+            writeRoadmapFixture (engine, juce::File (f));
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEMPLATE_LEVELS", {}).isNotEmpty())
             printTemplateLevels (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "stems")
             testStems (engine);
@@ -5670,6 +5799,8 @@ int main()
             testSurround (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "atmos")
             testAtmos (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "lite")
+            testLiteRoadmap (engine);
         else
         {
             runTests (engine);
@@ -5683,6 +5814,7 @@ int main()
             testRacks (engine);
             testSurround (engine);
             testAtmos (engine);
+            testLiteRoadmap (engine);
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;

@@ -1,13 +1,15 @@
 // The sample bank: library instruments and drum kits, made once (in a worker when there is one)
 // and turned into AudioBuffers for each audio context.
 import type { InstrumentSound } from './dsp';
+import type { Wavetable } from './synth-dsp';
 const SR = 44100;   // the rate dsp.ts makes the samples at
 
 export type Kit = Map<number, Float32Array>;
 
 const instrumentCache = new Map<string, Promise<InstrumentSound>>();
 const kitCache = new Map<string, Promise<Kit>>();
-const ready = new Map<string, InstrumentSound | Kit>();
+const tableCache = new Map<string, Promise<Wavetable>>();
+const ready = new Map<string, InstrumentSound | Kit | Wavetable>();
 
 let worker: Worker | null | undefined;
 let nextRequest = 1;
@@ -24,8 +26,9 @@ function getWorker(): Worker | null {
   return worker;
 }
 
-function request (kind: 'instrument' | 'kit', name: string): Promise<any> {
+function request (kind: 'instrument' | 'kit' | 'wavetable', name: string): Promise<any> {
   const w = getWorker();
+  if (!w && kind === 'wavetable') return import ('./synth-dsp').then (d => ({ table: d.makeWavetable (name) }));
   if (!w) return import ('./dsp').then (d => (kind === 'kit' ? { kit: d.makeKit (name) } : { sound: d.makeInstrument (name) }));
   return new Promise ((resolve, reject) => {
     const id = nextRequest++;
@@ -57,6 +60,19 @@ export function loadKit (id: string): Promise<Kit> {
   }
   return p;
 }
+
+/** One of the Wavetable synth's tables (made in the worker: the FFTs take a moment). */
+export function loadWavetable (id: string): Promise<Wavetable> {
+  let p = tableCache.get (id);
+  if (!p) {
+    p = request ('wavetable', id).then (d => { ready.set (`w:${id}`, d.table); return d.table as Wavetable; });
+    p.catch (() => tableCache.delete (id));
+    tableCache.set (id, p);
+  }
+  return p;
+}
+
+export const readyWavetable = (id: string) => ready.get (`w:${id}`) as Wavetable | undefined;
 
 /** The sound if it is already made (scheduling can't wait). */
 export const readyInstrument = (id: string) => ready.get (`i:${id}`) as InstrumentSound | undefined;

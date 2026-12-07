@@ -1,5 +1,6 @@
 // Sound in the browser: a small subtractive synth with the same preset names as the desktop
 // 4OSC presets. (The drum kits and the library instruments are samples made in dsp.ts.)
+import type { ExprPoint, NoteExpr } from './project';
 
 export type Wave = OscillatorType | 'noise';
 export interface OscSpec { type: Wave; octave: number; cents: number; gain: number }
@@ -47,18 +48,43 @@ export const presetNames = Object.keys (presets);
 
 export const midiToHz = (n: number) => 440 * Math.pow (2, (n - 69) / 12);
 
-/** One synth note, scheduled on any context (live or offline). */
+/** A note's MPE expression as moments in seconds: [time, value] steps, the first at the note's start. */
+export interface ExprTimeline { bend: [number, number][]; pres: [number, number][]; timb: [number, number][] }
+
+export function exprTimeline (expr: NoteExpr | undefined, when: number, secondsPerBeat: number, lengthBeats: number): ExprTimeline | null {
+  if (!expr) return null;
+  const line = (initial: number, points: ExprPoint[] | undefined): [number, number][] => {
+    const out: [number, number][] = [[when, initial]];
+    for (const p of points ?? [])
+      if (p.b <= lengthBeats + 1e-9) {
+        if (p.b <= 1e-9) out[0][1] = p.v;
+        else out.push ([when + p.b * secondsPerBeat, p.v]);
+      }
+    return out;
+  };
+  return { bend: line (expr.bend ?? 0, expr.pitch), pres: line (expr.pres ?? 0, expr.pressure), timb: line (expr.timb ?? 0.5, expr.timbre) };
+}
+
+/** Steps an AudioParam through [time, value] points (MIDI-like: each value holds until the next). */
+export function stepParam (param: AudioParam, points: [number, number][], map: (v: number) => number) {
+  for (const [t, v] of points) param.setValueAtTime (map (v), t);
+}
+
+export type ExprKey = 'bend' | 'pres' | 'timb';
+/** Ends a note that was started without a length (a key held down); express changes its MPE
+    expression while it sounds (a live MPE keyboard), when the note was started with one. */
+export type Release = ((at: number) => void) & { express?: (kind: ExprKey, v: number, at: number) => void };
+
+/** One synth note, scheduled on any context (live or offline). duration Infinity: held until release(). */
 export function playSynthNote (ctx: BaseAudioContext, out: AudioNode, presetName: string,
-                               pitch: number, velocity: number, when: number, duration: number) {
+                               pitch: number, velocity: number, when: number, duration: number, expr?: ExprTimeline | null): Release {
   const p = presets[presetName] ?? presets['Pad suave'];
   const level = p.gain * Math.pow (velocity / 127, 1.5);
   const amp = ctx.createGain();
   const { a, d, s, r } = p.amp;
-  const end = when + Math.max (duration, 0.01);
   amp.gain.setValueAtTime (0, when);
   amp.gain.linearRampToValueAtTime (level, when + a);
   amp.gain.setTargetAtTime (level * s, when + a, Math.max (0.001, d / 3));
-  amp.gain.setTargetAtTime (0, end, Math.max (0.001, r / 4));
 
   const filter = ctx.createBiquadFilter();
   filter.type = p.filter.type;
@@ -70,9 +96,24 @@ export function playSynthNote (ctx: BaseAudioContext, out: AudioNode, presetName
     filter.frequency.setValueAtTime (p.filter.freq + p.filter.env, when);
     filter.frequency.setTargetAtTime (p.filter.freq, when + a, Math.max (0.01, d / 2));
   }
-  filter.connect (amp).connect (out);
+  let last: AudioNode = amp;
+  let press: GainNode | null = null;
+  const cents = (pres: number, timb: number) => 1200 * (2.5 * pres + 2 * (timb - 0.5));
+  if (expr) {
+    // MPE, as the app's synths do it: pressure swells the level and opens the filter, timbre (slide) moves it
+    press = ctx.createGain();
+    stepParam (press.gain, expr.pres, v => 1 + 0.35 * v);
+    amp.connect (press);
+    last = press;
+    const moments = [...new Set ([...expr.pres, ...expr.timb].map (x => x[0]))].sort ((x, y) => x - y);
+    const at = (line: [number, number][], t: number) => { let v = line[0][1]; for (const [pt, pv] of line) if (pt <= t + 1e-9) v = pv; return v; };
+    for (const t of moments) filter.detune.setValueAtTime (cents (at (expr.pres, t), at (expr.timb, t)), t);
+  }
+  filter.connect (amp);
+  last.connect (out);
 
-  const stopAt = end + r * 1.5 + 0.05;
+  const oscs: (OscillatorNode | AudioBufferSourceNode)[] = [];
+  const tuned: { osc: OscillatorNode; cents: number }[] = [];
   for (const spec of p.oscs) {
     const g = ctx.createGain();
     g.gain.value = spec.gain;
@@ -83,17 +124,41 @@ export function playSynthNote (ctx: BaseAudioContext, out: AudioNode, presetName
       src.loop = true;
       src.connect (g);
       src.start (when, (when * 7.31) % 1.5);
-      src.stop (stopAt);
+      oscs.push (src);
       continue;
     }
     const osc = ctx.createOscillator();
     osc.type = spec.type;
     osc.frequency.value = midiToHz (pitch + 12 * spec.octave);
     osc.detune.value = spec.cents;
+    if (expr) stepParam (osc.detune, expr.bend, v => spec.cents + 100 * v);
+    tuned.push ({ osc, cents: spec.cents });
     osc.connect (g);
     osc.start (when);
-    osc.stop (stopAt);
+    oscs.push (osc);
   }
+
+  let released = false;
+  const release: Release = (at) => {
+    if (released) return;
+    released = true;
+    const end = Math.max (at, when + 0.01);
+    amp.gain.cancelScheduledValues (end);
+    amp.gain.setTargetAtTime (0, end, Math.max (0.001, r / 4));
+    for (const o of oscs) o.stop (end + r * 1.5 + 0.05);
+  };
+  if (expr) {
+    let pres = expr.pres[0][1], timb = expr.timb[0][1];
+    release.express = (kind, v, at) => {
+      if (kind === 'bend') for (const t of tuned) t.osc.detune.setTargetAtTime (t.cents + 100 * v, at, 0.004);
+      else {
+        if (kind === 'pres') { pres = v; press?.gain.setTargetAtTime (1 + 0.35 * v, at, 0.01); } else timb = v;
+        filter.detune.setTargetAtTime (cents (pres, timb), at, 0.01);
+      }
+    };
+  }
+  if (Number.isFinite (duration)) release (when + Math.max (duration, 0.01));
+  return release;
 }
 
 // ---------------------------------------------------------------- noise

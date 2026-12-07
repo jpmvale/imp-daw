@@ -1,13 +1,21 @@
 // Playing the song: a look-ahead scheduler for live playback, offline renders for export and
-// "Masterizar". Tracks go to a bus (and to the reverb by their send); the bus goes through the
-// master chain (master.ts): live inside an audio worklet, in exports on the rendered mix.
-import { MasterSettings, Project, Track, dbToGain, defaultMaster, eventsBetween, songLength } from './project';
-import { playSynthNote } from './sound';
-import { bufferFor, loadInstrument, loadKit, readyInstrument, readyKit } from './samples';
+// "Masterizar". Each track is a strip (its sound, volume, pan, mute) into a bus (and the reverb
+// by its send); instrument racks give a strip per layer. The bus goes through the master chain
+// (master.ts): live inside an audio worklet, in exports on the rendered mix. The app's Wavetable
+// and Granular synths run in the 'imp-synth' worklet; LFOs and macros move controls on time.
+import { Clip, Layer, MasterSettings, NoteExpr, PlayEvent, Project, Track, clipEvents, dbToGain, defaultMaster, eventsBetween, songLength } from './project';
+import { ExprKey, ExprTimeline, Release, exprTimeline, playSynthNote, stepParam } from './sound';
+import { bufferFor, loadInstrument, loadKit, loadWavetable, readyInstrument, readyKit, readyWavetable } from './samples';
 import type { InstrumentSound } from './dsp';
 import { applyMaster } from './master';
 import { Target, measureBalance, measureIntegrated, measurePeakDb, masteringShelves } from './loudness';
+import { SynthSettings, paramsOf } from './synths';
+import { SynthEvent, granularSoundOf } from './synth-dsp';
+import type { SynthOptions } from './synth-worklet';
+import { baseOf, linksByTarget, modulationAt, valueOf } from './modulation';
+import { SessionPlayer, loopLength } from './session';
 import workletUrl from './master-worklet.ts?worker&url';
+import synthWorkletUrl from './synth-worklet.ts?worker&url';
 
 export { encodeWav, wavBytes } from './wav';
 
@@ -15,14 +23,36 @@ export { encodeWav, wavBytes } from './wav';
 
 const kitOf = (t: Track) => t.kit ?? 'eletronico';
 
-/** Makes every sample the project plays (library instruments and drum kits). */
-export async function prepareSounds (p: Project): Promise<void> {
-  await Promise.all (p.tracks.map (t =>
-    t.kind === 'drums' ? loadKit (kitOf (t)) : t.kind === 'instrument' && t.instrument ? loadInstrument (t.instrument) : null));
+/** What a track or a layer plays. */
+export interface Sound { preset?: string; instrument?: string; synth?: SynthSettings }
+
+export const trackSound = (t: Track): Sound =>
+  (t.synth ? { synth: t.synth } : t.instrument ? { instrument: t.instrument } : { preset: t.preset });
+
+/** The sounds an instrument track plays: its own, or its layers'. */
+export const soundsOf = (t: Track): Sound[] =>
+  (t.kind !== 'instrument' ? [] : t.rack?.layers.length ? t.rack.layers : [trackSound (t)]);
+
+function loadSound (s: Sound): Promise<unknown> | null {
+  if (s.synth?.type === 'wavetable') return Promise.all ([loadWavetable (s.synth.tableA ?? 'basico'), loadWavetable (s.synth.tableB ?? 'vogais')]);
+  if (s.synth?.type === 'granular') return loadInstrument (s.synth.source ?? 'coral');
+  if (s.instrument) return loadInstrument (s.instrument);
+  return null;
 }
 
-export const soundsReady = (p: Project) => p.tracks.every (t =>
-  t.kind === 'drums' ? !!readyKit (kitOf (t)) : t.kind === 'instrument' && t.instrument ? !!readyInstrument (t.instrument) : true);
+function soundReady (s: Sound): boolean {
+  if (s.synth?.type === 'wavetable') return !!readyWavetable (s.synth.tableA ?? 'basico') && !!readyWavetable (s.synth.tableB ?? 'vogais');
+  if (s.synth?.type === 'granular') return !!readyInstrument (s.synth.source ?? 'coral');
+  if (s.instrument) return !!readyInstrument (s.instrument);
+  return true;
+}
+
+/** Makes every sample and table the project plays (library instruments, drum kits, wavetables). */
+export async function prepareSounds (p: Project): Promise<void> {
+  await Promise.all (p.tracks.flatMap (t => (t.kind === 'drums' ? [loadKit (kitOf (t))] : soundsOf (t).map (loadSound))));
+}
+
+export const soundsReady = (p: Project) => p.tracks.every (t => (t.kind === 'drums' ? !!readyKit (kitOf (t)) : soundsOf (t).every (soundReady)));
 
 const impulses = new WeakMap<BaseAudioContext, AudioBuffer>();
 
@@ -53,11 +83,87 @@ function reverbImpulse (ctx: BaseAudioContext): AudioBuffer {
   return b;
 }
 
+// ---------------------------------------------------------------- worklets
+
+const workletReady = new WeakMap<BaseAudioContext, Promise<boolean>>();
+const synthReady = new WeakMap<BaseAudioContext, Promise<boolean>>();
+
+function loadWorklet (ctx: BaseAudioContext, url: string, cache: WeakMap<BaseAudioContext, Promise<boolean>>): Promise<boolean> {
+  let p = cache.get (ctx);
+  if (!p) {
+    p = ctx.audioWorklet ? ctx.audioWorklet.addModule (url).then (() => true, () => false) : Promise.resolve (false);
+    cache.set (ctx, p);
+  }
+  return p;
+}
+
+/** The options a synth node starts with: its tables or its sound, and (offline) all its notes. */
+function synthOptions (s: SynthSettings, sampleRate: number, events: SynthEvent[] = []): SynthOptions {
+  const o: SynthOptions = { type: s.type, voiceMode: s.voiceMode, filterType: s.filterType ?? 0, events };
+  if (s.type === 'wavetable') o.tables = [readyWavetable (s.tableA ?? 'basico') ?? null, readyWavetable (s.tableB ?? 'vogais') ?? null];
+  else {
+    const inst = readyInstrument (s.source ?? 'coral');
+    o.sound = inst ? granularSoundOf (inst.zones, 44100) : null;
+  }
+  void sampleRate;
+  return o;
+}
+
 // ---------------------------------------------------------------- mixer
 
-interface Mixer { bus: GainNode; tracks: Map<string, GainNode>; sends: Map<string, GainNode>; nodes: AudioNode[] }
+/** A sound's way out: its synth (if any), volume and pan. */
+interface Strip {
+  sound: Sound;
+  input: GainNode;
+  vol: GainNode;
+  pan: StereoPannerNode;
+  synth: AudioWorkletNode | null;
+  synthKey: string;          // tables or source the node has
+  pending: SynthEvent[];     // offline: notes collected before the node is made
+}
 
-function buildMixer (ctx: BaseAudioContext, p: Project, out: AudioNode): Mixer {
+interface Chain {
+  track: Track;
+  strip: Strip;              // the track: its own sound (no rack), volume and pan
+  layers: Strip[];           // rack layers, into the track's input
+  mute: GainNode;
+  send: GainNode;
+  noteStarts: number[];      // recent note starts (context seconds), for LFOs that restart on each note
+}
+
+interface Mixer { bus: GainNode; chains: Map<string, Chain>; nodes: AudioNode[]; offline: boolean; key: string }
+
+const synthKey = (s: SynthSettings | undefined) => (s ? `${s.type}:${s.tableA}:${s.tableB}:${s.source}` : '');
+
+/** When this changes the mixer is made again (tracks, sounds, layers). */
+export const mixerKey = (p: Project) => JSON.stringify (p.tracks.map (t => [t.id, t.kind, soundsOf (t).map (s => s.synth ? s.synth.type : s.instrument ? 'i' : 'p')]));
+
+function makeStrip (ctx: BaseAudioContext, sound: Sound, volume: number, pan: number, out: AudioNode, offline: boolean, live: boolean, nodes: AudioNode[]): Strip {
+  const input = ctx.createGain(), vol = ctx.createGain(), p = ctx.createStereoPanner();
+  vol.gain.value = volume;
+  p.pan.value = Math.max (-1, Math.min (1, pan));
+  input.connect (vol).connect (p).connect (out);
+  nodes.push (input, vol, p);
+  const strip: Strip = { sound, input, vol, pan: p, synth: null, synthKey: soundReady (sound) ? synthKey (sound.synth) : '', pending: [] };
+  if (sound.synth && !offline && live) strip.synth = makeSynthNode (ctx, strip, []);
+  return strip;
+}
+
+function makeSynthNode (ctx: BaseAudioContext, strip: Strip, events: SynthEvent[]): AudioWorkletNode | null {
+  const s = strip.sound.synth!;
+  try {
+    const node = new AudioWorkletNode (ctx, 'imp-synth', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+                                                           processorOptions: synthOptions (s, ctx.sampleRate, events) });
+    for (const d of paramsOf (s.type)) node.parameters.get (d.id)!.value = s.p[d.id] ?? d.def;
+    node.connect (strip.input);
+    return node;
+  } catch {
+    return null;   // no worklets here: the synth stays quiet
+  }
+}
+
+function buildMixer (ctx: BaseAudioContext, p: Project, out: AudioNode, offline: boolean, synths: boolean): Mixer {
+  const nodes: AudioNode[] = [];
   const bus = ctx.createGain();
   bus.connect (out);
   const reverbIn = ctx.createGain();
@@ -65,18 +171,35 @@ function buildMixer (ctx: BaseAudioContext, p: Project, out: AudioNode): Mixer {
   convolver.normalize = false;
   convolver.buffer = reverbImpulse (ctx);
   reverbIn.connect (convolver).connect (bus);
-  const tracks = new Map<string, GainNode>(), sends = new Map<string, GainNode>();
+  nodes.push (bus, reverbIn, convolver);
+  const chains = new Map<string, Chain>();
   for (const t of p.tracks) {
-    const g = ctx.createGain();
-    g.gain.value = t.muted ? 0 : t.volume;
-    g.connect (bus);
-    tracks.set (t.id, g);
-    const s = ctx.createGain();   // post-fader, like the app's sends
-    s.gain.value = t.reverb !== undefined ? dbToGain (t.reverb) : 0;
-    g.connect (s).connect (reverbIn);
-    sends.set (t.id, s);
+    const mute = ctx.createGain();
+    mute.gain.value = t.muted ? 0 : 1;
+    mute.connect (bus);
+    const send = ctx.createGain();   // post-fader, like the app's sends
+    send.gain.value = t.reverb !== undefined ? dbToGain (t.reverb) : 0;
+    mute.connect (send).connect (reverbIn);
+    nodes.push (mute, send);
+    const layered = t.kind === 'instrument' && !!t.rack?.layers.length;
+    const strip = makeStrip (ctx, layered ? {} : trackSound (t), t.volume, t.pan ?? 0, mute, offline, synths && t.kind === 'instrument' && !layered, nodes);
+    const layers = layered ? t.rack!.layers.map (l => makeStrip (ctx, l, l.volume, l.pan, strip.input, offline, synths, nodes)) : [];
+    chains.set (t.id, { track: t, strip, layers, mute, send, noteStarts: [] });
   }
-  return { bus, tracks, sends, nodes: [bus, reverbIn, convolver] };
+  return { bus, chains, nodes, offline, key: mixerKey (p) };
+}
+
+/** Offline: the synth nodes are made last, with every note they play. */
+function finishSynths (ctx: BaseAudioContext, m: Mixer) {
+  for (const c of m.chains.values())
+    for (const s of [c.strip, ...c.layers])
+      if (s.sound.synth && !s.synth) { s.synth = makeSynthNode (ctx, s, s.pending); s.pending = []; }
+}
+
+function disconnectMixer (m: Mixer) {
+  for (const c of m.chains.values())
+    for (const s of [c.strip, ...c.layers]) if (s.synth) { s.synth.port.postMessage ({ events: [{ t: 0, type: 'allOff' }] }); s.synth.disconnect(); }
+  m.nodes.forEach (n => n.disconnect());
 }
 
 // ---------------------------------------------------------------- voices
@@ -94,8 +217,8 @@ function zoneFor (s: InstrumentSound, note: number) {
 }
 
 /** One note of a library instrument: the zone's sample at the note's pitch, with the app's envelope and velocity. */
-function playSample (ctx: BaseAudioContext, out: AudioNode, track: Track, s: InstrumentSound, pitch: number, velocity: number,
-                     when: number, seconds: number, mono: MonoState | null) {
+function playSample (ctx: BaseAudioContext, out: AudioNode, key: string, s: InstrumentSound, pitch: number, velocity: number,
+                     when: number, seconds: number, mono: MonoState | null, expr: ExprTimeline | null): Release {
   const zone = zoneFor (s, pitch);
   const v = Math.max (0, Math.min (1, velocity / 127));
   const src = ctx.createBufferSource();
@@ -108,14 +231,11 @@ function playSample (ctx: BaseAudioContext, out: AudioNode, track: Track, s: Ins
   }
 
   const env = ctx.createGain();
-  const end = when + Math.max (seconds, 0.005);
   env.gain.setValueAtTime (0, when);
-  env.gain.linearRampToValueAtTime (v, when + Math.max (0.001, Math.min (s.attack, seconds)));
-  env.gain.setValueAtTime (v, end);
-  env.gain.linearRampToValueAtTime (0, end + Math.max (0.005, s.release));   // linear, like JUCE's ADSR
+  env.gain.linearRampToValueAtTime (v, when + Math.max (0.001, Number.isFinite (seconds) ? Math.min (s.attack, seconds) : s.attack));
 
   // Mono with glide (808): the new note slides from the one still sounding, which stops
-  const last = mono?.get (track.id);
+  const last = mono?.get (key);
   if (last && last.until > when) {
     src.playbackRate.setValueAtTime (last.rate, when);
     src.playbackRate.setTargetAtTime (rate, when, 0.06);
@@ -125,7 +245,7 @@ function playSample (ctx: BaseAudioContext, out: AudioNode, track: Track, s: Ins
   } else {
     src.playbackRate.value = rate;
   }
-  mono?.set (track.id, { rate, until: end + s.release, env });
+  if (expr) stepParam (src.detune, expr.bend, x => 100 * x);
 
   let node: AudioNode = src;
   if (s.velocityTone) {   // softer notes are darker: the app's one-pole low pass
@@ -136,9 +256,35 @@ function playSample (ctx: BaseAudioContext, out: AudioNode, track: Track, s: Ins
       node = node.connect (lp);
     }
   }
-  node.connect (env).connect (out);
+  node = node.connect (env);
+  let press: GainNode | null = null;
+  if (expr) {
+    press = ctx.createGain();
+    stepParam (press.gain, expr.pres, x => 1 + 0.35 * x);
+    node = node.connect (press);
+  }
+  node.connect (out);
   src.start (when);
-  src.stop (end + s.release * 2 + 0.05);
+
+  let released = false;
+  const release: Release = (at) => {
+    if (released) return;
+    released = true;
+    const end = Math.max (at, when + 0.005);
+    env.gain.cancelScheduledValues (end);
+    env.gain.setValueAtTime (v, end);
+    env.gain.linearRampToValueAtTime (0, end + Math.max (0.005, s.release));   // linear, like JUCE's ADSR
+    src.stop (end + s.release * 2 + 0.05);
+    mono?.set (key, { rate, until: end + s.release, env });
+  };
+  mono?.set (key, { rate, until: Infinity, env });
+  if (expr)
+    release.express = (kind, x, at) => {
+      if (kind === 'bend') src.detune.setTargetAtTime (100 * x, at, 0.004);
+      else if (kind === 'pres') press?.gain.setTargetAtTime (1 + 0.35 * x, at, 0.01);
+    };
+  if (Number.isFinite (seconds)) release (when + Math.max (seconds, 0.005));
+  return release;
 }
 
 /** One drum hit: cut at the end of the step, as the app's sampler does. */
@@ -147,7 +293,7 @@ function playDrum (ctx: BaseAudioContext, out: AudioNode, data: Float32Array, ve
   src.buffer = bufferFor (ctx, data);
   const g = ctx.createGain();
   const level = dbToGain (-20 * (1 - Math.max (0, Math.min (1, velocity / 127))));
-  const end = when + Math.max (0.01, seconds);
+  const end = when + Math.max (0.01, Number.isFinite (seconds) ? seconds : 2);
   g.gain.setValueAtTime (level, when);
   g.gain.setValueAtTime (level, end);
   g.gain.linearRampToValueAtTime (0, end + 0.003);
@@ -156,17 +302,105 @@ function playDrum (ctx: BaseAudioContext, out: AudioNode, data: Float32Array, ve
   src.stop (end + 0.01);
 }
 
-function trigger (ctx: BaseAudioContext, out: AudioNode, track: Track, pitch: number, velocity: number, when: number,
-                  seconds: number, mono: MonoState | null) {
+let nextNoteId = 1;
+
+/** A note on a strip's synth: on, expression steps, off (live: through the port; offline: collected). */
+function playOnSynth (strip: Strip, pitch: number, velocity: number, when: number, seconds: number, expr: ExprTimeline | null): Release {
+  const id = nextNoteId++;
+  const events: SynthEvent[] = [{ t: when, type: 'on', id, note: pitch, vel: velocity,
+                                  bend: expr?.bend[0][1], pres: expr?.pres[0][1], timb: expr?.timb[0][1] }];
+  if (expr)
+    for (const kind of ['bend', 'pres', 'timb'] as const)
+      for (const [t, v] of expr[kind].slice (1)) events.push ({ t, type: 'expr', id, kind, v });
+  const send = (e: SynthEvent[]) => {
+    if (strip.synth) strip.synth.port.postMessage ({ events: e });
+    else strip.pending.push (...e);
+  };
+  send (events);
+  let released = false;
+  const release: Release = (at) => { if (!released) { released = true; send ([{ t: Math.max (at, when + 0.001), type: 'off', id }]); } };
+  release.express = (kind, v, at) => { if (!released) send ([{ t: at, type: 'expr', id, kind, v }]); };
+  if (Number.isFinite (seconds)) release (when + Math.max (seconds, 0.005));
+  return release;
+}
+
+function playOnStrip (ctx: BaseAudioContext, strip: Strip, key: string, pitch: number, velocity: number, when: number,
+                      seconds: number, mono: MonoState | null, expr: ExprTimeline | null): Release | null {
+  const s = strip.sound;
+  if (s.synth) return playOnSynth (strip, pitch, velocity, when, seconds, expr);
+  if (s.instrument) {
+    const inst = readyInstrument (s.instrument);
+    return inst ? playSample (ctx, strip.input, key, inst, pitch, velocity, when, seconds, s.instrument === '808' ? mono : null, expr) : null;
+  }
+  return playSynthNote (ctx, strip.input, s.preset ?? 'Pad suave', pitch, velocity, when, seconds, expr);
+}
+
+/** The layers a note plays: in its key range, not muted, the soloed ones when any is. */
+function layersFor (layers: Layer[], pitch: number): number[] {
+  const solo = layers.some (l => l.soloed);
+  return layers.flatMap ((l, i) => ((solo ? l.soloed : !l.muted) && pitch >= l.low && pitch <= l.high ? [i] : []));
+}
+
+function trigger (ctx: BaseAudioContext, chain: Chain, pitch: number, velocity: number, when: number, seconds: number,
+                  mono: MonoState | null, expr: NoteExpr | undefined, secondsPerBeat: number): Release {
+  const track = chain.track;
+  chain.noteStarts.push (when);
+  if (chain.noteStarts.length > 64) chain.noteStarts.splice (0, 32);
   if (track.kind === 'drums') {
     const data = readyKit (kitOf (track))?.get (pitch);
-    if (data) playDrum (ctx, out, data, velocity, when, seconds);
-  } else if (track.kind === 'instrument') {
-    if (track.instrument) {
-      const s = readyInstrument (track.instrument);
-      if (s) playSample (ctx, out, track, s, pitch, velocity, when, seconds, track.instrument === '808' ? mono : null);
-    } else {
-      playSynthNote (ctx, out, track.preset, pitch, velocity, when, seconds);
+    if (data) playDrum (ctx, chain.strip.input, data, velocity, when, seconds);
+    return () => {};
+  }
+  if (track.kind !== 'instrument') return () => {};
+  const timeline = expr ? exprTimeline (expr, when, secondsPerBeat, Number.isFinite (seconds) ? seconds / secondsPerBeat : 1e9) : null;
+  const releases: Release[] = [];
+  if (track.rack?.layers.length) {
+    for (const i of layersFor (track.rack.layers, pitch)) {
+      const strip = chain.layers[i];
+      const r = strip && playOnStrip (ctx, strip, `${track.id}:${i}`, pitch, velocity, when, seconds, mono, timeline);
+      if (r) releases.push (r);
+    }
+  } else {
+    const r = playOnStrip (ctx, chain.strip, track.id, pitch, velocity, when, seconds, mono, timeline);
+    if (r) releases.push (r);
+  }
+  const all: Release = (at) => releases.forEach (r => r (at));
+  all.express = (kind, v, at) => releases.forEach (r => r.express?.(kind, v, at));
+  return all;
+}
+
+// ---------------------------------------------------------------- modulation
+
+/** The AudioParam behind a link target, and how to turn a knob position into its value. */
+function paramFor (chain: Chain, target: string): AudioParam | null {
+  const m = /^layer\.(\d+)\.(.+)$/.exec (target);
+  const strip = m ? chain.layers[Number (m[1])] : chain.strip;
+  const control = m ? m[2] : target;
+  if (!strip) return null;
+  if (control === 'volume') return strip.vol.gain;
+  if (control === 'pan') return strip.pan.pan;
+  if (control.startsWith ('synth.')) return strip.synth?.parameters.get (control.slice (6)) ?? null;
+  return null;
+}
+
+/** Schedules every modulated control between two context times, in 10 ms steps. */
+function modulate (m: Mixer, p: Project, t0: number, t1: number, beatAt: (t: number) => number, playStart: number) {
+  const step = 0.01;
+  for (const chain of m.chains.values()) {
+    const t = chain.track;
+    if (!t.links?.length) continue;
+    for (const [target, links] of linksByTarget (t)) {
+      const param = paramFor (chain, target);
+      const base = baseOf (t, target);
+      if (!param || base === null) continue;
+      const starts = chain.noteStarts;
+      for (let time = Math.ceil (t0 / step) * step; time <= t1; time += step) {
+        let last = -Infinity;
+        for (const s of starts) if (s <= time && s > last) last = s;
+        const sinceNote = Number.isFinite (last) ? time - last : time - playStart;
+        const v = valueOf (t, target, base + modulationAt (t, links, beatAt (time), time - playStart, sinceNote, p.bpm));
+        param.linearRampToValueAtTime (v, time);
+      }
     }
   }
 }
@@ -175,32 +409,39 @@ function trigger (ctx: BaseAudioContext, out: AudioNode, track: Track, pitch: nu
 
 export interface MeterReading { momentary: number; shortTerm: number; integrated: number; peakDb: number; seconds: number; reductionDb: number }
 
-const workletReady = new WeakMap<BaseAudioContext, Promise<boolean>>();
-
-function loadWorklet (ctx: BaseAudioContext): Promise<boolean> {
-  let p = workletReady.get (ctx);
-  if (!p) {
-    p = ctx.audioWorklet ? ctx.audioWorklet.addModule (workletUrl).then (() => true, () => false) : Promise.resolve (false);
-    workletReady.set (ctx, p);
-  }
-  return p;
-}
+/** A key held down (live MIDI or a click): release it with Player.noteOff. */
+export interface HeldNote { release: Release }
 
 export class Player {
   ctx: AudioContext | null = null;
   analyser: AnalyserNode | null = null;
   onMeter: ((m: MeterReading) => void) | null = null;
+  readonly session: SessionPlayer;
   private master: AudioWorkletNode | null = null;
   private fallback: AudioNode | null = null;
+  private synthsOk = false;
   private mixer: Mixer | null = null;
   private mono: MonoState = new Map();
   private timer: number | null = null;
   private startTime = 0;       // context time of beat `startBeat`
   private startBeat = 0;
   private scheduledUntil = 0;  // beat
+  private modulatedUntil = 0;  // context time
   playing = false;
 
-  constructor (public project: Project) {}
+  private current: Project;
+  constructor (project: Project) {
+    this.current = project;
+    this.session = new SessionPlayer (project);
+  }
+
+  get project() { return this.current; }
+  /** A new project: the Session View starts over (its tracks are others). */
+  set project (p: Project) {
+    if (p !== this.current) this.session.backToArrangement();
+    this.current = p;
+    this.session.project = p;
+  }
 
   get loop() { return this.project.loop?.on ? this.project.loop : null; }
 
@@ -213,7 +454,9 @@ export class Player {
     this.analyser.fftSize = 8192;
     this.analyser.smoothingTimeConstant = 0.6;
     this.analyser.connect (ctx.destination);
-    if (await loadWorklet (ctx)) {
+    const [masterOk, synthOk] = await Promise.all ([loadWorklet (ctx, workletUrl, workletReady), loadWorklet (ctx, synthWorkletUrl, synthReady)]);
+    this.synthsOk = synthOk;
+    if (masterOk) {
       this.master = new AudioWorkletNode (ctx, 'imp-master', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
       this.master.port.onmessage = (e) => this.onMeter?.(e.data as MeterReading);
       this.master.connect (this.analyser);
@@ -237,16 +480,42 @@ export class Player {
 
   get beatsPerSecond() { return this.project.bpm / 60; }
 
+  /** The mixer for the project as it is now (made again when tracks or sounds changed). */
+  private ensureMixer(): Mixer | null {
+    if (!this.ctx) return null;
+    if (this.mixer && this.mixer.key === mixerKey (this.project)) return this.mixer;
+    if (this.mixer) this.dropMixer (this.mixer);
+    this.mixer = buildMixer (this.ctx, this.project, this.masterInput, false, this.synthsOk);
+    this.modulatedUntil = this.ctx.currentTime;
+    return this.mixer;
+  }
+
+  private dropMixer (m: Mixer) {
+    m.bus.gain.setTargetAtTime (0, this.ctx!.currentTime, 0.01);   // cut the tails quickly
+    window.setTimeout (() => disconnectMixer (m), 150);
+  }
+
   /** Where the playhead is, in beats. */
   position(): number {
     if (!this.playing || !this.ctx) return this.startBeat;
-    const beat = this.startBeat + (this.ctx.currentTime - this.startTime) * this.beatsPerSecond;
+    return this.beatAtTime (this.ctx.currentTime);
+  }
+
+  /** The song beat (inside the loop) at a context time. */
+  private beatAtTime (t: number): number {
+    const beat = this.startBeat + (t - this.startTime) * this.beatsPerSecond;
     const loop = this.loop;
-    if (loop && beat >= loop.to) {
+    if (loop && beat >= loop.to && this.startBeat < loop.to) {
       const len = loop.to - loop.from;
       return loop.from + ((beat - loop.from) % len);
     }
     return beat;
+  }
+
+  /** The unwrapped timeline beat now (Session View clips keep counting through the loop). */
+  timelineBeat(): number {
+    if (!this.playing || !this.ctx) return this.startBeat;
+    return this.startBeat + (this.ctx.currentTime - this.startTime) * this.beatsPerSecond;
   }
 
   async play (fromBeat = this.startBeat) {
@@ -254,11 +523,12 @@ export class Player {
     await ctx.resume();
     await prepareSounds (this.project);
     this.stop (false);
-    this.mixer = buildMixer (ctx, this.project, this.masterInput);
+    this.ensureMixer();
     this.mono = new Map();
     this.startBeat = fromBeat;
     this.startTime = ctx.currentTime + 0.05;
     this.scheduledUntil = fromBeat;
+    this.modulatedUntil = this.startTime;
     this.playing = true;
     this.sendMaster ({ reset: true, playing: true });
     this.schedule();
@@ -268,15 +538,10 @@ export class Player {
   stop (rewind = true) {
     if (this.timer !== null) window.clearInterval (this.timer);
     this.timer = null;
-    if (this.mixer) {
-      const m = this.mixer;
-      const ctx = this.ctx!;
-      m.bus.gain.setTargetAtTime (0, ctx.currentTime, 0.01);   // cut the tails quickly
-      window.setTimeout (() => m.nodes.forEach (n => n.disconnect()), 150);
-    }
-    this.mixer = null;
+    if (this.mixer && this.playing) { this.dropMixer (this.mixer); this.mixer = null; }
     if (this.playing && !rewind) this.startBeat = this.position();
     if (this.playing) this.master?.port.postMessage ({ playing: false });
+    if (this.playing) this.session.reset();
     this.playing = false;
     if (rewind) this.startBeat = 0;
   }
@@ -289,43 +554,141 @@ export class Player {
   /** Starts the loudness readings over, e.g. after the master changed. */
   resetMeter() { this.master?.port.postMessage ({ reset: true }); }
 
-  /** Volume, mute, send and master changes while playing. */
+  /** Volume, pan, mute, send, synth knob and master changes while playing. */
   updateMix() {
     this.sendMaster();
+    void prepareSounds (this.project).then (() => this.refreshSynths());
     if (!this.mixer || !this.ctx) return;
+    if (this.mixer.key !== mixerKey (this.project)) { if (this.playing) this.ensureMixer(); return; }
     const now = this.ctx.currentTime;
     for (const t of this.project.tracks) {
-      this.mixer.tracks.get (t.id)?.gain.setTargetAtTime (t.muted ? 0 : t.volume, now, 0.02);
-      this.mixer.sends.get (t.id)?.gain.setTargetAtTime (t.reverb !== undefined ? dbToGain (t.reverb) : 0, now, 0.02);
+      const c = this.mixer.chains.get (t.id);
+      if (!c) continue;
+      c.track = t;
+      const modulated = new Set ((t.links ?? []).map (l => l.target));
+      const set = (param: AudioParam, target: string, v: number) => { if (!modulated.has (target)) param.setTargetAtTime (v, now, 0.02); };
+      c.mute.gain.setTargetAtTime (t.muted ? 0 : 1, now, 0.02);
+      c.send.gain.setTargetAtTime (t.reverb !== undefined ? dbToGain (t.reverb) : 0, now, 0.02);
+      set (c.strip.vol.gain, 'volume', t.volume);
+      set (c.strip.pan.pan, 'pan', t.pan ?? 0);
+      const layered = t.kind === 'instrument' && !!t.rack?.layers.length;
+      const updateSynth = (strip: Strip, s: SynthSettings | undefined, prefix: string) => {
+        if (!s || !strip.synth) return;
+        strip.sound = { synth: s };
+        for (const d of paramsOf (s.type)) {
+          const param = strip.synth.parameters.get (d.id);
+          if (param && !modulated.has (`${prefix}synth.${d.id}`)) param.setTargetAtTime (s.p[d.id] ?? d.def, now, 0.01);
+        }
+        strip.synth.port.postMessage ({ voiceMode: s.voiceMode, filterType: s.filterType ?? 0 });
+      };
+      if (layered) {
+        t.rack!.layers.forEach ((l, i) => {
+          const strip = c.layers[i];
+          if (!strip) return;
+          strip.sound = l;
+          set (strip.vol.gain, `layer.${i}.volume`, l.volume);
+          set (strip.pan.pan, `layer.${i}.pan`, l.pan);
+          updateSynth (strip, l.synth, `layer.${i}.`);
+        });
+      } else {
+        c.strip.sound = trackSound (t);
+        updateSynth (c.strip, t.synth, '');
+      }
     }
-    // A track added while playing joins at the next play; its sounds start loading now
-    void prepareSounds (this.project);
+  }
+
+  /** New tables or a new granular sound reach the synths that play them. */
+  private refreshSynths() {
+    if (!this.mixer || !this.ctx) return;
+    for (const c of this.mixer.chains.values())
+      for (const strip of [c.strip, ...c.layers]) {
+        const s = strip.sound.synth;
+        if (!s || !strip.synth || synthKey (s) === strip.synthKey || !soundReady (strip.sound)) continue;
+        strip.synthKey = synthKey (s);
+        const o = synthOptions (s, this.ctx.sampleRate);
+        strip.synth.port.postMessage ({ tables: o.tables, sound: o.sound });
+      }
   }
 
   private schedule() {
-    if (!this.ctx || !this.mixer) return;
+    if (!this.ctx) return;
+    const mixer = this.ensureMixer();
+    if (!mixer) return;
+    const spb = 1 / this.beatsPerSecond;
     const now = this.startBeat + (this.ctx.currentTime - this.startTime) * this.beatsPerSecond;
     const target = now + 0.12 * this.beatsPerSecond;
     while (this.scheduledUntil < target) {
       const from = this.scheduledUntil;
       let offset = 0, to = target;
       const loop = this.loop;
-      if (loop && loop.to > loop.from) {
+      if (loop && loop.to > loop.from && this.startBeat < loop.to) {
         // Past the loop end, the timeline keeps going but plays the loop again (offset = whole loops done)
         const len = loop.to - loop.from;
         const k = from < loop.to ? 0 : Math.floor ((from - loop.from) / len);
         offset = k * len;
         to = Math.min (target, offset + loop.to);
       }
-      for (const e of eventsBetween (this.project, from - offset, to - offset)) {
-        const g = this.mixer.tracks.get (e.track.id);
-        if (!g) continue;
-        const when = this.startTime + (e.time + offset - this.startBeat) / this.beatsPerSecond;
-        trigger (this.ctx, g, e.track, e.pitch, e.velocity, Math.max (when, this.ctx.currentTime), e.length / this.beatsPerSecond, this.mono);
+      const events = eventsBetween (this.project, from - offset, to - offset, t => this.session.isInSession (t));
+      for (const e of events) e.time += offset;
+      // Session View: launched clips, on the unwrapped timeline
+      for (const piece of this.session.advance (from, to))
+        if (!piece.track.muted)
+          clipEvents (piece.track, piece.clip, piece.origin, piece.to, loopLength (piece.clip), piece.from, piece.to, events);
+      events.sort ((a, b) => a.time - b.time);
+      for (const e of events) {
+        const chain = mixer.chains.get (e.track.id);
+        if (!chain) continue;
+        const when = this.startTime + (e.time - this.startBeat) * spb;
+        trigger (this.ctx, chain, e.pitch, e.velocity, Math.max (when, this.ctx.currentTime), e.length * spb, this.mono, e.expr, spb);
       }
       this.scheduledUntil = to;
     }
-    if (!this.loop && now > songLength (this.project) + 1) this.stop();
+    const until = this.startTime + (target - this.startBeat) * spb;
+    if (until > this.modulatedUntil) {
+      modulate (mixer, this.project, Math.max (this.modulatedUntil, this.ctx.currentTime), until, t => this.beatAtTime (t), this.startTime);
+      this.modulatedUntil = until;
+    }
+    if (!this.loop && !this.session.anyInSession && now > songLength (this.project) + 1) this.stop();
+  }
+
+  // ------------------------------------------------------------ Session View
+
+  /** Launches a slot (starts playback if stopped). */
+  async launchSlot (t: Track, scene: number) {
+    if (this.playing) this.session.launch (t, scene, this.timelineBeat());
+    else { this.session.launch (t, scene, this.startBeat, true); await this.play(); }
+  }
+
+  async launchScene (scene: number) {
+    if (this.playing) this.session.launchScene (scene, this.timelineBeat());
+    else { this.session.launchScene (scene, this.startBeat, true); await this.play(); }
+  }
+
+  stopSlot (t: Track) { this.session.stop (t, this.timelineBeat(), !this.playing); }
+  stopAllSlots() { this.session.stopAll (this.timelineBeat(), !this.playing); }
+  backToArrangement() { this.session.backToArrangement(); }
+
+  // ------------------------------------------------------------ live notes
+
+  /** Starts a note now on a track (a MIDI key or a click); null if sound isn't ready yet. */
+  noteOn (track: Track, pitch: number, velocity = 100, expr?: NoteExpr): HeldNote | null {
+    if (!this.ctx) { void this.ensureContext(); return null; }
+    if (this.ctx.state !== 'running') void this.ctx.resume();
+    void prepareSounds (this.project);
+    const mixer = this.ensureMixer();
+    const chain = mixer?.chains.get (track.id);
+    if (!chain) return null;
+    const release = trigger (this.ctx, chain, pitch, velocity, this.ctx.currentTime + 0.005, Infinity, this.mono, expr, 60 / this.project.bpm);
+    return { release };
+  }
+
+  noteOff (n: HeldNote | null) {
+    if (n && this.ctx) n.release (this.ctx.currentTime + 0.005);
+  }
+
+  /** Changes a held note's MPE expression now (bend in semitones, pressure and timbre 0..1). */
+  express (n: HeldNote | null, kind: ExprKey, v: number) {
+    if (n && this.ctx) n.release.express?.(kind, v, this.ctx.currentTime + 0.003);
   }
 
   /** Plays one note now (clicking in the editors). */
@@ -333,12 +696,10 @@ export class Player {
     const ctx = await this.ensureContext();
     await ctx.resume();
     if (track.kind === 'drums') await loadKit (kitOf (track));
-    else if (track.instrument) await loadInstrument (track.instrument);
-    const g = ctx.createGain();
-    g.gain.value = track.volume;
-    g.connect (this.masterInput);
-    trigger (ctx, g, track, pitch, velocity, ctx.currentTime + 0.005, track.kind === 'drums' ? 0.5 : 0.4, null);
-    window.setTimeout (() => g.disconnect(), 4000);
+    else await Promise.all (soundsOf (track).map (loadSound));
+    this.refreshSynths();
+    const held = this.noteOn (track, pitch, velocity);
+    if (held) window.setTimeout (() => this.noteOff (held), track.kind === 'drums' ? 500 : 400);
   }
 }
 
@@ -350,14 +711,20 @@ export interface Rendered { chans: Float32Array[]; sampleRate: number }
 export async function renderMix (p: Project, sampleRate = 44100): Promise<Rendered> {
   await prepareSounds (p);
   const beats = songLength (p);
-  const seconds = beats * 60 / p.bpm + 2.5;
+  const tail = Math.max (2.5, ...p.tracks.flatMap (t => soundsOf (t).map (s => (s.synth ? (s.synth.p.release ?? 0) / 1000 + 0.5 : 0))));
+  const seconds = beats * 60 / p.bpm + tail;
   const ctx = new OfflineAudioContext (2, Math.ceil (seconds * sampleRate), sampleRate);
-  const mixer = buildMixer (ctx, p, ctx.destination);
+  const needsSynth = p.tracks.some (t => soundsOf (t).some (s => s.synth));
+  const synthsOk = needsSynth ? await loadWorklet (ctx, synthWorkletUrl, synthReady) : false;
+  const mixer = buildMixer (ctx, p, ctx.destination, true, synthsOk);
   const mono: MonoState = new Map();
+  const spb = 60 / p.bpm;
   for (const e of eventsBetween (p, 0, beats)) {
-    const g = mixer.tracks.get (e.track.id);
-    if (g) trigger (ctx, g, e.track, e.pitch, e.velocity, e.time * 60 / p.bpm, e.length * 60 / p.bpm, mono);
+    const chain = mixer.chains.get (e.track.id);
+    if (chain) trigger (ctx, chain, e.pitch, e.velocity, e.time * spb, e.length * spb, mono, e.expr, spb);
   }
+  if (synthsOk) finishSynths (ctx, mixer);
+  modulate (mixer, p, 0, seconds, t => t / spb, 0);
   const b = await ctx.startRendering();
   return { chans: [b.getChannelData (0), b.getChannelData (1)], sampleRate };
 }
@@ -413,3 +780,5 @@ export async function masterize (p: Project, target: Target): Promise<{ settings
   return { settings, report: { mixLufs, finalLufs: measureIntegrated (out, pre.sampleRate), finalPeakDb: measurePeakDb (out),
                                lowShelfDb: settings.lowShelfDb, highShelfDb: settings.highShelfDb, limiterGainDb: settings.limiterGainDb } };
 }
+
+export type { Clip, PlayEvent };

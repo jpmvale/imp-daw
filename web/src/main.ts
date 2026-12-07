@@ -1,12 +1,20 @@
 import './style.css';
 import { Clip, MidiClip, Project, StepClip, Track, createDemo, dbToGain, defaultMaster, gainToDb, newMidiClip, newStepClip, newTrack, parseImpdaw, songLength, toImpdaw } from './project';
+import type { Note, ExprKind } from './project';
 import { Player, encodeWav, masterize, prepareSounds, renderForExport, soundsReady } from './engine';
-import { presetNames } from './sound';
-import { categories, instrumentInfo, instruments, kits } from './catalog';
+import { kits } from './catalog';
 import { grooveSteps, grooves, keyNames, progressionChords, progressions } from './patterns';
 import { createFromTemplate, templates } from './templates';
 import { targets } from './loudness';
 import type { Peer, Session } from './collab';
+import type { App } from './ui-context';
+import { slotClip, loopLength } from './session';
+import { slotOf, renderSession, animateSession, followControls, copyToSession } from './ui-session';
+import { scaleNames, detect as detectScale, isOn as isScaleOn, describe as describeScale, snap as snapScale,
+         contains as inScaleOf, isRoot as isScaleRoot } from './scales';
+import { renderDevice, animateDevice, soundSelect, applySound, makeRack } from './ui-device';
+import { renderScore, animateScore, scoreKey, scoreShowsTrack } from './ui-score';
+import { initMidi, releaseMidi, projectReplaced } from './midi';
 
 const $ = <T extends HTMLElement = HTMLElement> (id: string) => document.getElementById (id) as T;
 const storageKey = 'imp-lite-project';
@@ -39,7 +47,12 @@ function changed (redrawEditor = true) {
   player.updateMix();
   renderHeaders();
   drawLanes();
-  if (redrawEditor) renderEditor();
+  if (sessionView) renderSessionView();
+  if (redrawEditor) {
+    renderEditor();
+    if (tab === 'device') renderDeviceTab();
+    if (tab === 'score') renderScoreTab();
+  }
 }
 
 /** Call before a change, so it can be undone. */
@@ -54,7 +67,7 @@ function restore (json: string) {
   const selT = selectedTrack?.id, selC = selectedClip?.id;
   setProject (JSON.parse (json) as Project, false);
   selectedTrack = project.tracks.find (t => t.id === selT) ?? project.tracks[0] ?? null;
-  selectedClip = project.tracks.flatMap (t => t.clips).find (c => c.id === selC) ?? null;
+  selectedClip = allClips (project).find (c => c.id === selC) ?? null;
   changed();
 }
 
@@ -85,9 +98,35 @@ function setProject (p: Project, resetHistory = true) {
   ($ ('bpm') as HTMLInputElement).value = String (p.bpm);
   $ ('name').textContent = p.name;
   changed();
+  projectReplaced();
 }
 
-const trackOf = (clip: Clip) => project.tracks.find (t => t.clips.includes (clip)) ?? null;
+/** The track a clip is on, in the arrangement or in a Session View slot. */
+const trackOf = (clip: Clip) => project.tracks.find (t => t.clips.includes (clip) || Object.values (t.slots ?? {}).includes (clip)) ?? null;
+const allClips = (p: Project) => p.tracks.flatMap (t => [...t.clips, ...Object.values (t.slots ?? {})]);
+
+let statusTimer = 0;
+/** A short message in the top bar that goes away by itself. */
+function setStatus (text: string) {
+  const box = $ ('status');
+  box.textContent = text;
+  window.clearTimeout (statusTimer);
+  statusTimer = window.setTimeout (() => { if (box.textContent === text) box.textContent = ''; }, 2500);
+}
+
+/** What the panels (Session View, instrument, score, MIDI) use of the app. */
+const app: App = {
+  project: () => project,
+  player,
+  selectedTrack: () => selectedTrack,
+  selectedClip: () => selectedClip,
+  select: (t, c) => { selectedTrack = t; selectedClip = c ?? null; changed(); },
+  remember: () => remember(),
+  changed: (redraw = true) => changed (redraw),
+  persist: () => { player.updateMix(); persist(); },
+  trackOf: (c) => trackOf (c),
+  status: (text) => setStatus (text),
+};
 
 // ---------------------------------------------------------------- top bar
 
@@ -166,33 +205,20 @@ async function loadSounds() {
 
 // ---------------------------------------------------------------- track headers
 
-const soundLabel = (t: Track) => (t.instrument ? instrumentInfo (t.instrument)?.name ?? t.instrument : t.preset);
-
-/** One list with the synth presets and the Imp instruments by category. */
-function soundSelect (t: Track): HTMLSelectElement {
-  const sel = document.createElement ('select');
-  sel.className = 'sound';
-  sel.title = 'Som da faixa';
-  const synth = document.createElement ('optgroup');
-  synth.label = 'Sintetizador';
-  for (const n of presetNames) synth.appendChild (new Option (n, `preset:${n}`, false, !t.instrument && n === t.preset));
-  for (const c of categories) {
-    const g = document.createElement ('optgroup');
-    g.label = c;
-    for (const i of instruments.filter (x => x.category === c)) g.appendChild (new Option (i.name, `inst:${i.id}`, false, t.instrument === i.id));
-    sel.appendChild (g);
-  }
-  sel.appendChild (synth);
-  sel.onclick = (e) => e.stopPropagation();
-  sel.onchange = () => {
+/** The header's sound list (presets, instruments, Wavetable/Granular, layers). */
+function headerSound (t: Track): HTMLSelectElement {
+  return soundSelect (t, true, t.rack, (v) => {
     remember();
-    const [kind, value] = [sel.value.slice (0, sel.value.indexOf (':')), sel.value.slice (sel.value.indexOf (':') + 1)];
-    if (kind === 'inst') t.instrument = value;
-    else { delete t.instrument; t.preset = value; }
+    if (v.startsWith ('rack:')) { if (v !== 'rack:current') t.rack = makeRack (t, v === 'rack:split' ? 'split' : 'layers'); }
+    else {
+      applySound (t, v);
+      delete t.rack;
+      if (t.links) { t.links = t.links.filter (l => !l.target.startsWith ('layer.') && !l.source.startsWith ('macro:')); if (!t.links.length) delete t.links; }
+    }
     changed (false);
+    if (tab === 'device') renderDeviceTab();
     void loadSounds().then (() => player.preview (t, 60));
-  };
-  return sel;
+  });
 }
 
 function kitSelect (t: Track): HTMLSelectElement {
@@ -218,7 +244,7 @@ function renderHeaders() {
     const kind = t.kind === 'drums' ? '' : t.kind === 'audio' ? (t.vocal ? 'Voz: grave no app' : 'Áudio (só no app)') : '';
     el.innerHTML = `<div class="row"><span class="tname"></span><button class="mute" title="Mudo">M</button><button class="del" title="Apagar faixa">x</button></div>
       <div class="row"><span class="kind">${kind}</span></div>
-      <div class="row"><input class="vol" type="range" min="-40" max="6" step="0.5"><span class="mini">rev</span><input class="rev" type="range" min="-40" max="0" step="1"></div>`;
+      <div class="row"><input class="vol" type="range" min="-40" max="6" step="0.5"><span class="mini">pan</span><input class="pan" type="range" min="-1" max="1" step="0.01"><span class="mini">rev</span><input class="rev" type="range" min="-40" max="0" step="1"></div>`;
     el.querySelector ('.tname')!.textContent = t.name;
     const mute = el.querySelector<HTMLButtonElement> ('.mute')!;
     mute.classList.toggle ('on', t.muted);
@@ -256,9 +282,22 @@ function renderHeaders() {
       player.updateMix(); persist();
     };
     rev.onclick = (e) => e.stopPropagation();
-    if (t.kind === 'instrument') el.querySelectorAll ('.row')[1].appendChild (soundSelect (t));
+    const pan = el.querySelector<HTMLInputElement> ('.pan')!;
+    const panTitle = () => { const v = t.pan ?? 0; return Math.abs (v) < 0.005 ? 'Pan: centro' : `Pan: ${Math.round (Math.abs (v) * 100)}% ${v < 0 ? 'esquerda' : 'direita'}`; };
+    pan.value = String (t.pan ?? 0);
+    pan.title = panTitle();
+    pan.onpointerdown = () => remember();
+    pan.oninput = () => {
+      const v = Number (pan.value);
+      if (Math.abs (v) < 0.03) delete t.pan; else t.pan = v;
+      pan.title = panTitle();
+      player.updateMix(); persist();
+    };
+    pan.ondblclick = (e) => { e.stopPropagation(); remember(); delete t.pan; pan.value = '0'; pan.title = panTitle(); player.updateMix(); persist(); };
+    pan.onclick = (e) => e.stopPropagation();
+    if (t.kind === 'instrument') el.querySelectorAll ('.row')[1].appendChild (headerSound (t));
     if (t.kind === 'drums') el.querySelectorAll ('.row')[1].appendChild (kitSelect (t));
-    if (t.kind === 'audio') { vol.disabled = true; rev.disabled = true; }
+    if (t.kind === 'audio') { vol.disabled = true; rev.disabled = true; pan.disabled = true; }
     el.ondblclick = (e) => {
       if ((e.target as HTMLElement).classList.contains ('tname')) {
         const n = prompt ('Nome da faixa', t.name);
@@ -318,6 +357,12 @@ function drawLanes() {
     g.strokeStyle = '#2a2e36'; g.beginPath (); g.moveTo (0, y + trackH - 0.5); g.lineTo (w, y + trackH - 0.5); g.stroke();
     if (t === selectedTrack) { g.fillStyle = 'rgba(255,255,255,0.025)'; g.fillRect (0, y, w, trackH); }
     for (const c of t.clips) drawClip (g, t, c, y);
+    if (player.session.isInSession (t)) {
+      // The track plays its Session View clips: the arrangement is silent until "Voltar ao arranjo"
+      g.fillStyle = 'rgba(17,19,22,0.6)'; g.fillRect (0, y, w, trackH - 1);
+      g.fillStyle = '#8b9099'; g.font = '11px system-ui';
+      g.fillText ('Tocando a Session View', lanesScroll.scrollLeft + 8, y + trackH - 10);
+    }
   });
 
   drawPeers (g, h);
@@ -468,7 +513,35 @@ lanes.addEventListener ('wheel', (e) => {
   drawLanes();
 }, { passive: false });
 
-lanesScroll.addEventListener ('scroll', () => { $ ('trackHeaders').style.transform = `translateY(${-lanesScroll.scrollTop}px)`; });
+lanesScroll.addEventListener ('scroll', () => { if (!sessionView) $ ('trackHeaders').style.transform = `translateY(${-lanesScroll.scrollTop}px)`; });
+
+// ---------------------------------------------------------------- Session View
+
+const sessionScroll = $ ('sessionScroll');
+let sessionView = false;
+const hints = {
+  arrangement: 'Dois cliques numa faixa criam um clipe. Arraste para mover, a borda direita muda o tamanho, Delete apaga. Espaço toca e para. Tab mostra a Session View.',
+  session: 'Dois cliques num slot criam um clipe. ▶ lança o clipe, o ▶ da cena lança a linha toda. Arraste para mover (Alt copia), botão direito para mais opções. Tab volta ao arranjo.',
+};
+
+function renderSessionView() {
+  lastSessionSignature = sessionSignature();
+  renderSession (app, $ ('sessionGrid'));
+}
+
+function showSessionView (on: boolean) {
+  sessionView = on;
+  $ ('viewSession').classList.toggle ('on', on);
+  lanesScroll.hidden = on;
+  sessionScroll.hidden = !on;
+  $ ('hint').textContent = on ? hints.session : hints.arrangement;
+  if (on) renderSessionView();
+  else drawLanes();
+  $ ('trackHeaders').style.transform = `translateY(${-(on ? sessionScroll : lanesScroll).scrollTop}px)`;
+}
+$ ('viewSession').onclick = () => showSessionView (!sessionView);
+sessionScroll.addEventListener ('scroll', () => { if (sessionView) $ ('trackHeaders').style.transform = `translateY(${-sessionScroll.scrollTop}px)`; });
+player.session.onChange = () => drawLanes();
 
 // ---------------------------------------------------------------- editors
 
@@ -485,10 +558,24 @@ function renderEditor() {
   const t = trackOf (c)!;
   title.innerHTML = '';
   const name = document.createElement ('span');
-  name.textContent = `${t.name} · ${c.name}`;
+  const slot = slotOf (project, c);
+  name.textContent = slot ? `${t.name} · ${c.name} (cena ${slot.scene + 1})` : `${t.name} · ${c.name}`;
   title.appendChild (name);
   if (c.type === 'step') renderSteps (c, t, title, body);
   else renderPiano (c, t, title, body);
+  if (slotOf (project, c)) title.append (followControls (app, c));
+  else {
+    const toSession = document.createElement ('button');
+    toSession.textContent = 'Copiar para a Session';
+    toSession.title = 'Põe uma cópia deste clipe num slot livre da faixa, na Session View';
+    toSession.onclick = () => {
+      remember();
+      const scene = copyToSession (project, t, c);
+      changed (false);
+      setStatus (`Copiado para a cena ${scene + 1} da Session View`);
+    };
+    title.append (toSession);
+  }
 }
 
 let stepCells: { el: HTMLElement; step: number }[] = [];
@@ -577,10 +664,72 @@ function renderSteps (c: StepClip, t: Track, title: HTMLElement, body: HTMLEleme
 }
 
 let pianoCanvas: HTMLCanvasElement | null = null;
-const lowNote = 24, highNote = 96, rowH = 12, keysW = 44;
+let exprCanvas: HTMLCanvasElement | null = null;
+const lowNote = 24, highNote = 96, rowH = 12, keysW = 44, exprH = 96;
+let pianoSel: Note | null = null;         // the note the expression lane edits
+let exprKind: ExprKind = 'pitch';
+let showGhosts = true;
+
+/** Where a piano roll clip's notes sound in the song (arrangement) or its scene (Session View). */
+function ghostNotes (c: MidiClip): { pitch: number; start: number; length: number; colour: string }[] {
+  const out: { pitch: number; start: number; length: number; colour: string }[] = [];
+  const slot = slotOf (project, c);
+  for (const t of project.tracks) {
+    if (t.kind !== 'instrument') continue;
+    if (slot) {
+      const other = slotClip (t, slot.scene);
+      if (!other || other === c || other.type !== 'midi') continue;
+      const loop = loopLength (other);
+      for (let k = 0; k * loop < c.length; ++k)
+        for (const n of other.notes) if (n.start < loop && k * loop + n.start < c.length) out.push ({ pitch: n.pitch, start: k * loop + n.start, length: n.length, colour: t.colour });
+      continue;
+    }
+    for (const o of t.clips) {
+      if (o === c || o.type !== 'midi' || o.start >= c.start + c.length || o.start + o.length <= c.start) continue;
+      for (const n of o.notes) {
+        const at = o.start + n.start - c.start;
+        if (n.start < o.length && at + n.length > 0 && at < c.length) out.push ({ pitch: n.pitch, start: at, length: Math.min (n.length, o.length - n.start), colour: t.colour });
+      }
+    }
+  }
+  return out;
+}
+
+const exprRange = (k: ExprKind): [number, number] => (k === 'pitch' ? [-12, 12] : [0, 1]);
+const exprDefault = (k: ExprKind) => (k === 'timbre' ? 0.5 : 0);
+const exprKey = (k: ExprKind) => (k === 'pitch' ? 'bend' : k === 'pressure' ? 'pres' : 'timb') as 'bend' | 'pres' | 'timb';
+
+/** A straight line of expression between two beats of a note (from its start), a point every 1/64. */
+function drawExprLine (n: Note, k: ExprKind, b1: number, v1: number, b2: number, v2: number) {
+  if (b2 < b1) [b1, v1, b2, v2] = [b2, v2, b1, v1];
+  b1 = Math.max (0, b1); b2 = Math.min (n.length, b2);
+  if (b2 < b1) return;
+  const e = (n.expr ??= {});
+  const kept = (e[k] ?? []).filter (p => p.b < b1 - 1e-9 || p.b > b2 + 1e-9);
+  const step = 1 / 64;
+  for (let b = b1; b <= b2 + 1e-9; b += step) {
+    const t = b2 > b1 ? (b - b1) / (b2 - b1) : 0;
+    kept.push ({ b: Math.round (b * 1e6) / 1e6, v: Math.round ((v1 + (v2 - v1) * t) * 1000) / 1000 });
+  }
+  e[k] = kept.sort ((a, b) => a.b - b.b);
+}
+
+function clearExpr (n: Note, k: ExprKind) {
+  if (!n.expr) return;
+  delete n.expr[k];
+  delete n.expr[exprKey (k)];
+  if (!Object.keys (n.expr).length) delete n.expr;
+}
+
+function exprValueAt (n: Note, k: ExprKind, b: number): number {
+  let v = n.expr?.[exprKey (k)] ?? exprDefault (k);
+  for (const p of n.expr?.[k] ?? []) if (p.b <= b + 1e-9) v = p.v;
+  return v;
+}
 
 function renderPiano (c: MidiClip, t: Track, title: HTMLElement, body: HTMLElement) {
   stepCells = [];
+  if (pianoSel && !c.notes.includes (pianoSel)) pianoSel = null;
   const grid = document.createElement ('select');
   for (const [label, v] of [['Grade 1/4', 1], ['Grade 1/8', 0.5], ['Grade 1/16', 0.25], ['Grade 1/32', 0.125]] as const)
     grid.add (new Option (label, String (v), false, v === pianoGrid));
@@ -596,10 +745,6 @@ function renderPiano (c: MidiClip, t: Track, title: HTMLElement, body: HTMLEleme
   chords.title = 'Escrever uma progressão de acordes (4 compassos) no clipe';
   chords.add (new Option ('Acordes...', ''));
   progressions.forEach ((p, i) => chords.add (new Option (p.name, String (i))));
-  const key = document.createElement ('select');
-  key.title = 'Tom dos acordes';
-  keyNames.forEach ((k, i) => key.add (new Option (`Tom ${k}`, String (i), false, i === chordKey)));
-  key.onchange = () => { chordKey = Number (key.value); };
   chords.onchange = () => {
     if (chords.value === '') return;
     const index = Number (chords.value);
@@ -611,24 +756,167 @@ function renderPiano (c: MidiClip, t: Track, title: HTMLElement, body: HTMLEleme
     c.length = Math.max (c.length, 16);
     chords.value = '';
     changed();
-    $ ('status').textContent = `Acordes em ${keyNames[chordKey]}${minor ? ' menor' : ' maior'}`;
-    window.setTimeout (() => { if (!loading) $ ('status').textContent = ''; }, 2500);
+    setStatus (`Acordes em ${keyNames[chordKey]}${minor ? ' menor' : ' maior'}`);
   };
-  const hint = document.createElement ('span');
-  hint.className = 'dim'; hint.textContent = 'Clique cria nota, arraste move, borda direita estica, botão direito apaga.';
-  title.append (grid, quant, chords, key, hint);
+
+  // The song's scale: rows out of it are darker, new and moved notes snap into it
+  const sc = project.scale ?? { key: 0, scale: 0 };
+  const key = document.createElement ('select');
+  key.title = 'Tom da música (o piano roll e os acordes usam)';
+  keyNames.forEach ((k, i) => key.add (new Option (k, String (i), false, i === sc.key)));
+  const scale = document.createElement ('select');
+  scale.title = 'Escala: as notas fora dela ficam escuras e as notas novas caem nela';
+  scaleNames.forEach ((n, i) => scale.add (new Option (i === 0 ? 'Sem escala' : n, String (i), false, i === sc.scale)));
+  const setScale = () => {
+    remember();
+    const s = { key: Number (key.value), scale: Number (scale.value) };
+    if (s.scale > 0) project.scale = s; else delete project.scale;
+    chordKey = s.key;
+    changed();
+  };
+  key.onchange = setScale; scale.onchange = setScale;
+  const detectBtn = document.createElement ('button');
+  detectBtn.textContent = 'Detectar';
+  detectBtn.title = 'Descobrir o tom e a escala pelas notas da música';
+  detectBtn.onclick = () => {
+    const all = project.tracks.filter (x => x.kind === 'instrument').flatMap (x => [...x.clips, ...Object.values (x.slots ?? {})])
+      .flatMap (x => (x.type === 'midi' ? x.notes : []));
+    const found = detectScale (all);
+    if (!isScaleOn (found)) { setStatus ('Poucas notas para descobrir o tom'); return; }
+    remember();
+    project.scale = found;
+    chordKey = found.key;
+    changed();
+    setStatus (`Tom: ${describeScale (found)}`);
+  };
+  const conform = document.createElement ('button');
+  conform.textContent = 'Ajustar à escala';
+  conform.title = 'Leva as notas fora da escala para a nota mais perto dentro dela';
+  conform.disabled = !isScaleOn (project.scale);
+  conform.onclick = () => {
+    remember();
+    let moved = 0;
+    for (const n of c.notes) { const p = snapScale (project.scale, n.pitch); if (p !== n.pitch) { n.pitch = p; ++moved; } }
+    changed();
+    setStatus (moved ? `${moved} nota${moved > 1 ? 's' : ''} ajustada${moved > 1 ? 's' : ''}` : 'Todas as notas já estão na escala');
+  };
+  const ghosts = document.createElement ('label');
+  ghosts.className = 'check';
+  ghosts.title = 'Mostra em cinza as notas das outras faixas no mesmo trecho';
+  ghosts.innerHTML = '<input type="checkbox"> Fantasmas';
+  const ghostBox = ghosts.querySelector ('input')!;
+  ghostBox.checked = showGhosts;
+  ghostBox.onchange = () => { showGhosts = ghostBox.checked; drawPiano(); };
+  const mpe = document.createElement ('label');
+  mpe.className = 'check';
+  mpe.title = 'MPE: cada nota com a sua própria altura (bend), pressão e timbre';
+  mpe.innerHTML = '<input type="checkbox"> MPE';
+  const mpeBox = mpe.querySelector ('input')!;
+  mpeBox.checked = !!c.mpe;
+  mpeBox.onchange = () => { remember(); if (mpeBox.checked) c.mpe = true; else delete c.mpe; changed(); };
+  title.append (grid, quant, chords, key, scale, detectBtn, conform, ghosts, mpe);
 
   body.innerHTML = '';
   const canvas = document.createElement ('canvas');
   body.appendChild (canvas);
   pianoCanvas = canvas;
+  exprCanvas = null;
+  if (c.mpe) {
+    const lane = document.createElement ('div');
+    lane.className = 'expr-lane';
+    const bar = document.createElement ('div');
+    bar.className = 'expr-bar';
+    const kind = document.createElement ('select');
+    for (const [k, label] of [['pitch', 'Altura (bend)'], ['pressure', 'Pressão'], ['timbre', 'Timbre (slide)']] as const)
+      kind.add (new Option (label, k, false, k === exprKind));
+    kind.onchange = () => { exprKind = kind.value as ExprKind; drawPiano(); };
+    const glide = document.createElement ('button');
+    glide.textContent = 'Glide até a próxima';
+    glide.title = 'A nota desliza até a altura da próxima no fim dela';
+    glide.onclick = () => {
+      const n = pianoSel;
+      if (!n) { setStatus ('Clique numa nota primeiro'); return; }
+      const end = n.start + n.length;
+      const next = c.notes.filter (o => o !== n && o.start >= end - 0.02 && o.start <= end + 1)
+        .sort ((a, b) => a.start - b.start || Math.abs (a.pitch - n.pitch) - Math.abs (b.pitch - n.pitch))[0];
+      if (!next || next.pitch === n.pitch) { setStatus ('Não há uma nota logo depois desta'); return; }
+      remember();
+      clearExpr (n, 'pitch');
+      const g = Math.max (1 / 64, Math.min (n.length, 0.25));
+      if (n.length - g > 1e-6) drawExprLine (n, 'pitch', n.length - g, 0, n.length - g, 0);
+      drawExprLine (n, 'pitch', n.length - g, 0, n.length, next.pitch - n.pitch);
+      changed (false); drawPiano();
+    };
+    const vib = document.createElement ('button');
+    vib.textContent = 'Vibrato';
+    vib.title = 'Vibrato de meio tom depois de meio tempo';
+    vib.onclick = () => {
+      const n = pianoSel;
+      if (!n) { setStatus ('Clique numa nota primeiro'); return; }
+      remember();
+      clearExpr (n, 'pitch');
+      const e = (n.expr ??= {});
+      const rate = 5 * 60 / project.bpm, delay = 0.5, step = 1 / (rate * 12);
+      e.pitch = [];
+      for (let b = 0; b <= n.length + 1e-9; b += step) {
+        const tt = b - delay;
+        const v = tt > 0 ? 0.5 * Math.min (1, tt / 0.5) * Math.sin (2 * Math.PI * rate * tt) : 0;
+        e.pitch.push ({ b: Math.round (b * 1e6) / 1e6, v: Math.round (v * 1000) / 1000 });
+      }
+      changed (false); drawPiano();
+    };
+    const clear = document.createElement ('button');
+    clear.textContent = 'Limpar';
+    clear.onclick = () => { if (!pianoSel) return; remember(); clearExpr (pianoSel, exprKind); changed (false); drawPiano(); };
+    const hint = document.createElement ('span');
+    hint.className = 'dim';
+    hint.textContent = 'Clique numa nota e desenhe a curva dela aqui. Botão direito apaga um trecho.';
+    bar.append (kind, glide, vib, clear, hint);
+    const ec = document.createElement ('canvas');
+    lane.append (bar, ec);
+    body.appendChild (lane);
+    exprCanvas = ec;
+    let line: { b: number; v: number; erase: boolean } | null = null;
+    const epos = (e: MouseEvent) => {
+      const r = ec.getBoundingClientRect();
+      const [lo, hi] = exprRange (exprKind);
+      const beat = (e.clientX - r.left - keysW) / pianoPx;
+      const v = hi - Math.max (0, Math.min (1, (e.clientY - r.top) / exprH)) * (hi - lo);
+      return { beat, v: exprKind === 'pitch' ? Math.round (v * 4) / 4 : v };
+    };
+    ec.oncontextmenu = (e) => e.preventDefault();
+    ec.onmousedown = (e) => {
+      const n = pianoSel;
+      if (!n) { setStatus ('Clique numa nota primeiro'); return; }
+      remember();
+      const { beat, v } = epos (e);
+      line = { b: beat - n.start, v, erase: e.button === 2 };
+      if (!line.erase) { drawExprLine (n, exprKind, line.b, v, line.b, v); drawPiano(); }
+    };
+    ec.onmousemove = (e) => {
+      const n = pianoSel;
+      if (!line || !n) return;
+      const { beat, v } = epos (e);
+      const b = beat - n.start;
+      if (line.erase) {
+        const lo = Math.min (line.b, b), hi = Math.max (line.b, b);
+        if (n.expr?.[exprKind]) n.expr[exprKind] = n.expr[exprKind]!.filter (p => p.b < lo || p.b > hi);
+      } else {
+        drawExprLine (n, exprKind, line.b, line.v, b, v);
+        line = { b, v, erase: false };
+      }
+      drawPiano();
+    };
+    const end = () => { if (line) { line = null; changed (false); } };
+    ec.onmouseup = end; ec.onmouseleave = end;
+  }
   drawPiano();
   // Start scrolled to the notes (or around C4)
   const pitches = c.notes.map (n => n.pitch);
   const centre = pitches.length ? (Math.min (...pitches) + Math.max (...pitches)) / 2 : 60;
   body.scrollTop = (highNote - centre) * rowH - body.clientHeight / 2;
 
-  let pdrag: { note: MidiClip['notes'][number]; mode: 'move' | 'resize'; dBeat: number; dPitch: number } | null = null;
+  let pdrag: { note: Note; mode: 'move' | 'resize'; dBeat: number; dPitch: number } | null = null;
   const pos = (e: MouseEvent) => {
     const r = canvas.getBoundingClientRect();
     const x = e.clientX - r.left - keysW, y = e.clientY - r.top;
@@ -640,20 +928,23 @@ function renderPiano (c: MidiClip, t: Track, title: HTMLElement, body: HTMLEleme
     e.preventDefault();
     const { beat, pitch } = pos (e);
     const n = noteAt (beat, pitch);
-    if (n) { remember(); c.notes = c.notes.filter (x => x !== n); changed(); }
+    if (n) { remember(); c.notes = c.notes.filter (x => x !== n); if (pianoSel === n) pianoSel = null; changed(); }
   };
   canvas.onmousedown = (e) => {
     if (e.button !== 0) return;
-    const { beat, pitch, x } = pos (e);
+    const { beat, x } = pos (e);
+    let { pitch } = pos (e);
     if (x < 0) { void player.preview (t, pitch); return; }
     remember();
     let n = noteAt (beat, pitch);
     if (!n) {
+      pitch = snapScale (project.scale, pitch);
       n = { pitch, start: Math.floor (beat / pianoGrid) * pianoGrid, length: lastLength, velocity: 100 };
       c.notes.push (n);
       if (n.start + n.length > c.length) c.length = Math.ceil ((n.start + n.length) / 4) * 4;
     }
-    void player.preview (t, pitch);
+    pianoSel = n;
+    void player.preview (t, n.pitch);
     const edge = (n.start + n.length) * pianoPx - x < 6;
     pdrag = { note: n, mode: edge ? 'resize' : 'move', dBeat: beat - n.start, dPitch: 0 };
     changed (false);
@@ -669,7 +960,7 @@ function renderPiano (c: MidiClip, t: Track, title: HTMLElement, body: HTMLEleme
     const n = pdrag.note;
     if (pdrag.mode === 'move') {
       const start = Math.max (0, Math.round ((beat - pdrag.dBeat) / pianoGrid) * pianoGrid);
-      const p = Math.max (lowNote, Math.min (highNote, pitch));
+      const p = Math.max (lowNote, Math.min (highNote, snapScale (project.scale, pitch)));
       if (p !== n.pitch) void player.preview (t, p);
       n.start = start; n.pitch = p;
     } else {
@@ -684,7 +975,17 @@ function renderPiano (c: MidiClip, t: Track, title: HTMLElement, body: HTMLEleme
   canvas.onmouseleave = () => { pdrag = null; };
 }
 
-let pianoGrid = 0.25, lastLength = 0.5, pianoPx = 48, chordKey = 0;
+let pianoGrid = 0.25, lastLength = 0.5, pianoPx = 48, chordKey = project.scale?.key ?? 0;
+
+/** Where the playhead is in a clip (Session View clips: in their loop while they play). */
+function playheadIn (c: Clip): number {
+  const slot = slotOf (project, c);
+  if (slot) {
+    if (!player.playing || player.session.playingScene (slot.track) !== slot.scene) return -1;
+    return player.session.progress (slot.track, player.timelineBeat()) * loopLength (c);
+  }
+  return player.position() - c.start;
+}
 
 function drawPiano() {
   const c = selectedClip;
@@ -700,13 +1001,17 @@ function drawPiano() {
   const g = pianoCanvas.getContext ('2d')!;
   g.setTransform (dpr, 0, 0, dpr, 0, 0);
   g.fillStyle = '#17191d'; g.fillRect (0, 0, w, h);
+  const sc = project.scale;
+  const scaleOn = isScaleOn (sc);
   for (let p = lowNote; p <= highNote; ++p) {
     const y = (highNote - p) * rowH;
     const black = [1, 3, 6, 8, 10].includes (p % 12);
-    g.fillStyle = black ? '#1b1d22' : '#202329';
+    const inScale = inScaleOf (sc, p);
+    g.fillStyle = scaleOn ? (inScale ? (isScaleRoot (sc, p) ? '#2c2a26' : '#23262c') : '#16181b') : black ? '#1b1d22' : '#202329';
     g.fillRect (keysW, y, w, rowH);
     g.fillStyle = black ? '#222' : '#ddd';
     g.fillRect (0, y, keysW - 2, rowH - 1);
+    if (scaleOn && inScale) { g.fillStyle = isScaleRoot (sc, p) ? '#ff8a3d' : '#ff8a3d77'; g.fillRect (keysW - 6, y + 2, 3, rowH - 4); }
     if (p % 12 === 0) { g.fillStyle = '#555'; g.font = '9px system-ui'; g.fillText (`C${p / 12 - 1}`, 4, y + 10); }
   }
   for (let b = 0; b <= beats / pianoGrid; ++b) {
@@ -718,6 +1023,12 @@ function drawPiano() {
   // End of the clip
   g.fillStyle = 'rgba(0,0,0,0.35)';
   g.fillRect (keysW + c.length * pianoPx, 0, w, h);
+  // Other tracks' notes, in grey
+  if (showGhosts)
+    for (const n of ghostNotes (c)) {
+      g.fillStyle = 'rgba(200,205,215,0.16)';
+      g.fillRect (keysW + n.start * pianoPx + 1, (highNote - n.pitch) * rowH + 3, Math.max (3, n.length * pianoPx - 2), rowH - 6);
+    }
   const t = trackOf (c)!;
   for (const n of c.notes) {
     const x = keysW + n.start * pianoPx, y = (highNote - n.pitch) * rowH;
@@ -725,30 +1036,80 @@ function drawPiano() {
     g.globalAlpha = 0.5 + 0.5 * n.velocity / 127;
     g.fillRect (x + 1, y + 1, Math.max (3, n.length * pianoPx - 2), rowH - 2);
     g.globalAlpha = 1;
+    if (n === pianoSel) { g.strokeStyle = '#fff'; g.strokeRect (x + 1.5, y + 1.5, Math.max (3, n.length * pianoPx - 3), rowH - 3); }
+    // The pitch bend drawn over the note
+    if (c.mpe && n.expr?.pitch?.length) {
+      g.strokeStyle = '#fff'; g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo (x, y + rowH / 2 - (n.expr.bend ?? 0) * rowH);
+      for (const pnt of n.expr.pitch) if (pnt.b <= n.length) g.lineTo (x + pnt.b * pianoPx, y + rowH / 2 - pnt.v * rowH);
+      g.stroke();
+      g.lineWidth = 1;
+    }
   }
   // Playhead
-  const at = player.position() - c.start;
+  const at = playheadIn (c);
   if (at >= 0 && at <= c.length) {
     g.strokeStyle = '#fff';
     const x = keysW + at * pianoPx + 0.5;
     g.beginPath (); g.moveTo (x, 0); g.lineTo (x, h); g.stroke();
   }
+  drawExprLane (c, w, dpr);
+}
+
+function drawExprLane (c: MidiClip, w: number, dpr: number) {
+  if (!exprCanvas) return;
+  if (exprCanvas.width !== w * dpr || exprCanvas.height !== exprH * dpr) {
+    exprCanvas.width = w * dpr; exprCanvas.height = exprH * dpr;
+    exprCanvas.style.width = `${w}px`; exprCanvas.style.height = `${exprH}px`;
+  }
+  const g = exprCanvas.getContext ('2d')!;
+  g.setTransform (dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = '#111316'; g.fillRect (0, 0, w, exprH);
+  const [lo, hi] = exprRange (exprKind);
+  const yOf = (v: number) => (hi - Math.max (lo, Math.min (hi, v))) / (hi - lo) * exprH;
+  g.fillStyle = '#8b9099'; g.font = '9px system-ui';
+  g.fillText (exprKind === 'pitch' ? '+12' : '1', 4, 10);
+  g.fillText (exprKind === 'pitch' ? '-12' : '0', 4, exprH - 3);
+  g.strokeStyle = '#2a2e36';
+  g.beginPath (); g.moveTo (keysW, yOf (exprDefault (exprKind)) + 0.5); g.lineTo (w, yOf (exprDefault (exprKind)) + 0.5); g.stroke();
+  for (let b = 0; b <= c.length; ++b) {
+    const x = keysW + Math.round (b * pianoPx) + 0.5;
+    g.strokeStyle = b % 4 === 0 ? '#3a3f48' : '#1f2227';
+    g.beginPath (); g.moveTo (x, 0); g.lineTo (x, exprH); g.stroke();
+  }
+  const t = trackOf (c)!;
+  for (const n of c.notes) {
+    const x0 = keysW + n.start * pianoPx;
+    const sel = n === pianoSel;
+    g.strokeStyle = sel ? '#fff' : t.colour + '88';
+    g.lineWidth = sel ? 2 : 1;
+    g.beginPath();
+    g.moveTo (x0, yOf (exprValueAt (n, exprKind, 0)));
+    const pts = (n.expr?.[exprKind] ?? []).filter (p => p.b <= n.length);
+    let last = exprValueAt (n, exprKind, 0);
+    for (const p of pts) { g.lineTo (x0 + p.b * pianoPx, yOf (last)); g.lineTo (x0 + p.b * pianoPx, yOf (p.v)); last = p.v; }
+    g.lineTo (x0 + n.length * pianoPx, yOf (last));
+    g.stroke();
+    g.lineWidth = 1;
+  }
 }
 
 // ---------------------------------------------------------------- master tab
 
-let masterTab = false;
-function showTab (master: boolean) {
-  masterTab = master;
-  $ ('tabEditor').classList.toggle ('on', !master);
-  $ ('tabMaster').classList.toggle ('on', master);
-  $ ('editorBody').hidden = master;
-  $ ('editorTitle').style.visibility = master ? 'hidden' : 'visible';
-  $ ('masterBody').hidden = !master;
-  if (master) { updateMasterInfo(); drawSpectrum(); }
+type Tab = 'editor' | 'device' | 'score' | 'master';
+let tab: Tab = 'editor';
+const tabs: [Tab, string, string][] = [['editor', 'tabEditor', 'editorBody'], ['device', 'tabDevice', 'deviceBody'], ['score', 'tabScore', 'scoreBody'], ['master', 'tabMaster', 'masterBody']];
+function showTab (which: Tab) {
+  tab = which;
+  for (const [name, button, body] of tabs) { $ (button).classList.toggle ('on', name === which); $ (body).hidden = name !== which; }
+  $ ('editorTitle').style.visibility = which === 'editor' ? 'visible' : 'hidden';
+  if (which === 'master') { updateMasterInfo(); drawSpectrum(); }
+  if (which === 'device') renderDeviceTab();
+  if (which === 'score') renderScoreTab();
+  if (which === 'editor') drawPiano();
 }
-$ ('tabEditor').onclick = () => showTab (false);
-$ ('tabMaster').onclick = () => showTab (true);
+for (const [name, button] of tabs) $ (button).onclick = () => showTab (name);
 
 const targetBox = $<HTMLSelectElement> ('target');
 targets.forEach ((t, i) => targetBox.add (new Option (t.name, String (i))));
@@ -768,7 +1129,7 @@ function updateMasterInfo() {
 }
 
 player.onMeter = (m) => {
-  if (!masterTab) return;
+  if (tab !== 'master') return;
   $ ('lufsI').textContent = lufsText (m.integrated);
   $ ('lufsS').textContent = lufsText (m.shortTerm);
   $ ('lufsM').textContent = lufsText (m.momentary);
@@ -1025,13 +1386,21 @@ function remoteChanged() {
   pendingRemote = false;
   if (headerSignature() !== lastHeaderSignature) renderHeaders();
   if (editorSignature() !== lastEditorSignature) renderEditor();
-  if (masterTab) updateMasterInfo();
+  if (sessionView && sessionSignature() !== lastSessionSignature) renderSessionView();
+  if (tab === 'device' && deviceSignature() !== lastDeviceSignature) renderDeviceTab();
+  if (tab === 'score') renderScoreTab();
+  if (tab === 'master') updateMasterInfo();
   updateCollab();
 }
 
 // What the headers and the editor show, to redraw them only when it changed
-let lastHeaderSignature = '', lastEditorSignature = '';
-const headerSignature = () => JSON.stringify ([selectedTrack?.id, project.tracks.map (t => ({ ...t, clips: undefined }))]);
+let lastHeaderSignature = '', lastEditorSignature = '', lastSessionSignature = '', lastDeviceSignature = '';
+const headerSignature = () => JSON.stringify ([selectedTrack?.id, project.tracks.map (t => ({ ...t, clips: undefined, slots: undefined, lfos: undefined, links: undefined, synth: undefined }))]);
+const sessionSignature = () => JSON.stringify ([selectedClip?.id, project.scenes, project.launchQ,
+  project.tracks.map (t => [t.id, t.name, t.colour, t.kind, Object.entries (t.slots ?? {}).map (([k, c]) => [k, c.id, c.name, c.follow])])]);
+const deviceSignature = () => { const t = selectedTrack; return JSON.stringify (t ? [t.id, t.kind, t.kit, t.preset, t.instrument, t.synth, t.rack, t.lfos, t.links] : null); };
+function renderDeviceTab() { lastDeviceSignature = deviceSignature(); renderDevice (app, $ ('deviceBody')); }
+function renderScoreTab() { renderScore (app, $ ('scoreBody')); }
 function editorSignature() {
   const c = selectedClip;
   if (!c) return '';
@@ -1218,7 +1587,7 @@ window.addEventListener ('hashchange', () => {
   const room = roomFromUrl();
   if (room && room !== session?.room) void joinRoom (room, false);
 });
-window.addEventListener ('pagehide', () => session?.leave());
+window.addEventListener ('pagehide', () => { session?.leave(); releaseMidi(); });
 
 // ---------------------------------------------------------------- keys and animation
 
@@ -1227,21 +1596,37 @@ window.addEventListener ('keydown', (e) => {
   if (e.key === 'Escape') { hideWelcome(); $ ('exportDialog').hidden = true; if (!waitingDialog) $ ('collabDialog').hidden = true; return; }
   if (!$ ('welcome').hidden || !$ ('exportDialog').hidden || !$ ('collabDialog').hidden) return;
   if (tag === 'INPUT' || tag === 'SELECT') return;
+  if (tab === 'score' && scoreKey (e)) { e.preventDefault(); return; }
   const mod = e.metaKey || e.ctrlKey;
   if (e.code === 'Space') { e.preventDefault(); $ ('play').click(); }
   else if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
   else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); $ ('save').click(); }
+  else if (e.key === 'Tab' && !mod) { e.preventDefault(); showSessionView (!sessionView); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedClip) {
-    const t = trackOf (selectedClip);
-    if (t) { remember(); t.clips = t.clips.filter (c => c !== selectedClip); selectedClip = null; changed(); }
+    const t = trackOf (selectedClip), slot = slotOf (project, selectedClip);
+    if (t) {
+      remember();
+      if (slot) { delete t.slots![slot.scene]; if (!Object.keys (t.slots!).length) delete t.slots; }
+      else t.clips = t.clips.filter (c => c !== selectedClip);
+      selectedClip = null; changed();
+    }
   } else if (mod && e.key.toLowerCase() === 'd' && selectedClip) {
     e.preventDefault();
-    const t = trackOf (selectedClip);
+    const t = trackOf (selectedClip), slot = slotOf (project, selectedClip);
     if (t) {
       remember();
       const copy = { ...JSON.parse (JSON.stringify (selectedClip)), id: `${selectedClip.id}c${Date.now() % 100000}`, start: selectedClip.start + selectedClip.length } as Clip;
-      t.clips.push (copy); selectedClip = copy; changed();
+      if (slot) {
+        // Into the next free slot below
+        let s = slot.scene + 1;
+        while (slotClip (t, s)) ++s;
+        copy.start = 0;
+        (t.slots ??= {})[s] = copy;
+        project.scenes ??= [];
+        while (project.scenes.length <= s) project.scenes.push ('');
+      } else t.clips.push (copy);
+      selectedClip = copy; changed();
     }
   } else if (e.key === 'l' || e.key === 'L') $ ('loop').click();
 });
@@ -1259,14 +1644,18 @@ function frame() {
   $ ('play').classList.toggle ('on', player.playing);
   $ ('play').textContent = player.playing ? 'Pausar' : 'Play';
   $ ('loop').classList.toggle ('on', !!player.loop);
-  if (masterTab && player.playing) drawSpectrum();
+  if (tab === 'master' && player.playing) drawSpectrum();
+  if (sessionView) animateSession (app);
+  if (tab === 'score') animateScore (!player.playing ? -1 : scoreShowsTrack() ? beat : selectedClip ? playheadIn (selectedClip) : -1);
+  if (tab === 'device') animateDevice (player.timelineBeat(), performance.now() / 1000, project.bpm);
   if (beat !== lastBeat || peersPlaying()) {
     lastBeat = beat;
     drawLanes();
     drawPiano();
     const c = selectedClip;
     if (c && c.type === 'step' && stepCells.length) {
-      const inClip = beat - c.start;
+      const inSlot = playheadIn (c);
+      const inClip = slotOf (project, c) ? (inSlot < 0 ? -1 : inSlot) : beat - c.start;
       const step = player.playing && inClip >= 0 && inClip < c.length ? Math.floor ((inClip % (c.numSteps * c.stepLength)) / c.stepLength) : -1;
       for (const cell of stepCells) cell.el.classList.toggle ('now', cell.step === step);
     }
@@ -1274,8 +1663,10 @@ function frame() {
   requestAnimationFrame (frame);
 }
 
-window.addEventListener ('resize', () => { drawLanes(); drawPiano(); if (masterTab) drawSpectrum(); });
+window.addEventListener ('resize', () => { drawLanes(); drawPiano(); if (tab === 'master') drawSpectrum(); });
 buildWelcome();
+initMidi (app);
+showSessionView (false);
 setProject (project);
 const invited = roomFromUrl();
 if (invited) void joinRoom (invited, false);

@@ -22,6 +22,7 @@
 #include "model/SamplerInstrument.h"
 #include "model/DrumKit.h"
 #include "model/Mastering.h"
+#include "model/Racks.h"
 
 namespace imp
 {
@@ -725,6 +726,45 @@ void Project::addDrumKit (te::AudioTrack& track, te::StepClip* clip)
 
 void Project::completeTracks()
 {
+    // A library instrument named on the web (the 808 is the app's mono bass with glide)
+    auto loadLibrary = [] (SamplerInstrument& sampler, const juce::String& id)
+    {
+        if (id == "808")
+        {
+            sampler.loadSound (DrumKit::getOrCreate808 (DrumKit::getDefaultDirectory()), DrumKit::bass808RootNote);
+            sampler.voiceMode = (int) SamplerInstrument::VoiceMode::mono;
+            sampler.glideParam->setParameter (60.0f, juce::sendNotification);
+            sampler.releaseParam->setParameter (80.0f, juce::sendNotification);
+        }
+        else
+        {
+            sampler.loadInstrument (id);
+        }
+    };
+
+    // Racks (layers) made on the web name a synth preset or a library instrument per chain:
+    // set them up, then connect the chains as the app's racks are
+    for (auto type : edit->getRackList().getTypes())
+    {
+        if (! type->state.hasProperty ("impLite"))
+            continue;
+        type->state.removeProperty ("impLite", nullptr);
+        for (auto p : type->getPlugins())
+        {
+            if (auto fourOsc = dynamic_cast<te::FourOscPlugin*> (p))
+            {
+                const int preset = SynthPresets::getNames().indexOf (p->state.getProperty ("impPreset").toString());
+                SynthPresets::apply (*fourOsc, preset >= 0 ? preset : SynthPresets::defaultPreset);
+            }
+            else if (auto sampler = dynamic_cast<SamplerInstrument*> (p))
+            {
+                if (sampler->soundPath.get().isEmpty() && sampler->instrumentId.get().isNotEmpty())
+                    loadLibrary (*sampler, sampler->instrumentId.get());
+            }
+        }
+        Racks::rewire (*type);
+    }
+
     // Projects written by Imp LITE (the web version) only say what each track is:
     // give them the instrument, the drum kit, the fader and the meter the app expects
     for (auto t : getTracks())
@@ -747,17 +787,7 @@ void Project::completeTracks()
                     if (auto sampler = dynamic_cast<SamplerInstrument*> (p.get()))
                     {
                         t->pluginList.insertPlugin (p, 0, nullptr);
-                        if (libraryId == "808")
-                        {
-                            sampler->loadSound (DrumKit::getOrCreate808 (DrumKit::getDefaultDirectory()), DrumKit::bass808RootNote);
-                            sampler->voiceMode = (int) SamplerInstrument::VoiceMode::mono;
-                            sampler->glideParam->setParameter (60.0f, juce::sendNotification);
-                            sampler->releaseParam->setParameter (80.0f, juce::sendNotification);
-                        }
-                        else
-                        {
-                            sampler->loadInstrument (libraryId);
-                        }
+                        loadLibrary (*sampler, libraryId);
                         hasInstrument = true;
                     }
 
@@ -769,6 +799,8 @@ void Project::completeTracks()
                     if (auto fourOsc = dynamic_cast<te::FourOscPlugin*> (synth.get()))
                         SynthPresets::apply (*fourOsc, preset >= 0 ? preset : SynthPresets::defaultPreset);
                 }
+            // MPE clips from the web: the instrument plays each note's bend, pressure and slide
+            NoteExpression::syncTrack (*t);
         }
         else if (kind == TrackKind::drums && t->pluginList.findFirstPluginOfType<te::SamplerPlugin>() == nullptr)
         {

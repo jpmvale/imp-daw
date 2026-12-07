@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<EDIT appVersion="Imp LITE" projectID="0/1" impScaleKey="2" impScale="1" launchQuantisation="0.25">
+  <TEMPOSEQUENCE>
+    <TEMPO startBeat="0.0" bpm="100" curve="1.0"/>
+    <TIMESIG numerator="4" denominator="4" startBeat="0.0"/>
+  </TEMPOSEQUENCE>
+  <RACKS>
+    <RACK id="2000" name="Camadas" impRackKind="instrument" impLite="1">
+      <INPUT name="midi input"/>
+      <INPUT name="input 1 (left)"/>
+      <INPUT name="input 2 (right)"/>
+      <OUTPUT name="midi output"/>
+      <OUTPUT name="output 1 (left)"/>
+      <OUTPUT name="output 2 (right)"/>
+      <MACROPARAMETERS id="2010">
+        <MACROPARAMETER id="2001" name="Macro 1" defaultValue="0.0" value="0.25"/>
+        <MACROPARAMETER id="2002" name="Macro 2" defaultValue="0.0" value="0"/>
+        <MACROPARAMETER id="2003" name="Macro 3" defaultValue="0.0" value="0"/>
+        <MACROPARAMETER id="2004" name="Macro 4" defaultValue="0.0" value="0"/>
+        <MACROPARAMETER id="2005" name="Macro 5" defaultValue="0.0" value="0"/>
+        <MACROPARAMETER id="2006" name="Macro 6" defaultValue="0.0" value="0"/>
+        <MACROPARAMETER id="2007" name="Macro 7" defaultValue="0.0" value="0"/>
+        <MACROPARAMETER id="2008" name="Macro 8" defaultValue="0.0" value="0"/>
+      </MACROPARAMETERS>
+      <PLUGININSTANCE x="0.3333" y="0.1">
+        <PLUGIN type="impWavetable" id="2011" enabled="1" impChain="0" tableA="basico" tableB="vogais" filterType="0" voiceMode="0" posA="0.66" levelA="0.8" posB="0" levelB="0" semiB="0" unison="7" detune="0.45" width="0.9" cutoff="9000" resonance="0.1" envAmount="0" glide="0" fAttack="5" fDecay="400" fSustain="0.3" fRelease="300" attack="10" decay="300" sustain="0.8" release="400" lfoRate="0.5" lfoAmount="0" gain="-3" mpe="1">
+          <MODIFIERASSIGNMENTS>
+            <LFO source="2009" paramID="cutoff" value="0.4" impBase="9000"/>
+          </MODIFIERASSIGNMENTS>
+        </PLUGIN>
+      </PLUGININSTANCE>
+      <PLUGININSTANCE x="0.9" y="0.1">
+        <PLUGIN type="volume" id="2012" enabled="1" impChainFader="1" impChain="0" impChainName="Wavetable" volume="0.740818" pan="-0.3"/>
+      </PLUGININSTANCE>
+      <PLUGININSTANCE x="0.25" y="0.2">
+        <PLUGIN type="impNoteRange" id="2013" enabled="1" impChain="1" low="48" high="96"/>
+      </PLUGININSTANCE>
+      <PLUGININSTANCE x="0.3333" y="0.2">
+        <PLUGIN type="impSampler" id="2014" enabled="1" impChain="1" instrument="piano" sound="" mpe="1"/>
+      </PLUGININSTANCE>
+      <PLUGININSTANCE x="0.9" y="0.2">
+        <PLUGIN type="volume" id="2015" enabled="1" impChainFader="1" impChain="1" impChainName="Piano" volume="0.63451" pan="0.3">
+          <MODIFIERASSIGNMENTS>
+            <MACRO source="2001" paramID="volume" value="-0.5" impBase="0.63451"/>
+          </MODIFIERASSIGNMENTS>
+        </PLUGIN>
+      </PLUGININSTANCE>
+      <PLUGININSTANCE x="0.3333" y="0.3">
+        <PLUGIN type="4osc" id="2016" enabled="1" impChain="2" impPreset="Pad suave" mpe="1"/>
+      </PLUGININSTANCE>
+      <PLUGININSTANCE x="0.9" y="0.3">
+        <PLUGIN type="volume" id="2017" enabled="1" impChainFader="1" impChain="2" impChainName="Pad" volume="0.548247" pan="0" impMute="1"/>
+      </PLUGININSTANCE>
+    </RACK>
+  </RACKS>
+  <TRACK id="2018" name="Camadas" impKind="instrument" colour="ffff7a59" impPreset="Pad suave">
+    <MODIFIERS>
+      <LFO id="2009" wave="1" syncType="1" rateType="4" rate="1" depth="0.8" bipolar="1" phase="0" offset="0"/>
+    </MODIFIERS>
+    <CLIPSLOTS>
+      <CLIPSLOT id="2019"/>
+      <CLIPSLOT id="2020"/>
+    </CLIPSLOTS>
+    <PLUGIN type="rack" rackType="2000" id="2021" enabled="1"/>
+    <PLUGIN type="volume" id="2022" enabled="1" volume="0.740818"/>
+    <MIDICLIP name="MIDI" start="0" length="2.4" offset="0.0" id="2023" sync="0" speed="1.0" mpeMode="1">
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="62" b="0" l="2" v="100" c="0" bend="0">
+          <PITCHBEND b="1.5" v="2"/>
+          <PRESSURE b="0" v="0.2"/>
+          <PRESSURE b="1" v="0.8"/>
+        </NOTE>
+        <NOTE p="66" b="2" l="2" v="90" c="0" timb="0.7"/>
+      </SEQUENCE>
+    </MIDICLIP>
+  </TRACK>
+  <TRACK id="2024" name="Bateria" impKind="drums" colour="ff4fc3f7" impKit="eletronico">
+    <CLIPSLOTS>
+      <CLIPSLOT id="2025">
+        <STEPCLIP name="Padrão" start="0" length="2.4" offset="0.0" id="2026" sequence="0" loopStartBeats="0.0" loopLengthBeats="4" followActionDurationType="loops" followActionNumLoops="2">
+          <CHANNELS>
+            <CHANNEL channel="1" note="36" velocity="96" name="Bumbo"/>
+            <CHANNEL channel="1" note="38" velocity="96" name="Caixa"/>
+            <CHANNEL channel="1" note="39" velocity="96" name="Palmas"/>
+            <CHANNEL channel="1" note="42" velocity="96" name="Chimbal"/>
+            <CHANNEL channel="1" note="46" velocity="96" name="Chimbal aberto"/>
+            <CHANNEL channel="1" note="45" velocity="96" name="Tom"/>
+            <CHANNEL channel="1" note="37" velocity="96" name="Aro"/>
+            <CHANNEL channel="1" note="49" velocity="96" name="Prato"/>
+          </CHANNELS>
+          <PATTERNS>
+            <PATTERN numNotes="16" noteLength="0.25">
+              <CHANNEL pattern="1"/>
+              <CHANNEL/>
+              <CHANNEL/>
+              <CHANNEL/>
+              <CHANNEL/>
+              <CHANNEL/>
+              <CHANNEL/>
+              <CHANNEL/>
+            </PATTERN>
+          </PATTERNS>
+          <FOLLOWACTIONS>
+            <ACTION type="trackNext" weight="1"/>
+          </FOLLOWACTIONS>
+        </STEPCLIP>
+      </CLIPSLOT>
+      <CLIPSLOT id="2027">
+        <STEPCLIP name="Padrão" start="0" length="2.4" offset="0.0" id="2028" sequence="0" loopStartBeats="0.0" loopLengthBeats="4" followActionDurationType="beats" followActionBeats="4">
+          <CHANNELS>
+            <CHANNEL channel="1" note="36" velocity="96" name="Bumbo"/>
+            <CHANNEL channel="1" note="38" velocity="96" name="Caixa"/>
+            <CHANNEL channel="1" note="39" velocity="96" name="Palmas"/>
+            <CHANNEL channel="1" note="42" velocity="96" name="Chimbal"/>
+            <CHANNEL channel="1" note="46" velocity="96" name="Chimbal aberto"/>
+            <CHANNEL channel="1" note="45" velocity="96" name="Tom"/>
+            <CHANNEL channel="1" note="37" velocity="96" name="Aro"/>
+            <CHANNEL channel="1" note="49" velocity="96" name="Prato"/>
+          </CHANNELS>
+          <PATTERNS>
+            <PATTERN numNotes="16" noteLength="0.25">
+              <CHANNEL/>
+              <CHANNEL pattern="10000"/>
+              <CHANNEL/>
+              <CHANNEL/>
+              <CHANNEL/>
+              <CHANNEL/>
+              <CHANNEL/>
+              <CHANNEL/>
+            </PATTERN>
+          </PATTERNS>
+          <FOLLOWACTIONS>
+            <ACTION type="trackRoundRobin" weight="0.75"/>
+            <ACTION type="globalStop" weight="0.25"/>
+          </FOLLOWACTIONS>
+        </STEPCLIP>
+      </CLIPSLOT>
+    </CLIPSLOTS>
+    <PLUGIN type="volume" id="2029" enabled="1" volume="0.740818"/>
+  </TRACK>
+  <SCENES>
+    <SCENE name="A"/>
+    <SCENE name="B"/>
+  </SCENES>
+</EDIT>

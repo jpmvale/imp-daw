@@ -16,12 +16,15 @@
     <button id="export" title="Baixar a música em WAV">Exportar</button>
     <span id="people"></span>
     <button id="collab" title="Editar este projeto ao vivo com outras pessoas">Colaborar</button>
+    <button id="midi" title="Teclado MIDI, Launchpad ou Push (Web MIDI)">MIDI</button>
+    <button id="record" title="Gravar o teclado MIDI no clipe (toque Play)">Gravar</button>
     <input id="file" type="file" accept=".impdaw,.xml" hidden />
     <span class="sep"></span>
     <button id="toStart" title="Voltar ao início">|&lt;</button>
     <button id="play" class="play">Play</button>
     <button id="stop">Stop</button>
     <button id="loop" title="Repetir o trecho marcado na régua (L)">Loop</button>
+    <button id="viewSession" title="Session View: clipes em slots, lançados ao vivo (Tab)">Session</button>
     <div id="position">001 . 1 . 1</div>
     <label class="bpm">BPM <input id="bpm" type="number" min="40" max="240" step="1" /></label>
     <span id="status"></span>
@@ -38,14 +41,19 @@
         <div id="trackHeaders"></div>
       </div>
       <div id="lanesScroll"><canvas id="lanes"></canvas></div>
+      <div id="sessionScroll" hidden><div id="sessionGrid"></div></div>
     </section>
     <section id="editor">
       <div id="editorTabs">
         <button id="tabEditor" class="tab on">Editor</button>
+        <button id="tabDevice" class="tab" title="O som da faixa: sintetizadores, camadas, macros e LFOs">Instrumento</button>
+        <button id="tabScore" class="tab" title="A faixa em partitura (e MusicXML)">Partitura</button>
         <button id="tabMaster" class="tab">Master</button>
         <div id="editorTitle"></div>
       </div>
       <div id="editorBody"></div>
+      <div id="deviceBody" hidden></div>
+      <div id="scoreBody" hidden></div>
       <div id="masterBody" hidden>
         <div class="master-side">
           <div class="readouts">
@@ -84,6 +92,19 @@
         <button id="welcomeOpen">Abrir um projeto .impdaw</button>
         <label><input type="checkbox" id="welcomeHide" /> Não mostrar ao abrir</label>
         <span class="dim" id="tip"></span>
+      </div>
+    </div>
+  </div>
+
+  <div id="midiDialog" class="overlay" hidden>
+    <div class="dialog">
+      <h2>MIDI</h2>
+      <p class="dim" id="midiState">Conecte um teclado MIDI, um Launchpad (X, Mini MK3, Pro MK3) ou um Push 2/3 e permita o acesso.</p>
+      <ul id="midiDevices" class="devices"></ul>
+      <p class="dim small">O teclado toca a faixa selecionada (com MPE, se ele mandar). Launchpad e Push viram o lançador da Session View: os pads são os slots, os botões do lado lançam as cenas, as setas andam pela grade.</p>
+      <div class="dialog-buttons">
+        <button id="midiConnect" class="accent">Permitir MIDI</button>
+        <button id="midiClose">Fechar</button>
       </div>
     </div>
   </div>

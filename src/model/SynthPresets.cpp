@@ -66,6 +66,9 @@ juce::StringArray SynthPresets::getFilterNames()
 void SynthPresets::apply (te::FourOscPlugin& s, int index)
 {
     reset (s);
+    // The name, for the web version (it plays the preset it names)
+    if (juce::isPositiveAndBelow (index, getNames().size()))
+        s.state.setProperty ("impPreset", getNames()[index], nullptr);
     auto osc = [&s] (int i) { return s.oscParams[i]; };
 
     switch (index)
