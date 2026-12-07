@@ -1,14 +1,20 @@
 import './style.css';
-import { Clip, MidiClip, Project, StepClip, Track, createDemo, newMidiClip, newStepClip, newTrack, parseImpdaw, songLength, toImpdaw } from './project';
-import { Player, encodeWav, renderSong } from './engine';
+import { Clip, MidiClip, Project, StepClip, Track, createDemo, dbToGain, defaultMaster, gainToDb, newMidiClip, newStepClip, newTrack, parseImpdaw, songLength, toImpdaw } from './project';
+import { Player, encodeWav, masterize, prepareSounds, renderForExport, soundsReady } from './engine';
 import { presetNames } from './sound';
+import { categories, instrumentInfo, instruments, kits } from './catalog';
+import { grooveSteps, grooves, keyNames, progressionChords, progressions } from './patterns';
+import { createFromTemplate, templates } from './templates';
+import { targets } from './loudness';
 
 const $ = <T extends HTMLElement = HTMLElement> (id: string) => document.getElementById (id) as T;
 const storageKey = 'imp-lite-project';
+const welcomeHiddenKey = 'imp-lite-welcome-hidden';
 
 // ---------------------------------------------------------------- state
 
-let project: Project = load() ?? createDemo();
+const saved = load();
+let project: Project = saved ?? createDemo();
 const player = new Player (project);
 let selectedTrack: Track | null = project.tracks[0] ?? null;
 let selectedClip: Clip | null = null;
@@ -53,6 +59,7 @@ function setProject (p: Project, resetHistory = true) {
   player.stop();
   project = p;
   player.project = p;
+  void loadSounds();
   selectedTrack = p.tracks[0] ?? null;
   selectedClip = null;
   if (resetHistory) { undoStack.length = 0; redoStack.length = 0; }
@@ -73,11 +80,7 @@ function download (blob: Blob, name: string) {
   window.setTimeout (() => URL.revokeObjectURL (a.href), 5000);
 }
 
-$ ('new').onclick = () => {
-  if (!confirm ('Começar um projeto novo? O atual fica no histórico (Ctrl+Z).')) return;
-  remember();
-  setProject (createDemo(), false);
-};
+$ ('new').onclick = () => showWelcome();
 $ ('open').onclick = () => $ ('file').click();
 $<HTMLInputElement> ('file').onchange = async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
@@ -94,20 +97,14 @@ $<HTMLInputElement> ('file').onchange = async (e) => {
   (e.target as HTMLInputElement).value = '';
 };
 $ ('save').onclick = () => download (new Blob ([toImpdaw (project)], { type: 'application/xml' }), `${project.name || 'projeto'}.impdaw`);
-$ ('export').onclick = async () => {
-  const b = $ ('export') as HTMLButtonElement;
-  b.disabled = true; b.textContent = 'Exportando...';
-  try { download (encodeWav (await renderSong (project)), `${project.name || 'musica'}.wav`); }
-  finally { b.disabled = false; b.textContent = 'Exportar WAV'; }
-};
+$ ('export').onclick = () => showExport();
 $ ('play').onclick = () => (player.playing ? player.stop (false) : void player.play());
 $ ('stop').onclick = () => player.stop (true);
 $ ('toStart').onclick = () => player.seek (0);
 $ ('loop').onclick = () => {
-  player.loop = player.loop ? null : (loopRange ?? { from: 0, to: 16 });
-  if (player.loop) loopRange = player.loop;
+  project.loop = project.loop ? { ...project.loop, on: !project.loop.on } : { from: 0, to: 16, on: true };
   if (player.playing) void player.play (player.position());
-  drawLanes();
+  changed (false);
 };
 $<HTMLInputElement> ('bpm').onchange = (e) => {
   const v = Math.max (40, Math.min (240, Number ((e.target as HTMLInputElement).value) || 120));
@@ -117,7 +114,14 @@ $<HTMLInputElement> ('bpm').onchange = (e) => {
   if (wasPlaying) void player.play (at);
   changed (false);
 };
-$ ('addInstrument').onclick = () => { remember(); selectedTrack = newTrack (project, 'instrument'); changed(); };
+$ ('addInstrument').onclick = () => {
+  remember();
+  const t = newTrack (project, 'instrument');
+  const clip = newMidiClip (0, 16);
+  t.clips.push (clip);
+  selectedTrack = t; selectedClip = clip;
+  changed();
+};
 $ ('addDrums').onclick = () => {
   remember();
   const t = newTrack (project, 'drums');
@@ -125,9 +129,63 @@ $ ('addDrums').onclick = () => {
   t.clips.push (clip);
   selectedTrack = t; selectedClip = clip;
   changed();
+  void loadSounds();
 };
 
+// ---------------------------------------------------------------- sounds
+
+let loading = 0;
+async function loadSounds() {
+  if (soundsReady (project)) return;
+  ++loading;
+  $ ('status').textContent = 'Preparando os instrumentos...';
+  try { await prepareSounds (project); }
+  catch (err) { console.error (err); }
+  finally { if (--loading === 0) $ ('status').textContent = ''; }
+}
+
 // ---------------------------------------------------------------- track headers
+
+const soundLabel = (t: Track) => (t.instrument ? instrumentInfo (t.instrument)?.name ?? t.instrument : t.preset);
+
+/** One list with the synth presets and the Imp instruments by category. */
+function soundSelect (t: Track): HTMLSelectElement {
+  const sel = document.createElement ('select');
+  sel.className = 'sound';
+  sel.title = 'Som da faixa';
+  const synth = document.createElement ('optgroup');
+  synth.label = 'Sintetizador';
+  for (const n of presetNames) synth.appendChild (new Option (n, `preset:${n}`, false, !t.instrument && n === t.preset));
+  for (const c of categories) {
+    const g = document.createElement ('optgroup');
+    g.label = c;
+    for (const i of instruments.filter (x => x.category === c)) g.appendChild (new Option (i.name, `inst:${i.id}`, false, t.instrument === i.id));
+    sel.appendChild (g);
+  }
+  sel.appendChild (synth);
+  sel.onclick = (e) => e.stopPropagation();
+  sel.onchange = () => {
+    remember();
+    const [kind, value] = [sel.value.slice (0, sel.value.indexOf (':')), sel.value.slice (sel.value.indexOf (':') + 1)];
+    if (kind === 'inst') t.instrument = value;
+    else { delete t.instrument; t.preset = value; }
+    changed (false);
+    void loadSounds().then (() => player.preview (t, 60));
+  };
+  return sel;
+}
+
+function kitSelect (t: Track): HTMLSelectElement {
+  const sel = document.createElement ('select');
+  sel.className = 'sound';
+  sel.title = 'Kit de bateria';
+  for (const k of kits) sel.add (new Option (`Kit ${k.name}`, k.id, false, k.id === (t.kit ?? 'eletronico')));
+  sel.onclick = (e) => e.stopPropagation();
+  sel.onchange = () => { remember(); t.kit = sel.value; changed (false); void loadSounds().then (() => player.preview (t, 36)); };
+  return sel;
+}
+
+const persist = () => localStorage.setItem (storageKey, JSON.stringify (project));
 
 function renderHeaders() {
   const box = $ ('trackHeaders');
@@ -136,10 +194,10 @@ function renderHeaders() {
     const el = document.createElement ('div');
     el.className = 'track' + (t === selectedTrack ? ' selected' : '');
     el.style.setProperty ('--c', t.colour);
-    const kind = t.kind === 'drums' ? 'Bateria' : t.kind === 'audio' ? 'Áudio (só no app)' : 'Instrumento';
-    el.innerHTML = `<div class="row"><span class="tname"></span><button class="mute">M</button><button class="del" title="Apagar faixa">x</button></div>
+    const kind = t.kind === 'drums' ? '' : t.kind === 'audio' ? (t.vocal ? 'Voz: grave no app' : 'Áudio (só no app)') : '';
+    el.innerHTML = `<div class="row"><span class="tname"></span><button class="mute" title="Mudo">M</button><button class="del" title="Apagar faixa">x</button></div>
       <div class="row"><span class="kind">${kind}</span></div>
-      <div class="row"><input class="vol" type="range" min="0" max="1.2" step="0.01" title="Volume"></div>`;
+      <div class="row"><input class="vol" type="range" min="-40" max="6" step="0.5"><span class="mini">rev</span><input class="rev" type="range" min="-40" max="0" step="1"></div>`;
     el.querySelector ('.tname')!.textContent = t.name;
     const mute = el.querySelector<HTMLButtonElement> ('.mute')!;
     mute.classList.toggle ('on', t.muted);
@@ -154,18 +212,32 @@ function renderHeaders() {
       changed();
     };
     const vol = el.querySelector<HTMLInputElement> ('.vol')!;
-    vol.value = String (t.volume);
+    const volDb = () => (t.volume > 0 ? gainToDb (t.volume) : -40);
+    vol.value = String (Math.max (-40, volDb()));
+    vol.title = `Volume: ${volDb().toFixed (1).replace ('.', ',')} dB`;
     vol.onpointerdown = () => remember();
-    vol.oninput = () => { t.volume = Number (vol.value); player.updateMix(); localStorage.setItem (storageKey, JSON.stringify (project)); };
+    vol.oninput = () => {
+      const db = Number (vol.value);
+      t.volume = db <= -40 ? 0 : dbToGain (db);
+      vol.title = `Volume: ${db.toFixed (1).replace ('.', ',')} dB`;
+      player.updateMix(); persist();
+    };
     vol.onclick = (e) => e.stopPropagation();
-    if (t.kind === 'instrument') {
-      const sel = document.createElement ('select');
-      sel.title = 'Som do sintetizador';
-      for (const n of presetNames) sel.add (new Option (n, n, false, n === t.preset));
-      sel.onclick = (e) => e.stopPropagation();
-      sel.onchange = () => { remember(); t.preset = sel.value; changed (false); void player.preview (t, 60); };
-      el.querySelectorAll ('.row')[1].appendChild (sel);
-    }
+    const rev = el.querySelector<HTMLInputElement> ('.rev')!;
+    const revTitle = () => (t.reverb === undefined ? 'Reverb: desligado' : `Reverb: ${t.reverb.toFixed (0)} dB`);
+    rev.value = String (t.reverb ?? -40);
+    rev.title = revTitle();
+    rev.onpointerdown = () => remember();
+    rev.oninput = () => {
+      const db = Number (rev.value);
+      if (db <= -40) delete t.reverb; else t.reverb = db;
+      rev.title = revTitle();
+      player.updateMix(); persist();
+    };
+    rev.onclick = (e) => e.stopPropagation();
+    if (t.kind === 'instrument') el.querySelectorAll ('.row')[1].appendChild (soundSelect (t));
+    if (t.kind === 'drums') el.querySelectorAll ('.row')[1].appendChild (kitSelect (t));
+    if (t.kind === 'audio') { vol.disabled = true; rev.disabled = true; }
     el.ondblclick = (e) => {
       if ((e.target as HTMLElement).classList.contains ('tname')) {
         const n = prompt ('Nome da faixa', t.name);
@@ -183,7 +255,6 @@ const lanes = $<HTMLCanvasElement> ('lanes');
 const lanesScroll = $ ('lanesScroll');
 const rulerH = 28, trackH = 64;
 let pxPerBeat = 22;
-let loopRange: { from: number; to: number } | null = null;
 
 const beatToX = (b: number) => b * pxPerBeat;
 const xToBeat = (x: number) => x / pxPerBeat;
@@ -214,8 +285,9 @@ function drawLanes() {
       g.strokeStyle = '#555'; g.beginPath (); g.moveTo (x, 14); g.lineTo (x, rulerH); g.stroke();
     }
   }
+  const loopRange = project.loop;
   if (loopRange) {
-    g.fillStyle = player.loop ? 'rgba(255,138,61,0.45)' : 'rgba(255,255,255,0.12)';
+    g.fillStyle = loopRange.on ? 'rgba(255,138,61,0.45)' : 'rgba(255,255,255,0.12)';
     g.fillRect (beatToX (loopRange.from), 22, beatToX (loopRange.to - loopRange.from), 6);
   }
 
@@ -316,8 +388,7 @@ window.addEventListener ('mousemove', (e) => {
   const snap = e.altKey ? 0.25 : 1;
   if (drag.kind === 'loop') {
     const b = Math.round (xToBeat (x));
-    if (b !== drag.from) loopRange = { from: Math.max (0, Math.min (drag.from, b)), to: Math.max (drag.from, b) };
-    if (player.loop && loopRange) player.loop = loopRange;
+    if (b !== drag.from) project.loop = { from: Math.max (0, Math.min (drag.from, b)), to: Math.max (drag.from, b), on: project.loop?.on ?? false };
     drawLanes();
     return;
   }
@@ -347,7 +418,7 @@ window.addEventListener ('mouseup', (e) => {
   } else if (drag && !drag.moved) {
     undoStack.pop();   // a click is not a change
   }
-  if (drag) { drag = null; changed(); }
+  if (drag) { const wasLoop = drag.kind === 'loop'; drag = null; changed (!wasLoop); }
 });
 
 lanes.ondblclick = (e) => {
@@ -407,16 +478,36 @@ function renderSteps (c: StepClip, t: Track, title: HTMLElement, body: HTMLEleme
   steps.onchange = () => {
     remember();
     const n = Number (steps.value);
-    c.rows.forEach (r => { r.steps = Array.from ({ length: n }, (_, i) => r.steps[i % c.numSteps] ?? false); });
+    c.rows.forEach (r => {
+      r.steps = Array.from ({ length: n }, (_, i) => r.steps[i % c.numSteps] ?? false);
+      if (r.vel) r.vel = Array.from ({ length: n }, (_, i) => r.vel![i % c.numSteps] ?? 127);
+    });
     c.numSteps = n;
     changed();
   };
   const clear = document.createElement ('button');
   clear.textContent = 'Limpar';
-  clear.onclick = () => { remember(); c.rows.forEach (r => r.steps.fill (false)); changed(); };
+  clear.onclick = () => { remember(); c.rows.forEach (r => { r.steps.fill (false); delete r.vel; }); changed(); };
+  const groove = document.createElement ('select');
+  groove.title = 'Trocar o padrão por um groove pronto';
+  groove.add (new Option ('Groove pronto...', ''));
+  grooves.forEach ((g, i) => groove.add (new Option (`${g.name} (${g.bpm} BPM)`, String (i))));
+  groove.onchange = () => {
+    if (groove.value === '') return;
+    remember();
+    const steps = grooveSteps (Number (groove.value));
+    c.numSteps = 16;
+    c.stepLength = 0.25;
+    c.rows.forEach ((r, i) => {
+      const v = steps[i] ?? new Array (16).fill (0);
+      r.steps = v.map (x => x > 0);
+      r.vel = v.map (x => (x > 0 ? x : 127));
+    });
+    changed();
+  };
   const hint = document.createElement ('span');
-  hint.className = 'dim'; hint.textContent = 'Clique ou arraste para pintar; clique no nome para ouvir.';
-  title.append (steps, clear, hint);
+  hint.className = 'dim'; hint.textContent = 'Clique ou arraste para pintar, botão direito deixa a batida fraca ou forte, clique no nome para ouvir.';
+  title.append (steps, groove, clear, hint);
 
   body.innerHTML = '';
   const grid = document.createElement ('div');
@@ -426,19 +517,33 @@ function renderSteps (c: StepClip, t: Track, title: HTMLElement, body: HTMLEleme
   c.rows.forEach (row => {
     const label = document.createElement ('div');
     label.className = 'label'; label.textContent = row.name;
-    label.onclick = () => void player.preview (t, row.note);
+    label.onclick = () => void player.preview (t, row.note, 96);
     grid.appendChild (label);
     row.steps.forEach ((on, s) => {
       const b = document.createElement ('button');
-      b.className = 'step' + (s % 4 === 0 ? ' beat' : '') + (on ? ' on' : '');
+      const soft = () => (row.vel?.[s] ?? 127) < 90;
+      b.className = 'step' + (s % 4 === 0 ? ' beat' : '') + (on ? ' on' : '') + (soft() ? ' soft' : '');
       const set = (value: boolean) => {
         if (row.steps[s] === value) return;
         row.steps[s] = value;
+        if (value && row.vel) row.vel[s] = 127;
         b.classList.toggle ('on', value);
-        if (value) void player.preview (t, row.note);
+        b.classList.toggle ('soft', soft());
+        if (value) void player.preview (t, row.note, Math.round ((row.vel?.[s] ?? 127) * 96 / 127));
         changed (false);
       };
-      b.onmousedown = (e) => { e.preventDefault(); remember(); paint = !row.steps[s]; set (paint); };
+      b.oncontextmenu = (e) => {
+        e.preventDefault();
+        remember();
+        row.vel ??= new Array (c.numSteps).fill (127);
+        row.vel[s] = soft() ? 127 : 65;
+        row.steps[s] = true;
+        b.classList.add ('on');
+        b.classList.toggle ('soft', soft());
+        void player.preview (t, row.note, Math.round (row.vel[s] * 96 / 127));
+        changed (false);
+      };
+      b.onmousedown = (e) => { if (e.button !== 0) return; e.preventDefault(); remember(); paint = !row.steps[s]; set (paint); };
       b.onmouseenter = () => { if (paint !== null) set (paint); };
       grid.appendChild (b);
       stepCells.push ({ el: b, step: s });
@@ -463,9 +568,31 @@ function renderPiano (c: MidiClip, t: Track, title: HTMLElement, body: HTMLEleme
     c.notes.forEach (n => { n.start = Math.round (n.start / pianoGrid) * pianoGrid; });
     changed();
   };
+  const chords = document.createElement ('select');
+  chords.title = 'Escrever uma progressão de acordes (4 compassos) no clipe';
+  chords.add (new Option ('Acordes...', ''));
+  progressions.forEach ((p, i) => chords.add (new Option (p.name, String (i))));
+  const key = document.createElement ('select');
+  key.title = 'Tom dos acordes';
+  keyNames.forEach ((k, i) => key.add (new Option (`Tom ${k}`, String (i), false, i === chordKey)));
+  key.onchange = () => { chordKey = Number (key.value); };
+  chords.onchange = () => {
+    if (chords.value === '') return;
+    const index = Number (chords.value);
+    const minor = progressions[index].minor;
+    remember();
+    c.notes = [];
+    progressionChords (index, chordKey, true).forEach ((chord, bar) =>
+      chord.forEach ((n, k) => c.notes.push ({ pitch: n, start: 4 * bar, length: 4, velocity: k === 0 ? 90 : 80 })));
+    c.length = Math.max (c.length, 16);
+    chords.value = '';
+    changed();
+    $ ('status').textContent = `Acordes em ${keyNames[chordKey]}${minor ? ' menor' : ' maior'}`;
+    window.setTimeout (() => { if (!loading) $ ('status').textContent = ''; }, 2500);
+  };
   const hint = document.createElement ('span');
   hint.className = 'dim'; hint.textContent = 'Clique cria nota, arraste move, borda direita estica, botão direito apaga.';
-  title.append (grid, quant, hint);
+  title.append (grid, quant, chords, key, hint);
 
   body.innerHTML = '';
   const canvas = document.createElement ('canvas');
@@ -533,7 +660,7 @@ function renderPiano (c: MidiClip, t: Track, title: HTMLElement, body: HTMLEleme
   canvas.onmouseleave = () => { pdrag = null; };
 }
 
-let pianoGrid = 0.25, lastLength = 0.5, pianoPx = 48;
+let pianoGrid = 0.25, lastLength = 0.5, pianoPx = 48, chordKey = 0;
 
 function drawPiano() {
   const c = selectedClip;
@@ -584,10 +711,208 @@ function drawPiano() {
   }
 }
 
+// ---------------------------------------------------------------- master tab
+
+let masterTab = false;
+function showTab (master: boolean) {
+  masterTab = master;
+  $ ('tabEditor').classList.toggle ('on', !master);
+  $ ('tabMaster').classList.toggle ('on', master);
+  $ ('editorBody').hidden = master;
+  $ ('editorTitle').style.visibility = master ? 'hidden' : 'visible';
+  $ ('masterBody').hidden = !master;
+  if (master) { updateMasterInfo(); drawSpectrum(); }
+}
+$ ('tabEditor').onclick = () => showTab (false);
+$ ('tabMaster').onclick = () => showTab (true);
+
+const targetBox = $<HTMLSelectElement> ('target');
+targets.forEach ((t, i) => targetBox.add (new Option (t.name, String (i))));
+targetBox.onchange = () => { project.loudnessTarget = Number (targetBox.value); persist(); };
+
+const lufsText = (v: number) => (v <= -70 ? '-' : v.toFixed (1).replace ('.', ','));
+const signed = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed (1).replace ('.', ',')}`;
+let lastReport = '';
+
+function updateMasterInfo() {
+  targetBox.value = String (project.loudnessTarget ?? 0);
+  const m = project.master;
+  $ ('unmaster').toggleAttribute ('disabled', !m?.mastered);
+  $ ('masterInfo').textContent = m?.mastered
+    ? (lastReport || `Masterizado: graves ${signed (m.lowShelfDb)} dB, agudos ${signed (m.highShelfDb)} dB, limiter ${signed (m.limiterGainDb)} dB.`)
+    : 'Toque a música para medir o loudness. Masterizar ouve a música inteira e ajusta o EQ, o compressor e o limiter do master para chegar na meta.';
+}
+
+player.onMeter = (m) => {
+  if (!masterTab) return;
+  $ ('lufsI').textContent = lufsText (m.integrated);
+  $ ('lufsS').textContent = lufsText (m.shortTerm);
+  $ ('lufsM').textContent = lufsText (m.momentary);
+  $ ('peak').textContent = m.peakDb <= -70 ? '-' : m.peakDb.toFixed (1).replace ('.', ',');
+};
+
+$ ('masterize').onclick = async () => {
+  const b = $<HTMLButtonElement> ('masterize');
+  const target = targets[project.loudnessTarget ?? 0];
+  b.disabled = true; b.textContent = 'Ouvindo a música...';
+  try {
+    const { settings, report } = await masterize (project, target);
+    remember();
+    project.master = settings;
+    lastReport = `Mixagem em ${lufsText (report.mixLufs)} LUFS, agora ${lufsText (report.finalLufs)} LUFS com pico em ${report.finalPeakDb.toFixed (1).replace ('.', ',')} dB. `
+               + `Graves ${signed (report.lowShelfDb)} dB, agudos ${signed (report.highShelfDb)} dB, limiter ${signed (report.limiterGainDb)} dB.`;
+    changed (false);
+    player.resetMeter();
+  } catch (err) {
+    alert ((err as Error).message);
+  } finally {
+    b.disabled = false; b.textContent = 'Masterizar';
+    updateMasterInfo();
+  }
+};
+$ ('unmaster').onclick = () => {
+  remember();
+  project.master = { ...defaultMaster(), ceilingDb: project.master?.ceilingDb ?? -0.3 };
+  lastReport = '';
+  changed (false);
+  player.resetMeter();
+  updateMasterInfo();
+};
+
+const spectrum = $<HTMLCanvasElement> ('spectrum');
+let spectrumData: Float32Array<ArrayBuffer> | null = null;
+let smoothBands: number[] = [];
+
+/** 1/6-octave bands from 30 Hz to 18 kHz, from the analyser after the master. */
+function drawSpectrum() {
+  const w = spectrum.clientWidth, h = spectrum.clientHeight;
+  if (!w || !h) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (spectrum.width !== w * dpr || spectrum.height !== h * dpr) { spectrum.width = w * dpr; spectrum.height = h * dpr; }
+  const g = spectrum.getContext ('2d')!;
+  g.setTransform (dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = '#17191d'; g.fillRect (0, 0, w, h);
+  const lo = 30, hi = 18000, floor = -90, top = -10;
+  const xOf = (f: number) => Math.log (f / lo) / Math.log (hi / lo) * w;
+  const yOf = (db: number) => (1 - (db - floor) / (top - floor)) * h;
+  const freqs = [50, 100, 200, 500, 1000, 2000, 5000, 10000], levels = [-80, -60, -40, -20];
+  g.strokeStyle = '#25282e';
+  for (const f of freqs) { const x = Math.round (xOf (f)) + 0.5; g.beginPath (); g.moveTo (x, 0); g.lineTo (x, h); g.stroke(); }
+  for (const db of levels) { const y = Math.round (yOf (db)) + 0.5; g.beginPath (); g.moveTo (0, y); g.lineTo (w, y); g.stroke(); }
+  // Labels go over the bars so they stay readable
+  const labels = () => {
+    g.font = '10px system-ui'; g.fillStyle = '#c3c8d0'; g.strokeStyle = '#17191d'; g.lineWidth = 3; g.lineJoin = 'round';
+    const text = (t: string, x: number, y: number) => { g.strokeText (t, x, y); g.fillText (t, x, y); };
+    for (const f of freqs) text (f >= 1000 ? `${f / 1000}k` : String (f), Math.round (xOf (f)) + 3, h - 4);
+    for (const db of levels) text (`${db} dB`, 4, Math.round (yOf (db)) - 2);
+    g.lineWidth = 1;
+  };
+  const a = player.analyser, ctx = player.ctx;
+  if (!a || !ctx) { labels(); return; }
+  if (!spectrumData || spectrumData.length !== a.frequencyBinCount) spectrumData = new Float32Array (a.frequencyBinCount);
+  a.getFloatFrequencyData (spectrumData);
+  const binHz = ctx.sampleRate / a.fftSize;
+  const bands: number[] = [];
+  for (let f = lo; f < hi; f *= Math.pow (2, 1 / 6)) {
+    const f2 = f * Math.pow (2, 1 / 6);
+    let p = 0, n = 0;
+    for (let b = Math.max (1, Math.floor (f / binHz)); b <= Math.ceil (f2 / binHz) && b < spectrumData.length; ++b) { p += Math.pow (10, spectrumData[b] / 10); ++n; }
+    bands.push (n ? 10 * Math.log10 (p / n + 1e-12) : floor);
+  }
+  smoothBands = bands.map ((v, i) => Math.max (v, (smoothBands[i] ?? floor) - 1.5));
+  const bw = w / bands.length;
+  smoothBands.forEach ((v, i) => {
+    const y = yOf (Math.max (floor, Math.min (top, v)));
+    g.fillStyle = 'rgba(255,138,61,0.75)';
+    g.fillRect (i * bw + 1, y, Math.max (1, bw - 2), h - y);
+  });
+  labels();
+}
+
+// ---------------------------------------------------------------- welcome
+
+const tips = [
+  'Dica: botão direito num passo da bateria deixa a batida fraca.',
+  'Dica: o menu Acordes, no editor de notas, escreve uma progressão inteira.',
+  'Dica: Masterizar, na aba Master, deixa a música no volume do Spotify.',
+  'Dica: o projeto salvo (.impdaw) abre no app completo, onde dá para gravar voz.',
+  'Dica: Ctrl+D duplica o clipe selecionado.',
+];
+
+function card (name: string, description: string, onPick: () => void) {
+  const b = document.createElement ('button');
+  b.className = 'card';
+  b.innerHTML = '<b></b><span></span>';
+  b.querySelector ('b')!.textContent = name;
+  b.querySelector ('span')!.textContent = description;
+  b.onclick = onPick;
+  return b;
+}
+
+function pickTemplate (kind: (typeof templates)[number]['kind'], variant: number) {
+  hideWelcome();
+  remember();
+  setProject (createFromTemplate (kind, variant), false);
+  if (kind === 'beat' || kind === 'song') void loadSounds().then (() => player.play (0));
+}
+
+function buildWelcome() {
+  const groups: [string, (t: (typeof templates)[number]) => boolean][] = [
+    ['beatCards', t => t.kind === 'beat'], ['songCards', t => t.kind === 'song'], ['otherCards', t => t.kind === 'example' || t.kind === 'empty'],
+  ];
+  for (const [id, pick] of groups) {
+    const box = $ (id);
+    box.innerHTML = '';
+    for (const t of templates.filter (pick)) box.appendChild (card (t.name, t.description, () => pickTemplate (t.kind, t.variant)));
+  }
+  $<HTMLInputElement> ('welcomeHide').checked = localStorage.getItem (welcomeHiddenKey) === '1';
+  $<HTMLInputElement> ('welcomeHide').onchange = (e) => localStorage.setItem (welcomeHiddenKey, (e.target as HTMLInputElement).checked ? '1' : '0');
+  $ ('welcomeClose').onclick = hideWelcome;
+  $ ('welcomeOpen').onclick = () => { hideWelcome(); $ ('file').click(); };
+  $ ('welcome').onclick = (e) => { if (e.target === $ ('welcome')) hideWelcome(); };
+}
+
+function showWelcome() {
+  $ ('tip').textContent = tips[Math.floor (Math.random() * tips.length)];
+  $ ('welcome').hidden = false;
+}
+function hideWelcome() { $ ('welcome').hidden = true; }
+
+// ---------------------------------------------------------------- export
+
+const levelBox = $<HTMLSelectElement> ('exportLevel');
+function showExport() {
+  levelBox.innerHTML = '';
+  levelBox.add (new Option ('Como está na mixagem', 'mix'));
+  levelBox.add (new Option ('Normalizar o pico em -0,3 dB', 'peak'));
+  targets.forEach ((t, i) => levelBox.add (new Option (`Meta de loudness: ${t.name}`, String (i))));
+  levelBox.value = project.master?.mastered ? 'mix' : String (project.loudnessTarget ?? 0);
+  $ ('exportNote').textContent = 'WAV 44,1 kHz, 16 bits, estéreo, com o master (EQ, compressor e limiter) do projeto.';
+  $ ('exportDialog').hidden = false;
+}
+$ ('exportCancel').onclick = () => { $ ('exportDialog').hidden = true; };
+$ ('exportGo').onclick = async () => {
+  const b = $<HTMLButtonElement> ('exportGo');
+  const v = levelBox.value;
+  b.disabled = true; b.textContent = 'Exportando...';
+  try {
+    const r = await renderForExport (project, v === 'mix' || v === 'peak' ? v : targets[Number (v)]);
+    const pcm = { numberOfChannels: 2, length: r.chans[0].length, sampleRate: r.sampleRate, getChannelData: (c: number) => r.chans[c] };
+    download (encodeWav (pcm), `${project.name || 'musica'}.wav`);
+    $ ('exportNote').textContent = `Pronto: ${lufsText (r.lufs)} LUFS, pico em ${r.peakDb.toFixed (1).replace ('.', ',')} dB.`;
+  } catch (err) {
+    alert ((err as Error).message);
+  } finally {
+    b.disabled = false; b.textContent = 'Exportar WAV';
+  }
+};
+
 // ---------------------------------------------------------------- keys and animation
 
 window.addEventListener ('keydown', (e) => {
   const tag = (e.target as HTMLElement).tagName;
+  if (e.key === 'Escape') { hideWelcome(); $ ('exportDialog').hidden = true; return; }
+  if (!$ ('welcome').hidden || !$ ('exportDialog').hidden) return;
   if (tag === 'INPUT' || tag === 'SELECT') return;
   const mod = e.metaKey || e.ctrlKey;
   if (e.code === 'Space') { e.preventDefault(); $ ('play').click(); }
@@ -620,6 +945,7 @@ function frame() {
   $ ('play').classList.toggle ('on', player.playing);
   $ ('play').textContent = player.playing ? 'Pausar' : 'Play';
   $ ('loop').classList.toggle ('on', !!player.loop);
+  if (masterTab && player.playing) drawSpectrum();
   if (beat !== lastBeat) {
     lastBeat = beat;
     drawLanes();
@@ -634,6 +960,8 @@ function frame() {
   requestAnimationFrame (frame);
 }
 
-window.addEventListener ('resize', () => { drawLanes(); drawPiano(); });
+window.addEventListener ('resize', () => { drawLanes(); drawPiano(); if (masterTab) drawSpectrum(); });
+buildWelcome();
 setProject (project);
+if (!saved || localStorage.getItem (welcomeHiddenKey) !== '1') showWelcome();
 requestAnimationFrame (frame);

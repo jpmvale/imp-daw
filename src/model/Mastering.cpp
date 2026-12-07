@@ -144,4 +144,43 @@ juce::Result master (Project& project, const Loudness::Target& target, Report* r
         *report = info;
     return juce::Result::ok();
 }
+
+void applySettings (Project& project, bool mastered, float lowShelfDb, float highShelfDb, float compThresholdDb,
+                    float pushDb, float ceilingDb)
+{
+    auto& edit = project.getEdit();
+    remove (project);
+    auto limiter = dynamic_cast<LimiterPlugin*> (project.getMasterLimiter());
+    if (limiter == nullptr)
+        return;
+    limiter->ceilingParam->setParameter (ceilingDb, juce::sendNotification);
+    limiter->gainParam->setParameter (juce::jlimit (0.0f, 24.0f, pushDb), juce::sendNotification);
+    if (! mastered)
+        return;
+
+    auto& list = edit.getMasterPluginList();
+    auto insertBeforeLimiter = [&] (const juce::String& type) -> te::Plugin*
+    {
+        auto p = edit.getPluginCache().createNewPlugin (type, {});
+        if (p == nullptr) return nullptr;
+        p->state.setProperty (masteringID, true, nullptr);
+        list.insertPlugin (p, list.indexOf (limiter), nullptr);
+        return p.get();
+    };
+    if (auto eq = dynamic_cast<te::EqualiserPlugin*> (insertBeforeLimiter (te::EqualiserPlugin::xmlTypeName)))
+    {
+        eq->setLowFreq (90.0f);     eq->setLowGain (lowShelfDb);
+        eq->setMidFreq1 (400.0f);   eq->setMidGain1 (0.0f);
+        eq->setMidFreq2 (2500.0f);  eq->setMidGain2 (0.0f);
+        eq->setHighFreq (11000.0f); eq->setHighGain (highShelfDb);
+    }
+    if (auto comp = dynamic_cast<te::CompressorPlugin*> (insertBeforeLimiter (te::CompressorPlugin::xmlTypeName)))
+    {
+        comp->thresholdGain.setParameter (juce::Decibels::decibelsToGain (juce::jlimit (-40.0f, 0.0f, compThresholdDb)), juce::sendNotification);
+        comp->ratio.setParameter (0.5f, juce::sendNotification);
+        comp->attackMs.setParameter (25.0f, juce::sendNotification);
+        comp->releaseMs.setParameter (150.0f, juce::sendNotification);
+        comp->outputDb.setParameter (juce::jlimit (-10.0f, 0.0f, pushDb), juce::sendNotification);
+    }
+}
 }

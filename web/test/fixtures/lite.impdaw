@@ -4,8 +4,8 @@
     <TEMPO startBeat="0.0" bpm="120" curve="1.0"/>
     <TIMESIG numerator="4" denominator="4" startBeat="0.0"/>
   </TEMPOSEQUENCE>
-  <TRACK id="2000" name="Bateria" impKind="drums" colour="ffff7a59">
-    <PLUGIN type="volume" id="2001" enabled="1" volume="0.672395"/>
+  <TRACK id="2000" name="Bateria" impKind="drums" colour="ffff7a59" impKit="eletronico">
+    <PLUGIN type="volume" id="2001" enabled="1" volume="0.740818"/>
     <STEPCLIP name="Padrão" start="0" length="8" offset="0.0" id="2002" sequence="0" loopStartBeats="0.0" loopLengthBeats="4">
       <CHANNELS>
         <CHANNEL channel="1" note="36" velocity="96" name="Bumbo"/>
@@ -20,7 +20,7 @@
       <PATTERNS>
         <PATTERN numNotes="16" noteLength="0.25">
           <CHANNEL pattern="1000100010001"/>
-          <CHANNEL pattern="0000100000001"/>
+          <CHANNEL pattern="1000000010000"/>
           <CHANNEL/>
           <CHANNEL pattern="101010101010101"/>
           <CHANNEL/>
@@ -31,8 +31,8 @@
       </PATTERNS>
     </STEPCLIP>
   </TRACK>
-  <TRACK id="2003" name="Synth" impKind="instrument" colour="ff4fc3f7" impPreset="Pad suave">
-    <PLUGIN type="volume" id="2004" enabled="1" volume="0.672395"/>
+  <TRACK id="2003" name="Synth" impKind="instrument" colour="ff4fc3f7" impPreset="Pad suave" impReverbSend="-10">
+    <PLUGIN type="volume" id="2004" enabled="1" volume="0.740818"/>
     <MIDICLIP name="MIDI" start="0" length="8" offset="0.0" id="2005" sync="0" speed="1.0">
       <SEQUENCE ver="1" channelNumber="1">
         <NOTE p="57" b="0" l="3.5" v="90" c="0"/>

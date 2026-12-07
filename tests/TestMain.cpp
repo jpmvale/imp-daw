@@ -90,6 +90,73 @@ namespace
         return crossings / 2.0 / (to - from);
     }
 
+
+    /** Not a test: prints the loudness of every template and of each of its tracks (with its reverb),
+        to keep the web version (Imp LITE) at the same levels. IMP_TEMPLATE_LEVELS=1 runs it. */
+    void printTemplateLevels (te::Engine& engine)
+    {
+        namespace T = imp::Templates;
+        imp::Project p (engine);
+        auto lufsOf = [&p] (bool master)
+        {
+            juce::AudioBuffer<float> b;
+            double sr = 44100.0;
+            if (imp::Export::renderToBuffer (p, false, master, b, sr).failed()) return -100.0f;
+            return imp::Loudness::measureIntegrated (b, sr);
+        };
+        for (auto& info : T::getAll())
+        {
+            if (info.kind != T::Kind::beat && info.kind != T::Kind::song && info.kind != T::Kind::example) continue;
+            T::create (p, info.kind, info.variant);
+            juce::String line = "LEVELS " + info.name + " | mix " + juce::String (lufsOf (true), 1);
+            auto tracks = p.getTracks();
+            for (auto solo : tracks)
+            {
+                if (imp::getTrackKind (*solo) == imp::TrackKind::returnBus) continue;
+                for (auto t : tracks)
+                    if (imp::getTrackKind (*t) != imp::TrackKind::returnBus) t->setMute (t != solo);
+                line << " | " << solo->getName() << " " << juce::String (lufsOf (false), 1);
+            }
+            std::cout << line << std::endl;
+        }
+
+        // Each synth preset and library instrument alone: a chord, then a low note
+        if (juce::SystemStats::getEnvironmentVariable ("IMP_SOUND_LEVELS", {}).isNotEmpty())
+        {
+            auto measureOne = [&] (const juce::String& label, std::function<te::AudioTrack*()> make)
+            {
+                T::create (p, T::Kind::empty);
+                p.setBpm (120.0);
+                if (auto t = make())
+                    if (auto c = p.addMidiClip (*t, te::BeatPosition(), te::BeatDuration::fromBeats (8.0)))
+                    {
+                        for (int n : { 60, 64, 67 })
+                            c->getSequence().addNote (n, te::BeatPosition(), te::BeatDuration::fromBeats (3.5), 100, 0, nullptr);
+                        c->getSequence().addNote (48, te::BeatPosition::fromBeats (4.0), te::BeatDuration::fromBeats (3.5), 100, 0, nullptr);
+                    }
+                std::cout << "SOUND " << label << " | " << juce::String (lufsOf (false), 1) << std::endl;
+            };
+            for (auto& name : imp::SynthPresets::getNames())
+                measureOne ("preset:" + name, [&] {
+                    auto t = p.addInstrumentTrack ("x");
+                    if (auto synth = t->pluginList.findFirstPluginOfType<te::FourOscPlugin>())
+                        imp::SynthPresets::apply (*synth, imp::SynthPresets::getNames().indexOf (name));
+                    return t;
+                });
+            for (auto& i : imp::InstrumentLibrary::getInstruments())
+                measureOne ("inst:" + i.id, [&] { return p.addLibraryInstrumentTrack (i.id); });
+        }
+
+        // The fixture the web tests read: a v0.2 template, mastered
+        if (auto dest = juce::SystemStats::getEnvironmentVariable ("IMP_WRITE_WEB_FIXTURE", {}); dest.isNotEmpty())
+        {
+            T::create (p, T::Kind::beat, 1);
+            imp::Mastering::master (p, imp::Loudness::getTargets()[0]);
+            p.setLooping (true);
+            std::cout << "fixture: " << (p.saveAs (juce::File (dest)).wasOk() ? "ok" : "falhou") << std::endl;
+        }
+    }
+
     void runTests (te::Engine& engine)
     {
         auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp_tests");
@@ -1903,6 +1970,20 @@ namespace
                 check (withNotes >= 2 && p.getReturnTracks().size() == 1 && p.getEdit().getUndoManager().getNumActionsInCurrentTransaction() == 0
                        && ! p.getEdit().hasChangedSinceSaved(), info.name + ": " + juce::String (tracks.size()) + " faixas, " + juce::String (withNotes) + " com notas");
                 check ((info.kind == T::Kind::song) == (voices == 1), info.name + ": faixa de voz so nas musicas");
+                {
+                    // The loop is the four bars with the music (it was bars 2 to 5 before)
+                    auto loop = p.getEdit().getTransport().getLoopRange();
+                    auto& ts = p.getEdit().tempoSequence;
+                    check (std::abs (ts.toBeats (loop.getStart()).inBeats()) < 0.01 && std::abs (ts.toBeats (loop.getEnd()).inBeats() - 16.0) < 0.01
+                           && p.getEdit().getTransport().looping, info.name + ": loop nos compassos 1 a 4");
+                }
+                if (auto kit = tracks[0]->pluginList.findFirstPluginOfType<te::SamplerPlugin>())
+                {
+                    // The sounds really come from the template's kit (they stayed electronic before)
+                    const auto kitId = p.getDrumKit (*tracks[0]);
+                    const auto folder = juce::File (kit->getSoundMedia (0)).getParentDirectory().getFileName();
+                    check (kitId == "eletronico" ? folder == "DrumKit" : folder == kitId, info.name + ": sons do kit " + kitId + " (" + folder + ")");
+                }
                 auto wav = tmp.getChildFile ("modelo-" + juce::String (info.variant) + ".wav");
                 float rms = 0.0f, peak = 0.0f;
                 if (p.exportWav (wav).wasOk())
@@ -2497,15 +2578,15 @@ namespace
 
         std::cout << "Projeto do Imp LITE (web)" << std::endl;
         {
-            // The web version writes only what it knows: the app fills in instruments, kit and faders
+            // The web version writes only what it knows: the app fills in instruments, kit, faders and the reverb
             auto src = juce::File (IMP_SOURCE_DIR).getChildFile ("web/test/fixtures/lite.impdaw");
             auto f = tmp.getChildFile ("lite.impdaw");
             check (src.copyFileTo (f), "arquivo da versao web");
             imp::Project p (engine);
             check (p.load (f).wasOk(), "abre o projeto da web");
             auto tracks = p.getTracks();
-            check (tracks.size() == 2, "2 faixas");
-            if (tracks.size() == 2)
+            check (tracks.size() == 3 && p.getReturnTracks().size() == 1, "2 faixas e o retorno do reverb");
+            if (tracks.size() == 3)
             {
                 auto drums = tracks[0], synth = tracks[1];
                 check (imp::getTrackKind (*drums) == imp::TrackKind::drums && imp::getTrackKind (*synth) == imp::TrackKind::instrument, "tipos das faixas");
@@ -2517,9 +2598,12 @@ namespace
                 check (drums->pluginList.getPlugins().getFirst() == kit, "kit antes do fader");
                 auto step = dynamic_cast<te::StepClip*> (drums->getClips().getFirst());
                 check (step != nullptr && step->getPattern (0).getNote (0, 0) && step->getPattern (0).getNote (0, 4)
-                       && ! step->getPattern (0).getNote (0, 1) && step->getPattern (0).getNote (3, 2), "padrao de bateria");
+                       && ! step->getPattern (0).getNote (0, 1) && step->getPattern (0).getNote (3, 2)
+                       && step->getPattern (0).getNote (1, 4) && ! step->getPattern (0).getNote (1, 8), "padrao de bateria (caixa no 2 e no 4)");
                 auto mc = dynamic_cast<te::MidiClip*> (synth->getClips().getFirst());
                 check (mc != nullptr && mc->getSequence().getNumNotes() == 12, "12 notas do sintetizador");
+                check (std::abs (p.getSendDb (*synth, 0) + 10.0f) < 0.1f && p.getSendDb (*drums, 0) < -90.0f, "envio do reverb que a web escolheu");
+                check (! synth->state.hasProperty ("impReverbSend"), "o app passa a guardar o envio do jeito dele");
                 check (juce::approximatelyEqual (p.getBpm(), 120.0), "120 BPM");
                 auto out = tmp.getChildFile ("lite.wav");
                 check (p.exportWav (out).wasOk() && analyse (engine, out, 0.0, 4.0).rms > 0.02f, "toca no app");
@@ -2528,8 +2612,43 @@ namespace
                 auto again = tmp.getChildFile ("lite2.impdaw");
                 check (p.saveAs (again).wasOk(), "salvar pelo app");
                 imp::Project q (engine);
-                check (q.load (again).wasOk() && q.getTracks().size() == 2
-                       && q.getTracks()[0]->pluginList.findFirstPluginOfType<te::SamplerPlugin>()->getNumSounds() == 8, "reabre sem duplicar o kit");
+                check (q.load (again).wasOk() && q.getTracks().size() == 3 && q.getReturnTracks().size() == 1
+                       && q.getTracks()[0]->pluginList.findFirstPluginOfType<te::SamplerPlugin>()->getNumSounds() == 8, "reabre sem duplicar o kit nem o reverb");
+            }
+        }
+
+        std::cout << "Modelo feito no Imp LITE" << std::endl;
+        {
+            // The web's sertanejo, mastered there: library instruments, acoustic kit, voice, sends and master
+            auto f = tmp.getChildFile ("lite-template.impdaw");
+            check (juce::File (IMP_SOURCE_DIR).getChildFile ("web/test/fixtures/lite-template.impdaw").copyFileTo (f), "arquivo do modelo da web");
+            imp::Project p (engine);
+            check (p.load (f).wasOk(), "abre o modelo da web");
+            auto tracks = p.getTracks();
+            juce::StringArray names;
+            for (auto t : tracks) names.add (t->getName());
+            check (names == juce::StringArray { "Bateria", juce::String::fromUTF8 ("Violão"), "Sanfona", "Baixo", "Voz", "Reverb" }, "faixas: " + names.joinIntoString (", "));
+            if (tracks.size() == 6)
+            {
+                auto kit = tracks[0]->pluginList.findFirstPluginOfType<te::SamplerPlugin>();
+                check (p.getDrumKit (*tracks[0]) == "acustico" && kit != nullptr
+                       && juce::File (kit->getSoundMedia (0)).getParentDirectory().getFileName() == "acustico", "kit acustico");
+                auto guitar = imp::Project::getSampler (*tracks[1]);
+                check (guitar != nullptr && guitar->state["instrument"].toString() == "violao" && ! tracks[1]->state.hasProperty ("impInstrument"), "violao do Imp");
+                check (imp::Project::getSampler (*tracks[3]) != nullptr && tracks[3]->pluginList.findFirstPluginOfType<te::FourOscPlugin>() == nullptr, "baixo do Imp, sem sintetizador");
+                bool chain = false;
+                for (auto pl : tracks[4]->pluginList.getPlugins()) chain = chain || imp::VocalChains::isChainPlugin (*pl);
+                check (imp::getTrackKind (*tracks[4]) == imp::TrackKind::audio && chain, "voz com a cadeia pronta");
+                check (std::abs (p.getSendDb (*tracks[1], 0) + 16.0f) < 0.1f && std::abs (p.getSendDb (*tracks[4], 0) + 11.0f) < 0.1f, "envios do reverb");
+                auto limiter = dynamic_cast<imp::LimiterPlugin*> (p.getMasterLimiter());
+                check (limiter != nullptr && std::abs (limiter->gainParam->getCurrentValue() - 6.0f) < 0.01f
+                       && std::abs (limiter->ceilingParam->getCurrentValue() + 1.0f) < 0.01f, "limiter com o empurrao e o teto da web");
+                check (imp::Mastering::isMastered (p) && ! p.getEdit().state.hasProperty ("impLiteMaster"), "master com o EQ e o compressor da web");
+                auto& transport = p.getEdit().getTransport();
+                check (transport.looping && std::abs (p.getEdit().tempoSequence.toBeats (transport.getLoopRange().getEnd()).inBeats() - 16.0) < 0.01, "loop nos 4 compassos");
+                auto out = tmp.getChildFile ("lite-template.wav");
+                const auto a = p.exportWav (out).wasOk() ? analyse (engine, out, 0.0, 6.0) : AudioStats {};
+                check (a.rms > 0.05f && a.peak <= 0.9f, "toca no app (rms " + juce::String (a.rms, 3) + ", pico " + juce::String (a.peak, 2) + ")");
             }
         }
 
@@ -3339,7 +3458,10 @@ int main()
             std::cout << "Dispositivo de audio: " << (dm.getCurrentAudioDevice() != nullptr ? dm.getCurrentAudioDevice()->getName() : juce::String ("nenhum")) << std::endl;
         }
 
-        runTests (engine);
+        if (juce::SystemStats::getEnvironmentVariable ("IMP_TEMPLATE_LEVELS", {}).isNotEmpty())
+            printTemplateLevels (engine);
+        else
+            runTests (engine);
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;
     return failures == 0 ? 0 : 1;

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createDemo, eventsBetween, faderToGain, gainToFader, newStepClip, newTrack, parseImpdaw, songLength, toImpdaw } from '../src/project';
+import { createDemo, dbToGain, eventsBetween, faderToGain, gainToFader, newStepClip, newTrack, parseImpdaw, songLength, toImpdaw } from '../src/project';
+import { createFromTemplate } from '../src/templates';
 import { presetNames } from '../src/sound';
-import { wavBytes } from '../src/engine';
+import { wavBytes } from '../src/wav';
 
 const fixture = (name: string) => join (__dirname, 'fixtures', name);
 
@@ -37,9 +38,22 @@ describe ('projetos do app (.impdaw)', () => {
     const p = createDemo();
     p.tracks[1].preset = 'Acid';
     p.tracks[0].muted = true;
+    p.tracks[0].kit = 'lofi';
+    const keys = newTrack (p, 'instrument', 'Piano');
+    keys.instrument = 'piano';
+    keys.reverb = -12.5;
+    const voice = newTrack (p, 'audio', 'Voz');
+    voice.vocal = 'pop';
+    const beat = p.tracks[0].clips[0];
+    if (beat.type === 'step') { beat.rows[3].vel = new Array (16).fill (127); beat.rows[3].vel[2] = 65; }
+    p.loop = { from: 4, to: 12, on: true };
+    p.master = { mastered: true, lowShelfDb: 1.2, highShelfDb: -0.8, compThresholdDb: -14, limiterGainDb: 5.5, ceilingDb: -1 };
+    p.loudnessTarget = 2;
     const again = parseImpdaw (toImpdaw (p), 'x');
     expect (again.bpm).toBe (p.bpm);
-    expect (again.tracks.map (t => [t.name, t.kind, t.colour, t.preset, t.muted])).toEqual (p.tracks.map (t => [t.name, t.kind, t.colour, t.preset, t.muted]));
+    const look = (x: typeof p) => x.tracks.map (t => [t.name, t.kind, t.colour, t.preset, t.muted, t.instrument, t.kit, t.reverb, t.vocal]);
+    expect (look (again)).toEqual (look (p));
+    expect ([again.loop, again.master, again.loudnessTarget]).toEqual ([p.loop, p.master, p.loudnessTarget]);
     expect (again.tracks[0].volume).toBeCloseTo (p.tracks[0].volume, 4);
     const strip = (x: typeof p) => x.tracks.map (t => t.clips.map (c => ({ ...c, id: '' })));
     expect (strip (again)).toEqual (strip (p));
@@ -55,10 +69,42 @@ describe ('projetos do app (.impdaw)', () => {
     expect (() => parseImpdaw ('<html></html>')).toThrow (/não é um projeto/);
   });
 
-  it ('o arquivo que o app desktop testa continua igual', () => {
+  it ('os arquivos que o app desktop testa continuam iguais', () => {
     const text = toImpdaw (createDemo());
-    if (process.env.UPDATE_FIXTURES) writeFileSync (fixture ('lite.impdaw'), text);
+    // A song template, mastered: library instruments, acoustic kit, voice, reverb sends and the master
+    const song = createFromTemplate ('song', 2);
+    song.master = { mastered: true, lowShelfDb: 1, highShelfDb: -0.5, compThresholdDb: -14, limiterGainDb: 6, ceilingDb: -1 };
+    song.loudnessTarget = 0;
+    const template = toImpdaw (song);
+    if (process.env.UPDATE_FIXTURES) {
+      writeFileSync (fixture ('lite.impdaw'), text);
+      writeFileSync (fixture ('lite-template.impdaw'), template);
+    }
     expect (text).toBe (readFileSync (fixture ('lite.impdaw'), 'utf8'));
+    expect (template).toBe (readFileSync (fixture ('lite-template.impdaw'), 'utf8'));
+  });
+
+  it ('lê um modelo da v0.2 masterizado no app', () => {
+    const p = parseImpdaw (readFileSync (fixture ('desktop-v02.impdaw'), 'utf8'), 'boom bap');
+    expect (p.bpm).toBe (90);
+    expect (p.tracks.map (t => [t.name, t.kind, t.instrument ?? t.kit])).toEqual ([
+      ['Bateria', 'drums', 'acustico'], ['Piano elétrico', 'instrument', 'piano-eletrico'], ['Baixo', 'instrument', 'baixo'], ['Vibrafone', 'instrument', 'vibrafone']]);
+    expect (p.tracks.map (t => t.reverb)).toEqual ([undefined, -14, undefined, -10]);
+    expect (p.tracks[3].volume).toBeCloseTo (dbToGain (-4), 3);
+    expect (p.loop).toEqual ({ from: 0, to: 16, on: true });
+    expect (p.master?.mastered).toBe (true);
+    expect (p.master?.ceilingDb).toBeCloseTo (-1, 3);
+    expect (p.master!.highShelfDb).toBeCloseTo (3, 3);
+    expect (p.master!.limiterGainDb).toBeLessThan (-3);   // the boom bap is loud: Masterizar turns it down to -14 LUFS
+    const beat = p.tracks[0].clips[0];
+    expect (beat.type === 'step' && beat.rows[6].vel?.[2]).toBe (65);   // the boom bap's soft rim
+    // The web builds the same song
+    const web = createFromTemplate ('beat', 1);
+    const notes = (x: typeof p) => x.tracks.map (t => t.clips.flatMap (c => (c.type === 'midi' ? c.notes : []))
+      .map (n => `${n.pitch}@${n.start.toFixed (3)}/${n.length.toFixed (3)}/${n.velocity}`).sort());
+    expect (notes (web)).toEqual (notes (p));
+    const steps = (x: typeof p) => x.tracks[0].clips.map (c => (c.type === 'step' ? c.rows.map (r => r.steps.map ((on, i) => (on ? r.vel?.[i] ?? 127 : 0)).join (',')) : []));
+    expect (steps (web)).toEqual (steps (p));
   });
 });
 
@@ -86,8 +132,20 @@ describe ('o que tocar', () => {
     expect (songLength (p)).toBe (24);
   });
 
-  it ('todos os presets do app existem', () => {
-    expect (presetNames).toEqual (['Básico', 'Pad suave', 'Baixo', 'Lead', 'Pluck', 'Órgão', 'Supersaw', 'Piano elétrico', 'Sino', 'Cordas', 'Sub grave', 'Acid', 'Metais', 'Pad escuro']);
+  it ('todos os 26 presets do app existem', () => {
+    expect (presetNames).toEqual (['Básico', 'Pad suave', 'Baixo', 'Lead', 'Pluck', 'Órgão', 'Supersaw', 'Piano elétrico', 'Sino', 'Cordas', 'Sub grave', 'Acid', 'Metais', 'Pad escuro',
+                                   'Baixo reese', 'Pluck house', 'Chiptune', 'Arpejo cristal', 'Pad etéreo', 'Lead gritante', 'Teclado lo-fi', 'Baixo funk', 'Flauta sintética',
+                                   'Riser de ruído', 'Pad de vidro', 'Synth anos 80']);
+  });
+
+  it ('passos fortes e fracos tocam com a velocidade do app', () => {
+    const p = createDemo();
+    const beat = p.tracks[0].clips[0];
+    if (beat.type !== 'step') throw new Error();
+    beat.rows[0].vel = new Array (16).fill (127);
+    beat.rows[0].vel[4] = 65;
+    const kicks = eventsBetween (p, 0, 4).filter (e => e.pitch === 36);
+    expect (kicks.map (e => e.velocity)).toEqual ([96, 49, 96, 96]);   // step velocity x channel velocity (96)
   });
 });
 

@@ -13,6 +13,9 @@
 #include "model/Timeline.h"
 #include "model/InstrumentLibrary.h"
 #include "model/SynthPresets.h"
+#include "model/SamplerInstrument.h"
+#include "model/DrumKit.h"
+#include "model/Mastering.h"
 
 namespace imp
 {
@@ -592,6 +595,10 @@ bool Project::setDrumKit (te::AudioTrack& t, const juce::String& kitId)
     if (sampler == nullptr || ! DrumKit::getKitIds().contains (kitId))
         return false;
 
+    // A kit added just now has its sounds only in the state until the sampler's async update:
+    // without this, the media below reads empty and the kit never changes (the templates did that)
+    sampler->flushPendingUpdates();
+
     const auto sounds = DrumKit::getOrCreate (DrumKit::getDefaultDirectory(), kitId);
     for (int i = 0; i < sampler->getNumSounds(); ++i)
     {
@@ -683,6 +690,29 @@ void Project::completeTracks()
             bool hasInstrument = false;
             for (auto p : t->pluginList)
                 hasInstrument = hasInstrument || p->isSynth();
+
+            // A library instrument (or the 808) chosen on the web
+            const auto libraryId = t->state.getProperty ("impInstrument").toString();
+            t->state.removeProperty ("impInstrument", nullptr);
+            if (! hasInstrument && libraryId.isNotEmpty())
+                if (auto p = edit->getPluginCache().createNewPlugin (SamplerInstrument::xmlTypeName, {}))
+                    if (auto sampler = dynamic_cast<SamplerInstrument*> (p.get()))
+                    {
+                        t->pluginList.insertPlugin (p, 0, nullptr);
+                        if (libraryId == "808")
+                        {
+                            sampler->loadSound (DrumKit::getOrCreate808 (DrumKit::getDefaultDirectory()), DrumKit::bass808RootNote);
+                            sampler->voiceMode = (int) SamplerInstrument::VoiceMode::mono;
+                            sampler->glideParam->setParameter (60.0f, juce::sendNotification);
+                            sampler->releaseParam->setParameter (80.0f, juce::sendNotification);
+                        }
+                        else
+                        {
+                            sampler->loadInstrument (libraryId);
+                        }
+                        hasInstrument = true;
+                    }
+
             if (! hasInstrument)
                 if (auto synth = edit->getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}))
                 {
@@ -693,7 +723,11 @@ void Project::completeTracks()
                 }
         }
         else if (kind == TrackKind::drums && t->pluginList.findFirstPluginOfType<te::SamplerPlugin>() == nullptr)
+        {
             addDrumKit (*t, nullptr);
+            if (const auto kit = t->state.getProperty ("impKit").toString(); kit.isNotEmpty() && kit != "eletronico")
+                setDrumKit (*t, kit);
+        }
 
         if (t->pluginList.findFirstPluginOfType<te::VolumeAndPanPlugin>() == nullptr)
             if (auto v = edit->getPluginCache().createNewPlugin (te::VolumeAndPanPlugin::xmlTypeName, {}))
@@ -701,6 +735,40 @@ void Project::completeTracks()
         if (t->pluginList.findFirstPluginOfType<te::LevelMeterPlugin>() == nullptr)
             if (auto m = edit->getPluginCache().createNewPlugin (te::LevelMeterPlugin::xmlTypeName, {}))
                 t->pluginList.insertPlugin (m, -1, nullptr);
+
+        // A voice track from the web's song templates: ready to sing into
+        if (kind == TrackKind::audio && t->state.hasProperty ("impVocalChain"))
+        {
+            t->state.removeProperty ("impVocalChain", nullptr);
+            VocalChains::apply (*this, *t, VocalChains::Style::pop);
+        }
+    }
+
+    // The web's reverb sends: one reverb return, like the templates make
+    juce::Array<std::pair<te::AudioTrack*, float>> webSends;
+    for (auto t : getTracks())
+        if (t->state.hasProperty ("impReverbSend"))
+        {
+            webSends.add ({ t, (float) t->state.getProperty ("impReverbSend") });
+            t->state.removeProperty ("impReverbSend", nullptr);
+        }
+    if (! webSends.isEmpty())
+    {
+        auto ret = getReturnTracks().isEmpty() ? addReturnTrack (ImpReverbPlugin::xmlTypeName, "Reverb") : getReturnTracks().getFirst();
+        if (const int bus = ret != nullptr ? getReturnBus (*ret) : -1; bus >= 0)
+            for (auto& [t, db] : webSends)
+                setSendDb (*t, bus, db);
+    }
+
+    // The web's master: the limiter's push and ceiling, and what "Masterizar" chose there
+    if (auto lite = edit->state.getProperty ("impLiteMaster").toString(); lite.isNotEmpty())
+    {
+        edit->state.removeProperty ("impLiteMaster", nullptr);
+        auto v = juce::StringArray::fromTokens (lite, ";", {});
+        auto at = [&v] (int i, float fallback) { return i < v.size() ? v[i].getFloatValue() : fallback; };
+        if (getMasterLimiter() == nullptr)
+            setMasterLimiterEnabled (true);
+        Mastering::applySettings (*this, at (0, 0.0f) > 0.5f, at (1, 0.0f), at (2, 0.0f), at (3, 0.0f), at (4, 0.0f), at (5, -0.3f));
     }
 }
 

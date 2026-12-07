@@ -20,6 +20,11 @@ namespace imp
         };
 
         juce::Result master (Project&, const Loudness::Target&, Report* = nullptr);
+
+        /** Puts settings chosen elsewhere (the web version) on the master: the shelves and the glue
+            compressor when mastered, and the limiter's push (dB, negative turns down) and ceiling. */
+        void applySettings (Project&, bool mastered, float lowShelfDb, float highShelfDb, float compThresholdDb,
+                            float pushDb, float ceilingDb);
         void remove (Project&);
         bool isMastered (Project&);
         bool isMasteringPlugin (te::Plugin&);

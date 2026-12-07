@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<EDIT appVersion="Imp LITE" projectID="0/1" impLoudnessTarget="0" impLiteMaster="1;1;-0.5;-14;6;-1">
+  <TRANSPORT loopPoint1="0" loopPoint2="10" looping="1"/>
+  <TEMPOSEQUENCE>
+    <TEMPO startBeat="0.0" bpm="96" curve="1.0"/>
+    <TIMESIG numerator="4" denominator="4" startBeat="0.0"/>
+  </TEMPOSEQUENCE>
+  <TRACK id="2000" name="Bateria" impKind="drums" colour="ffff7a59" impKit="acustico">
+    <PLUGIN type="volume" id="2001" enabled="1" volume="0.740818"/>
+    <STEPCLIP name="Padrão" start="0" length="10" offset="0.0" id="2002" sequence="0" loopStartBeats="0.0" loopLengthBeats="4">
+      <CHANNELS>
+        <CHANNEL channel="1" note="36" velocity="96" name="Bumbo"/>
+        <CHANNEL channel="1" note="38" velocity="96" name="Caixa"/>
+        <CHANNEL channel="1" note="39" velocity="96" name="Palmas"/>
+        <CHANNEL channel="1" note="42" velocity="96" name="Chimbal"/>
+        <CHANNEL channel="1" note="46" velocity="96" name="Chimbal aberto"/>
+        <CHANNEL channel="1" note="45" velocity="96" name="Tom"/>
+        <CHANNEL channel="1" note="37" velocity="96" name="Aro"/>
+        <CHANNEL channel="1" note="49" velocity="96" name="Prato"/>
+      </CHANNELS>
+      <PATTERNS>
+        <PATTERN numNotes="16" noteLength="0.25">
+          <CHANNEL pattern="100000101000001" velocities="110 127 127 127 127 127 110 127 110 127 127 127 127 127 110 127"/>
+          <CHANNEL pattern="1000000010000" velocities="127 127 127 127 110 127 127 127 127 127 127 127 110 127 127 127"/>
+          <CHANNEL/>
+          <CHANNEL pattern="1111111111111111" velocities="110 65 110 65 110 65 110 65 110 65 110 65 110 65 110 65"/>
+          <CHANNEL pattern="100000001000000" velocities="127 127 127 127 127 127 65 127 127 127 127 127 127 127 65 127"/>
+          <CHANNEL/>
+          <CHANNEL/>
+          <CHANNEL pattern="1" velocities="110 127 127 127 127 127 127 127 127 127 127 127 127 127 127 127"/>
+        </PATTERN>
+      </PATTERNS>
+    </STEPCLIP>
+  </TRACK>
+  <TRACK id="2003" name="Violão" impKind="instrument" colour="ff4fc3f7" impInstrument="violao" impReverbSend="-16">
+    <PLUGIN type="volume" id="2004" enabled="1" volume="0.740818"/>
+    <MIDICLIP name="MIDI" start="0" length="10" offset="0.0" id="2005" sync="0" speed="1.0">
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="47" b="0" l="0.45" v="105" c="0"/>
+        <NOTE p="50" b="0.02" l="0.45" v="105" c="0"/>
+        <NOTE p="55" b="0.04" l="0.45" v="105" c="0"/>
+        <NOTE p="47" b="0.5" l="0.25" v="70" c="0"/>
+        <NOTE p="50" b="0.52" l="0.25" v="70" c="0"/>
+        <NOTE p="55" b="0.54" l="0.25" v="70" c="0"/>
+        <NOTE p="47" b="1" l="0.45" v="95" c="0"/>
+        <NOTE p="50" b="1.02" l="0.45" v="95" c="0"/>
+        <NOTE p="55" b="1.04" l="0.45" v="95" c="0"/>
+        <NOTE p="47" b="1.5" l="0.25" v="70" c="0"/>
+        <NOTE p="50" b="1.52" l="0.25" v="70" c="0"/>
+        <NOTE p="55" b="1.54" l="0.25" v="70" c="0"/>
+        <NOTE p="47" b="2" l="0.45" v="100" c="0"/>
+        <NOTE p="50" b="2.02" l="0.45" v="100" c="0"/>
+        <NOTE p="55" b="2.04" l="0.45" v="100" c="0"/>
+        <NOTE p="47" b="2.5" l="0.25" v="70" c="0"/>
+        <NOTE p="50" b="2.52" l="0.25" v="70" c="0"/>
+        <NOTE p="55" b="2.54" l="0.25" v="70" c="0"/>
+        <NOTE p="47" b="3" l="0.45" v="95" c="0"/>
+        <NOTE p="50" b="3.02" l="0.45" v="95" c="0"/>
+        <NOTE p="55" b="3.04" l="0.45" v="95" c="0"/>
+        <NOTE p="47" b="3.5" l="0.25" v="75" c="0"/>
+        <NOTE p="50" b="3.52" l="0.25" v="75" c="0"/>
+        <NOTE p="55" b="3.54" l="0.25" v="75" c="0"/>
+        <NOTE p="45" b="4" l="0.45" v="105" c="0"/>
+        <NOTE p="50" b="4.02" l="0.45" v="105" c="0"/>
+        <NOTE p="54" b="4.04" l="0.45" v="105" c="0"/>
+        <NOTE p="45" b="4.5" l="0.25" v="70" c="0"/>
+        <NOTE p="50" b="4.52" l="0.25" v="70" c="0"/>
+        <NOTE p="54" b="4.54" l="0.25" v="70" c="0"/>
+        <NOTE p="45" b="5" l="0.45" v="95" c="0"/>
+        <NOTE p="50" b="5.02" l="0.45" v="95" c="0"/>
+        <NOTE p="54" b="5.04" l="0.45" v="95" c="0"/>
+        <NOTE p="45" b="5.5" l="0.25" v="70" c="0"/>
+        <NOTE p="50" b="5.52" l="0.25" v="70" c="0"/>
+        <NOTE p="54" b="5.54" l="0.25" v="70" c="0"/>
+        <NOTE p="45" b="6" l="0.45" v="100" c="0"/>
+        <NOTE p="50" b="6.02" l="0.45" v="100" c="0"/>
+        <NOTE p="54" b="6.04" l="0.45" v="100" c="0"/>
+        <NOTE p="45" b="6.5" l="0.25" v="70" c="0"/>
+        <NOTE p="50" b="6.52" l="0.25" v="70" c="0"/>
+        <NOTE p="54" b="6.54" l="0.25" v="70" c="0"/>
+        <NOTE p="45" b="7" l="0.45" v="95" c="0"/>
+        <NOTE p="50" b="7.02" l="0.45" v="95" c="0"/>
+        <NOTE p="54" b="7.04" l="0.45" v="95" c="0"/>
+        <NOTE p="45" b="7.5" l="0.25" v="75" c="0"/>
+        <NOTE p="50" b="7.52" l="0.25" v="75" c="0"/>
+        <NOTE p="54" b="7.54" l="0.25" v="75" c="0"/>
+        <NOTE p="47" b="8" l="0.45" v="105" c="0"/>
+        <NOTE p="52" b="8.02" l="0.45" v="105" c="0"/>
+        <NOTE p="55" b="8.04" l="0.45" v="105" c="0"/>
+        <NOTE p="47" b="8.5" l="0.25" v="70" c="0"/>
+        <NOTE p="52" b="8.52" l="0.25" v="70" c="0"/>
+        <NOTE p="55" b="8.54" l="0.25" v="70" c="0"/>
+        <NOTE p="47" b="9" l="0.45" v="95" c="0"/>
+        <NOTE p="52" b="9.02" l="0.45" v="95" c="0"/>
+        <NOTE p="55" b="9.04" l="0.45" v="95" c="0"/>
+        <NOTE p="47" b="9.5" l="0.25" v="70" c="0"/>
+        <NOTE p="52" b="9.52" l="0.25" v="70" c="0"/>
+        <NOTE p="55" b="9.54" l="0.25" v="70" c="0"/>
+        <NOTE p="47" b="10" l="0.45" v="100" c="0"/>
+        <NOTE p="52" b="10.02" l="0.45" v="100" c="0"/>
+        <NOTE p="55" b="10.04" l="0.45" v="100" c="0"/>
+        <NOTE p="47" b="10.5" l="0.25" v="70" c="0"/>
+        <NOTE p="52" b="10.52" l="0.25" v="70" c="0"/>
+        <NOTE p="55" b="10.54" l="0.25" v="70" c="0"/>
+        <NOTE p="47" b="11" l="0.45" v="95" c="0"/>
+        <NOTE p="52" b="11.02" l="0.45" v="95" c="0"/>
+        <NOTE p="55" b="11.04" l="0.45" v="95" c="0"/>
+        <NOTE p="47" b="11.5" l="0.25" v="75" c="0"/>
+        <NOTE p="52" b="11.52" l="0.25" v="75" c="0"/>
+        <NOTE p="55" b="11.54" l="0.25" v="75" c="0"/>
+        <NOTE p="48" b="12" l="0.45" v="105" c="0"/>
+        <NOTE p="52" b="12.02" l="0.45" v="105" c="0"/>
+        <NOTE p="55" b="12.04" l="0.45" v="105" c="0"/>
+        <NOTE p="48" b="12.5" l="0.25" v="70" c="0"/>
+        <NOTE p="52" b="12.52" l="0.25" v="70" c="0"/>
+        <NOTE p="55" b="12.54" l="0.25" v="70" c="0"/>
+        <NOTE p="48" b="13" l="0.45" v="95" c="0"/>
+        <NOTE p="52" b="13.02" l="0.45" v="95" c="0"/>
+        <NOTE p="55" b="13.04" l="0.45" v="95" c="0"/>
+        <NOTE p="48" b="13.5" l="0.25" v="70" c="0"/>
+        <NOTE p="52" b="13.52" l="0.25" v="70" c="0"/>
+        <NOTE p="55" b="13.54" l="0.25" v="70" c="0"/>
+        <NOTE p="48" b="14" l="0.45" v="100" c="0"/>
+        <NOTE p="52" b="14.02" l="0.45" v="100" c="0"/>
+        <NOTE p="55" b="14.04" l="0.45" v="100" c="0"/>
+        <NOTE p="48" b="14.5" l="0.25" v="70" c="0"/>
+        <NOTE p="52" b="14.52" l="0.25" v="70" c="0"/>
+        <NOTE p="55" b="14.54" l="0.25" v="70" c="0"/>
+        <NOTE p="48" b="15" l="0.45" v="95" c="0"/>
+        <NOTE p="52" b="15.02" l="0.45" v="95" c="0"/>
+        <NOTE p="55" b="15.04" l="0.45" v="95" c="0"/>
+        <NOTE p="48" b="15.5" l="0.25" v="75" c="0"/>
+        <NOTE p="52" b="15.52" l="0.25" v="75" c="0"/>
+        <NOTE p="55" b="15.54" l="0.25" v="75" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+  </TRACK>
+  <TRACK id="2006" name="Sanfona" impKind="instrument" colour="ff9ccc65" impInstrument="sanfona" impReverbSend="-12">
+    <PLUGIN type="volume" id="2007" enabled="1" volume="0.548812"/>
+    <MIDICLIP name="MIDI" start="0" length="10" offset="0.0" id="2008" sync="0" speed="1.0">
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="79" b="0" l="0.45" v="85" c="0"/>
+        <NOTE p="74" b="1" l="0.45" v="85" c="0"/>
+        <NOTE p="79" b="1.5" l="0.45" v="73" c="0"/>
+        <NOTE p="83" b="2" l="0.45" v="85" c="0"/>
+        <NOTE p="79" b="3" l="0.45" v="85" c="0"/>
+        <NOTE p="74" b="4" l="0.45" v="85" c="0"/>
+        <NOTE p="69" b="5" l="0.45" v="85" c="0"/>
+        <NOTE p="74" b="5.5" l="0.45" v="73" c="0"/>
+        <NOTE p="78" b="6" l="0.45" v="85" c="0"/>
+        <NOTE p="79" b="8" l="0.45" v="85" c="0"/>
+        <NOTE p="76" b="9" l="0.45" v="85" c="0"/>
+        <NOTE p="79" b="9.5" l="0.45" v="73" c="0"/>
+        <NOTE p="83" b="10" l="0.45" v="85" c="0"/>
+        <NOTE p="79" b="11" l="0.45" v="85" c="0"/>
+        <NOTE p="76" b="12" l="0.45" v="85" c="0"/>
+        <NOTE p="72" b="13" l="0.45" v="85" c="0"/>
+        <NOTE p="76" b="13.5" l="0.45" v="73" c="0"/>
+        <NOTE p="79" b="14" l="0.45" v="85" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+  </TRACK>
+  <TRACK id="2009" name="Baixo" impKind="instrument" colour="ffffca28" impInstrument="baixo">
+    <PLUGIN type="volume" id="2010" enabled="1" volume="0.740818"/>
+    <MIDICLIP name="MIDI" start="0" length="10" offset="0.0" id="2011" sync="0" speed="1.0">
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="43" b="0" l="1.4" v="100" c="0"/>
+        <NOTE p="50" b="1.5" l="0.45" v="80" c="0"/>
+        <NOTE p="43" b="2" l="1.4" v="95" c="0"/>
+        <NOTE p="50" b="3.5" l="0.45" v="80" c="0"/>
+        <NOTE p="38" b="4" l="1.4" v="100" c="0"/>
+        <NOTE p="45" b="5.5" l="0.45" v="80" c="0"/>
+        <NOTE p="38" b="6" l="1.4" v="95" c="0"/>
+        <NOTE p="45" b="7.5" l="0.45" v="80" c="0"/>
+        <NOTE p="40" b="8" l="1.4" v="100" c="0"/>
+        <NOTE p="47" b="9.5" l="0.45" v="80" c="0"/>
+        <NOTE p="40" b="10" l="1.4" v="95" c="0"/>
+        <NOTE p="47" b="11.5" l="0.45" v="80" c="0"/>
+        <NOTE p="36" b="12" l="1.4" v="100" c="0"/>
+        <NOTE p="43" b="13.5" l="0.45" v="80" c="0"/>
+        <NOTE p="36" b="14" l="1.4" v="95" c="0"/>
+        <NOTE p="43" b="15.5" l="0.45" v="80" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+  </TRACK>
+  <TRACK id="2012" name="Voz" impKind="audio" colour="ffba68c8" impReverbSend="-11" impVocalChain="pop">
+    <PLUGIN type="volume" id="2013" enabled="1" volume="0.740818"/>
+  </TRACK>
+</EDIT>

@@ -406,7 +406,7 @@ void create (Project& p, Kind kind, int variant)
     if (kind == Kind::empty) p.setBpm (120.0);
     if (kind == Kind::beat || kind == Kind::song)
     {
-        p.setLoopRangeBars (1, 4);   // play the four bars around and around
+        p.setLoopRangeBars (0, 4);   // play the four bars around and around (bars count from 0)
         p.setLooping (true);
     }
     p.getUndoManager().clearUndoHistory();

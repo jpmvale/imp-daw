@@ -128,7 +128,7 @@ web         Imp LITE: a versão do navegador (TypeScript, Vite, Web Audio)
 
 ## Imp LITE (no navegador)
 
-A pasta `web/` tem uma versão leve do Imp que roda no navegador, sem instalar nada: linha do tempo, step sequencer, piano roll, sintetizador com 14 dos presets, bateria, loop, desfazer e exportar WAV. Ela abre e salva arquivos `.impdaw`: um projeto começado no navegador abre no app completo (que completa os instrumentos, o kit e os faders) e vice-versa (clipes de áudio só tocam no app).
+A pasta `web/` tem uma versão leve do Imp que roda no navegador, sem instalar nada: a mesma tela de boas-vindas com os 10 estilos, os 25 instrumentos do Imp (gerados no próprio navegador), os 26 presets do sintetizador, os 4 kits e os 12 grooves, acordes no piano roll, reverb, aba Master (loudness em LUFS, espectro e Masterizar) e exportação em WAV mirando uma meta de loudness. Ela abre e salva arquivos `.impdaw`: um projeto começado no navegador abre no app completo com os mesmos instrumentos, kit, envios de reverb, loop e master, e vice-versa. Gravar voz, editar afinação e clipes de áudio ficam no app.
 
 ```bash
 cd web

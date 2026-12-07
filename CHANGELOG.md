@@ -28,7 +28,9 @@
 - **Fatiar loops em pads**, clipe mudo e exportação sem vazamento de clipes mudos.
 
 ### Web
-- **Imp LITE**: uma versão leve que roda no navegador (https://jpmvale.github.io/imp-daw/) e abre e salva os mesmos arquivos `.impdaw`.
+- **Imp LITE** (https://jpmvale.github.io/imp-daw/) agora acompanha o app: tela de boas-vindas com os 10 estilos, os 25 instrumentos do Imp gerados no navegador, os 26 presets, os 4 kits, grooves, acordes, reverb, aba Master com Masterizar e exportação na meta de loudness. Os volumes batem com os do app.
+- Um projeto feito no navegador abre no app com os mesmos instrumentos, kit, voz, envios de reverb, loop e master.
+
 
 ## v0.1.0
 
