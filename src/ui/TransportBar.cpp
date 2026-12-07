@@ -3,6 +3,7 @@
 #include "ui/Strings.h"
 #include "model/Session.h"
 #include "model/Timeline.h"
+#include "model/LinkSync.h"
 
 namespace imp
 {
@@ -20,9 +21,19 @@ TransportBar::TransportBar (AppState& s) : state (s)
     recordButton.setConnectedEdges (juce::Button::ConnectedOnRight);
     recordMenuButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
-    for (auto* b : { &toStartButton, &playButton, &stopButton, &recordButton, &recordMenuButton, &loopButton, &punchButton,
+    for (auto* b : { &toStartButton, &playButton, &stopButton, &recordButton, &recordMenuButton, static_cast<juce::TextButton*> (&linkButton), &loopButton, &punchButton,
                      &metronomeButton, &settingsButton })
         addAndMakeVisible (b);
+
+    linkButton.setTooltip ("Ableton Link: tocar no mesmo andamento e na mesma batida que outros apps e aparelhos na sua rede (Live, Bitwig, apps de celular, outro Imp). Botão direito: opções"_u);
+    linkButton.setColour (juce::TextButton::buttonOnColourId, Colours::accentBlue);
+    linkButton.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+    linkButton.onClick = [this]
+    {
+        if (state.link != nullptr) state.link->setEnabled (! state.link->isEnabled());
+        updateLinkButton();
+    };
+    linkButton.onRightClick = [this] { showLinkMenu(); };
 
     toStartButton.setTooltip ("Voltar ao início (Home)"_u);
     playButton.setTooltip ("Tocar / pausar (Espaço)"_u);
@@ -57,13 +68,14 @@ TransportBar::TransportBar (AppState& s) : state (s)
     playButton.onClick = [this]
     {
         auto& t = state.project.getTransport();
-        if (t.isPlaying()) { t.stop (false, false); Session::stopAll (state.edit()); }
-        else               t.play (false);
+        auto play = [this] (bool on) { if (state.link != nullptr) state.link->setPlaying (on); else if (on) state.project.getTransport().play (false); else state.project.getTransport().stop (false, false); };
+        if (t.isPlaying()) { play (false); Session::stopAll (state.edit()); }
+        else               play (true);
     };
     stopButton.onClick = [this]
     {
         auto& t = state.project.getTransport();
-        if (t.isPlaying()) t.stop (false, false);
+        if (t.isPlaying()) { if (state.link != nullptr) state.link->setPlaying (false); else t.stop (false, false); }
         else               t.setPosition (te::TimePosition());
         Session::stopAll (state.edit());
     };
@@ -89,7 +101,10 @@ TransportBar::TransportBar (AppState& s) : state (s)
         auto& edit = state.edit();
         auto& ts = edit.tempoSequence;
         if (ts.getNumTempos() <= 1)
-            state.project.setBpm (bpmSlider.getValue());
+        {
+            if (state.link != nullptr) state.link->setBpm (bpmSlider.getValue());   // with Link on, everyone follows
+            else                       state.project.setBpm (bpmSlider.getValue());
+        }
         else
             ts.getTempoAt (state.project.getTransport().getPosition()).setBpm (bpmSlider.getValue());
     };
@@ -138,6 +153,33 @@ void TransportBar::updateButtons()
     sessionViewButton.setToggleState (state.isSessionShowing(), juce::dontSendNotification);
 }
 
+void TransportBar::updateLinkButton()
+{
+    auto link = state.link;
+    const bool on = link != nullptr && link->isEnabled();
+    const int peers = on ? link->getNumPeers() : 0;
+    linkButton.setToggleState (on, juce::dontSendNotification);
+    const juce::String text = peers > 0 ? "Link " + juce::String (peers) : juce::String ("Link");
+    if (linkButton.getButtonText() != text)
+        linkButton.setButtonText (text);
+}
+
+void TransportBar::showLinkMenu()
+{
+    auto link = state.link;
+    if (link == nullptr) return;
+    juce::PopupMenu m;
+    m.addSectionHeader ("Ableton Link");
+    m.addItem ("Ligado"_u, true, link->isEnabled(), [this, link] { link->setEnabled (! link->isEnabled()); updateLinkButton(); });
+    m.addItem ("Play e stop juntos com os outros"_u, true, link->isStartStopSync(), [link] { link->setStartStopSync (! link->isStartStopSync()); });
+    m.addSeparator();
+    const int peers = link->getNumPeers();
+    m.addItem (! link->isEnabled() ? juce::String ("Desligado")
+               : peers == 0 ? "Procurando outros apps na rede..."_u
+               : (peers == 1 ? juce::String ("1 app conectado") : juce::String (peers) + " apps conectados"), false, false, nullptr);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&linkButton));
+}
+
 void TransportBar::showRecordMenu()
 {
     using Mode = Project::LoopRecordMode;
@@ -176,6 +218,7 @@ void TransportBar::timerCallback()
     metronomeButton.setToggleState (state.project.isMetronomeOn(), juce::dontSendNotification);
     nameLabel.setText (state.project.getName() + (state.edit().hasChangedSinceSaved() ? " *" : ""), juce::dontSendNotification);
     updateButtons();
+    updateLinkButton();
 }
 
 void TransportBar::paint (juce::Graphics& g)
@@ -214,6 +257,7 @@ void TransportBar::resized()
     button (bpmLabel, 36);
     button (bpmSlider, 110);
     r.removeFromLeft (8);
+    button (linkButton, 58);
     loopButton.setBounds (r.removeFromLeft (52));
     r.removeFromLeft (2);
     button (punchButton, 60);

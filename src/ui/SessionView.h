@@ -74,7 +74,7 @@ namespace imp
         AppState& state;
         SessionGrid grid;
         juce::Viewport viewport;
-        juce::Label quantLabel;
+        juce::Label quantLabel, controllerLabel;
         juce::ComboBox quantBox;
         juce::TextButton addSceneButton, stopAllButton, backButton;
         TreeWatcher watcher;

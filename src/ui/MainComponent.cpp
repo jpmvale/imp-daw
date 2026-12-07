@@ -16,15 +16,21 @@ namespace imp
 MainComponent::MainComponent (te::Engine& e, Project& p) : engine (e), project (p)
 {
     setWantsKeyboardFocus (true);
+    link = std::make_unique<LinkSync> (project);
+    link->load (LinkSync::getDefaultSettingsFile());
+    controllers = std::make_unique<ControllerHub> (project);
+
     project.onEditChanged = [this]
     {
         // Building the views touches the Edit (MIDI routing, slots): that is not a change of the user's
         const bool wasClean = ! project.getEdit().hasChangedSinceSaved();
+        link->editChanged();
+        controllers->editChanged();
         buildViews();
         if (wasClean)
             project.getEdit().resetChangedStatus();
     };
-    project.onEditAboutToChange = [this] { releaseViews(); };
+    project.onEditAboutToChange = [this] { releaseViews(); link->editAboutToChange(); controllers->editAboutToChange(); };
     engine.getDeviceManager().addChangeListener (this);
 
     // Split between the arrangement (top) and the editors (bottom)
@@ -148,6 +154,8 @@ MainComponent::~MainComponent()
     project.onEditAboutToChange = nullptr;
     releaseViews();
     state = nullptr;
+    controllers = nullptr;
+    link = nullptr;
 }
 
 void MainComponent::releaseViews()
@@ -168,6 +176,8 @@ void MainComponent::buildViews()
     releaseViews();
 
     state = std::make_unique<AppState> (project);
+    state->link = link.get();
+    state->controllers = controllers.get();
 
     transport = std::make_unique<TransportBar> (*state);
     transport->onSettings = [this] { showAudioSettings(); };
@@ -428,8 +438,8 @@ bool MainComponent::runCommand (const juce::String& id)
 
     if (id == "play")
     {
-        if (t.isPlaying()) { t.stop (false, false); Session::stopAll (edit); }
-        else               t.play (false);
+        if (t.isPlaying()) { link->setPlaying (false); Session::stopAll (edit); }
+        else               link->setPlaying (true);
     }
     else if (id == "toStart")    t.setPosition (te::TimePosition());
     else if (id == "record")     { if (t.isRecording()) t.stop (false, false); else t.record (false, true); }

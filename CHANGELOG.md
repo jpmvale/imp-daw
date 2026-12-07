@@ -2,6 +2,10 @@
 
 ## Próxima versão
 
+### Tocar com outros
+- **Ableton Link**: botão Link na barra. Andamento, batida e play/stop junto com outros apps e aparelhos na rede (Live, Bitwig, apps de celular, outro Imp).
+- **Launchpad e Push**: Launchpad X, Mini MK3 e Pro MK3 e Push 2 e 3 viram lançadores de clipes da Session View, com os pads na cor da faixa, cenas, setas e o quadro do controlador desenhado na tela.
+
 ### Sons
 - **Wavetable**: sintetizador de tabelas de onda com dois osciladores, 8 tabelas do Imp (ou qualquer WAV de wavetable), uníssono de até 7 vozes, filtro com envelope, LFO na posição da tabela e 9 presets. Sem aliasing nas notas agudas.
 - **Granular**: sintetizador de grãos que toca qualquer som (ou um instrumento do Imp) como uma nuvem: posição, espalhar, tamanho, densidade, andar pelo som ou congelar, variação de tom e grãos ao contrário. 6 presets.

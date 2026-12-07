@@ -12,6 +12,8 @@ namespace imp
         explicit AppState (Project& p) : project (p) {}
 
         Project& project;
+        class LinkSync* link = nullptr;   // Ableton Link (owned by the main window)
+        class ControllerHub* controllers = nullptr;   // Launchpad / Push (owned by the main window)
 
         te::Edit& edit() const                   { return project.getEdit(); }
 

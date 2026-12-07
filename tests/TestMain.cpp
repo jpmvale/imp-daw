@@ -31,6 +31,8 @@
 #include "model/StemSeparator.h"
 #include "model/WavetableSynth.h"
 #include "model/GranularSynth.h"
+#include "model/LinkSync.h"
+#include "model/PadController.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -449,6 +451,182 @@ namespace
             check (names.size() == 6 && bad.isEmpty(), "presets do Granular tocam: " + bad.joinIntoString (", "));
         }
         tmp.deleteRecursively();
+    }
+
+    void testLink (te::Engine& engine)
+    {
+        std::cout << "Ableton Link" << std::endl;
+        imp::Project a (engine), b (engine);
+        a.createNew (false);
+        b.createNew (false);
+        a.setBpm (120.0);
+        b.setBpm (90.0);
+        imp::LinkSync linkA (a), linkB (b);
+        check (! linkA.isEnabled() && linkA.getNumPeers() == 0, "Link comeca desligado");
+
+        auto pump = [] (std::function<bool()> done, int ms)
+        {
+            for (int waited = 0; waited < ms && ! done(); waited += 50)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+            return done();
+        };
+
+        linkA.setEnabled (true);
+        linkB.setEnabled (true);
+        check (linkA.isEnabled() && a.getEdit().getAbletonLink().isEnabled(), "Link liga");
+        if (! pump ([&] { return linkA.getNumPeers() >= 1 && linkB.getNumPeers() >= 1; }, 10000))
+        {
+            std::cout << "  (sem rede para o Link aqui: so ligar e desligar testado)" << std::endl;
+        }
+        else
+        {
+            check (true, "dois Imps se acham pelo Link");
+            // The one that joined adopts the session tempo; then any change goes to both
+            pump ([&] { return std::abs (a.getBpm() - b.getBpm()) < 0.01; }, 3000);
+            check (std::abs (a.getBpm() - b.getBpm()) < 0.01, "entrar na sessao pega o andamento dela (" + juce::String (a.getBpm()) + " / " + juce::String (b.getBpm()) + ")");
+            linkA.setBpm (97.0);
+            check (pump ([&] { return std::abs (b.getBpm() - 97.0) < 0.01; }, 3000), "mudar o andamento num muda no outro (" + juce::String (b.getBpm()) + ")");
+            linkB.setBpm (133.0);
+            check (pump ([&] { return std::abs (a.getBpm() - 133.0) < 0.01; }, 3000), "e no outro sentido (" + juce::String (a.getBpm()) + ")");
+            check (linkA.getSessionTempo().has_value() && std::abs (*linkA.getSessionTempo() - 133.0) < 0.01, "andamento da sessao");
+
+            // A new project keeps Link on and stays in the session
+            b.createNew (false);
+            linkB.editChanged();
+            check (linkB.isEnabled() && b.getEdit().getAbletonLink().isEnabled(), "Link continua ligado num projeto novo");
+            check (pump ([&] { return std::abs (b.getBpm() - 133.0) < 0.01; }, 4000), "projeto novo entra no andamento da sessao (" + juce::String (b.getBpm()) + ")");
+        }
+
+        linkB.setEnabled (false);
+        check (pump ([&] { return linkA.getNumPeers() == 0; }, 5000) || linkA.getNumPeers() == 0, "desligar sai da sessao");
+        linkA.setBpm (101.0);
+        check (std::abs (a.getBpm() - 101.0) < 0.01 && std::abs (b.getBpm() - 101.0) > 0.01, "desligado, o andamento e so seu");
+
+        // The choice is remembered
+        auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-link-test.xml");
+        linkA.settingsFile = f;
+        linkA.setStartStopSync (false);
+        auto xml = juce::parseXML (f);
+        check (xml != nullptr && xml->getBoolAttribute ("enabled") && ! xml->getBoolAttribute ("startStop", true), "Link lembra a escolha");
+        imp::LinkSync linkC (a);
+        linkC.load (f);
+        check (linkC.isEnabled() && ! linkC.isStartStopSync(), "Link volta ligado ao abrir o Imp");
+        linkC.setEnabled (false);
+        linkA.setEnabled (false);
+        f.deleteFile();
+    }
+
+    void testPadControllers (te::Engine& engine)
+    {
+        std::cout << "Launchpad e Push" << std::endl;
+        using PC = imp::PadController;
+        check (PC::detect ("LPX MIDI") == PC::Model::launchpadX && PC::detect ("Launchpad X LPX MIDI In") == PC::Model::launchpadX
+               && ! PC::detect ("LPX DAW").has_value() && ! PC::detect ("Launchpad X LPX DAW Out").has_value(), "acha o Launchpad X pela porta MIDI");
+        check (PC::detect ("LPMiniMK3 MIDI") == PC::Model::launchpadMiniMk3 && PC::detect ("Launchpad Pro MK3 LPProMK3 MIDI") == PC::Model::launchpadProMk3,
+               "acha o Mini MK3 e o Pro MK3");
+        check (PC::detect ("Ableton Push 2 User Port") == PC::Model::push2 && ! PC::detect ("Ableton Push 2 Live Port").has_value()
+               && PC::detect ("Ableton Push 3") == PC::Model::push3, "acha o Push pela porta do usuario");
+        check (! PC::detect ("Arturia KeyStep").has_value() && ! PC::detect ("Teclado do Imp").has_value(), "teclados comuns continuam tocando as faixas");
+
+        imp::Project p (engine);
+        p.createNew (false);
+        p.addInstrumentTrack ("Teclas");
+        p.addDrumTrack ("Bateria");
+        imp::Session::ensureSlots (p.getEdit());
+        auto tracks = p.getTracks();
+        juce::Array<te::AudioTrack*> columns;
+        for (auto t : tracks) if (imp::getTrackKind (*t) != imp::TrackKind::returnBus) columns.add (t);
+        check (columns.size() >= 2, "projeto com duas faixas");
+        if (columns.size() < 2) return;
+        auto c00 = imp::Session::createClip (p, *columns[0], 0);
+        auto c12 = imp::Session::createClip (p, *columns[1], 2);
+        check (c00 != nullptr && c12 != nullptr, "clipes na Session View");
+
+        std::vector<juce::MidiMessage> sent;
+        auto sysexHas = [] (const juce::MidiMessage& m, std::vector<int> bytes)
+        {
+            if (! m.isSysEx()) return false;
+            auto d = m.getSysExData();
+            const int n = m.getSysExDataSize();
+            for (int i = 0; i + (int) bytes.size() <= n; ++i)
+                if (std::equal (bytes.begin(), bytes.end(), d + i, [] (int a, juce::uint8 b) { return a == (int) b; })) return true;
+            return false;
+        };
+
+        // Launchpad X: programmer mode, then the lights
+        {
+            PC pad (PC::Model::launchpadX, p, [&] (const juce::MidiMessage& m) { sent.push_back (m); });
+            check (pad.padNote (0, 0) == 81 && pad.padNote (7, 7) == 18 && pad.padNote (1, 2) == 62 && pad.sceneButton (0) == 89 && pad.sceneButton (7) == 19,
+                   "grade do Launchpad (81 no canto de cima)");
+            check (pad.padFromNote (62) == std::make_pair (1, 2) && ! pad.padFromNote (19).has_value() && ! pad.padFromNote (91).has_value(), "nota para pad");
+            pad.start();
+            check (! sent.empty() && sysexHas (sent[0], { 0x00, 0x20, 0x29, 0x02, 0x0C, 0x0E, 0x01 }), "liga o modo programador");
+            auto colour = columns[0]->getColour();
+            bool lit = false, otherOff = false;
+            for (auto& m : sent)
+            {
+                lit = lit || sysexHas (m, { 0x03, 0x03, 81, colour.getRed() >> 1, colour.getGreen() >> 1, colour.getBlue() >> 1 });
+                otherOff = otherOff || sysexHas (m, { 0x03, 0x00, 71, 0 });
+            }
+            check (lit, "pad do clipe acende na cor da faixa");
+            check (otherOff, "slot vazio fica apagado");
+            check (pad.getPadLight (0, 0) == PC::Light::colour && pad.getPadLight (1, 2) == PC::Light::colour && pad.getPadLight (1, 0) == PC::Light::off,
+                   "luzes certas para cada slot");
+
+            sent.clear();
+            pad.refresh();
+            check (sent.empty(), "nada muda, nada e enviado");
+
+            // Press the clip: it waits for the bar (or plays)
+            check (pad.handleIncoming (juce::MidiMessage::noteOn (1, 81, (juce::uint8) 100)), "apertar o pad");
+            const auto light = pad.getPadLight (0, 0);
+            check (light == PC::Light::queued || light == PC::Light::playing, "o clipe foi lancado");
+            bool animated = false;
+            for (auto& m : sent) animated = animated || sysexHas (m, { 0x03, 0x01, 81 }) || sysexHas (m, { 0x03, 0x02, 81 });
+            check (animated, "o pad pisca enquanto espera e pulsa tocando");
+
+            // Arrows move the window
+            pad.handleIncoming (juce::MidiMessage::controllerEvent (1, 94, 127));
+            check (pad.getTrackOffset() == 1 && pad.getPadLight (0, 2) == PC::Light::colour, "seta para a direita anda uma faixa");
+            pad.handleIncoming (juce::MidiMessage::controllerEvent (1, 93, 127));
+            pad.handleIncoming (juce::MidiMessage::controllerEvent (1, 92, 127));
+            check (pad.getTrackOffset() == 0 && pad.getSceneOffset() == 1, "setas para a esquerda e para baixo");
+            pad.handleIncoming (juce::MidiMessage::controllerEvent (1, 91, 127));
+
+            // A scene button launches the scene
+            imp::Session::stopAll (p.getEdit());
+            check (pad.handleIncoming (juce::MidiMessage::controllerEvent (1, 79, 127)), "botao de cena");
+            const auto l12 = pad.getPadLight (1, 2);
+            check (pad.getPadLight (1, 1) == PC::Light::off && pad.handleIncoming (juce::MidiMessage::controllerEvent (1, 69, 127))
+                   && (pad.getPadLight (1, 2) == PC::Light::queued || pad.getPadLight (1, 2) == PC::Light::playing), "cena 3 lanca o clipe dela (" + juce::String ((int) l12) + ")");
+
+            sent.clear();
+            pad.stop();
+            bool exitMode = false;
+            for (auto& m : sent) exitMode = exitMode || sysexHas (m, { 0x00, 0x20, 0x29, 0x02, 0x0C, 0x0E, 0x00 });
+            check (exitMode, "devolve o Launchpad ao modo normal");
+        }
+
+        // Push 2: user mode, own palette, notes 36..99
+        imp::Session::stopAll (p.getEdit());
+        sent.clear();
+        {
+            PC pad (PC::Model::push2, p, [&] (const juce::MidiMessage& m) { sent.push_back (m); });
+            check (pad.padNote (0, 0) == 92 && pad.padNote (0, 7) == 36 && pad.padNote (7, 0) == 99 && pad.sceneButton (0) == 43, "grade do Push (36 embaixo a esquerda)");
+            pad.start();
+            check (! sent.empty() && sysexHas (sent[0], { 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x01 }), "liga o modo usuario");
+            bool palette = false, padLit = false;
+            for (auto& m : sent)
+            {
+                palette = palette || sysexHas (m, { 0x00, 0x21, 0x1D, 0x01, 0x01, 0x05 });
+                padLit = padLit || (m.isNoteOn() && m.getNoteNumber() == 92 && m.getVelocity() > 0 && m.getChannel() == 1);
+            }
+            check (palette && padLit, "programa a paleta e acende o pad do clipe");
+            check (pad.handleIncoming (juce::MidiMessage::noteOn (1, 92, (juce::uint8) 90))
+                   && (pad.getPadLight (0, 0) == PC::Light::queued || pad.getPadLight (0, 0) == PC::Light::playing), "pad do Push lanca o clipe");
+            pad.handleIncoming (juce::MidiMessage::controllerEvent (1, 29, 127));
+            check (! imp::Session::isAnyTrackInSession (p.getEdit()) || pad.getPadLight (0, 0) == PC::Light::stopping, "Stop Clip para tudo");
+        }
     }
 
     void testStems (te::Engine& engine)
@@ -3939,11 +4117,17 @@ int main()
             testStems (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "synths")
             testSynths (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "link")
+            testLink (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "pads")
+            testPadControllers (engine);
         else
         {
             runTests (engine);
             testStems (engine);
             testSynths (engine);
+            testLink (engine);
+            testPadControllers (engine);
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;

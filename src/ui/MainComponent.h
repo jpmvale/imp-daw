@@ -1,5 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
+#include "model/LinkSync.h"
+#include "model/Controllers.h"
 #include "model/Shortcuts.h"
 #include "ui/AppState.h"
 #include "model/Exporter.h"
@@ -53,6 +55,8 @@ namespace imp
     private:
         te::Engine& engine;
         Project& project;
+        std::unique_ptr<LinkSync> link;     // outlives the views and follows the project's Edit
+        std::unique_ptr<ControllerHub> controllers;   // Launchpads and Pushes
         std::unique_ptr<AppState> state;
 
         std::unique_ptr<TransportBar> transport;

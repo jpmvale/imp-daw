@@ -1,4 +1,5 @@
 #include "ui/SessionView.h"
+#include "model/Controllers.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Session.h"
@@ -121,6 +122,17 @@ void SessionGrid::paint (juce::Graphics& g)
         paintScene (g, s);
 
     paintStopRow (g);
+
+    // What a Launchpad or Push shows: an 8x8 window, like Live's coloured box
+    if (auto hub = state.controllers)
+        for (auto w : hub->getWindows())
+        {
+            const int lastTrack = std::min (ts.size(), w.x + 8) - 1, lastScene = std::min (numScenes, w.y + 8) - 1;
+            if (lastTrack < w.x || lastScene < w.y) continue;
+            auto box = cellBounds (w.x, w.y).getUnion (cellBounds (lastTrack, lastScene)).expanded (1);
+            g.setColour (Colours::accent.withAlpha (0.9f));
+            g.drawRoundedRectangle (box.toFloat(), 5.0f, 2.0f);
+        }
 
     // Drag target
     if (dragging && dropTarget.area == Area::slot)
@@ -575,6 +587,11 @@ SessionView::SessionView (AppState& s) : state (s), grid (s)
     viewport.setScrollBarsShown (true, true);
     addAndMakeVisible (viewport);
 
+    controllerLabel.setColour (juce::Label::textColourId, Colours::accent);
+    controllerLabel.setJustificationType (juce::Justification::centredRight);
+    controllerLabel.setTooltip ("Os pads lançam os clipes do quadro laranja; as setas do controlador movem o quadro"_u);
+    addAndMakeVisible (controllerLabel);
+
     quantLabel.setText ("Lançar em"_u, juce::dontSendNotification);
     quantLabel.setColour (juce::Label::textColourId, Colours::textDim);
     quantLabel.setJustificationType (juce::Justification::centredRight);
@@ -644,6 +661,18 @@ void SessionView::timerCallback()
     if (! isShowing())
         return;
 
+    juce::String connected;
+    if (auto hub = state.controllers)
+        connected = hub->getConnectedNames().joinIntoString (", ");
+    const auto text = connected.isNotEmpty() ? connected + " conectado" : juce::String();
+    if (controllerLabel.getText() != text)
+    {
+        controllerLabel.setText (text, juce::dontSendNotification);
+        grid.repaint();
+    }
+    if (connected.isNotEmpty())
+        grid.repaint();   // the controller's window moves with its arrows
+
     const bool inSession = Session::isAnyTrackInSession (state.edit());
     if (backButton.isVisible() != inSession)
         backButton.setVisible (inSession);
@@ -671,6 +700,8 @@ void SessionView::resized()
     bar.removeFromLeft (4);
     quantBox.setBounds (bar.removeFromLeft (130));
     backButton.setBounds (bar.removeFromRight (150));
+    bar.removeFromRight (8);
+    controllerLabel.setBounds (bar);
 
     viewport.setBounds (r.reduced (4, 4));
 }

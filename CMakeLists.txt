@@ -19,6 +19,9 @@ set(TE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/tracktion_engine)
 add_subdirectory(${TE_DIR}/modules/juce ${CMAKE_BINARY_DIR}/juce)
 add_subdirectory(${TE_DIR}/modules ${CMAKE_BINARY_DIR}/tracktion)
 
+# Ableton Link (GPLv2+): tempo and beat sync with other apps on the network, through Tracktion
+include(${CMAKE_CURRENT_SOURCE_DIR}/libs/link/AbletonLinkConfig.cmake)
+
 # Stem separation: demucs.cpp (MIT) on Eigen (MPL2), built with its own flags behind a plain API
 file(GLOB IMP_DEMUCS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/libs/demucs/*.cpp)
 add_library(imp_demucs STATIC ${IMP_DEMUCS_SOURCES})
@@ -54,8 +57,11 @@ function(imp_configure target)
         JUCE_WEB_BROWSER=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1
-        TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1)
+        TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1
+        TRACKTION_ENABLE_ABLETON_LINK=1)
     target_link_libraries(${target} PRIVATE
+        Ableton::Link
+        "$<$<PLATFORM_ID:Windows>:ws2_32;iphlpapi;winmm>"
         imp_demucs
         tracktion::tracktion_core
         tracktion::tracktion_engine
@@ -111,6 +117,9 @@ set(CORE_SOURCES
     src/model/ImpSynth.cpp
     src/model/WavetableSynth.cpp
     src/model/GranularSynth.cpp
+    src/model/LinkSync.cpp
+    src/model/PadController.cpp
+    src/model/Controllers.cpp
 )
 
 set(UI_SOURCES
@@ -143,6 +152,8 @@ juce_add_gui_app(Imp
     MICROPHONE_PERMISSION_TEXT "O Imp usa o microfone para gravar audio."
     NEEDS_CURL TRUE          # Linux downloads (the stem separation model) go through curl
     NEEDS_WEB_BROWSER FALSE
+    # macOS 15+ asks before an app talks to the local network (Ableton Link uses it)
+    PLIST_TO_MERGE "<plist><dict><key>NSLocalNetworkUsageDescription</key><string>O Imp usa a rede local para o Ableton Link: tocar no mesmo andamento que outros apps.</string></dict></plist>"
     PLUGINHOST_AU TRUE)
 
 juce_generate_juce_header(Imp)

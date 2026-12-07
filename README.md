@@ -23,6 +23,8 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Plugins VST3 e AU** de terceiros (menu Plugins > Procurar plugins), com janela própria do plugin.
 - **Automação**: botão A de cada faixa abre uma linha onde se desenha a curva de volume, pan ou de qualquer knob de instrumento/efeito (clique cria ponto, arraste move, clique duplo apaga, Alt desliga o ímã).
 - **Session View** estilo Ableton (Tab alterna): grade de clipes por faixa e cena, lançamento sincronizado ao compasso (quantização ajustável), tocar cenas inteiras, arrastar clipes entre slots, copiar clipes do arranjo para a sessão e cenas da sessão para o fim do arranjo, "Voltar ao arranjo".
+- **Launchpad e Push na Session View**: ligue um Launchpad X, Mini MK3 ou Pro MK3, ou um Push 2 ou 3, e ele vira o lançador de clipes. Os pads são os slots (uma coluna por faixa, uma linha por cena) e acendem na cor da faixa, pulsando em verde enquanto tocam e piscando enquanto esperam o compasso. Os botões do lado lançam as cenas, as setas movem o quadro de 8x8 (que aparece em laranja na tela) e, no Push, Play, Stop Clip e Metrônomo funcionam. As notas desses controladores não vão para as faixas. Feito a partir dos protocolos MIDI publicados pela Novation e pela Ableton; ainda não foi testado com o aparelho na mão.
+- **Ableton Link** (botão Link na barra): toca no mesmo andamento e na mesma batida que outros apps e aparelhos na mesma rede (Live, Bitwig, Traktor, apps de celular, outro Imp). O botão mostra quantos estão conectados; mudar o andamento muda para todos. Botão direito: play e stop juntos com os outros (ligado por padrão). O Imp lembra se o Link estava ligado.
 - **Áudio no andamento (warp)**: loops importados são detectados (BPM pelo nome ou por análise) e passam a seguir o BPM do projeto sem mudar a altura. Na aba Áudio: BPM de origem (detectar, /2, x2), transpor ±24 semitons, ganho, fades, repetir, tocar ao contrário e qualidade do algoritmo (Signalsmith ou SoundTouch).
 - **Navegador de sons** (tecla B): pastas de sons (kit do Imp, Música, Downloads ou qualquer pasta), clique para ouvir, arraste para uma faixa ou um slot da Session View, clique duplo adiciona à faixa selecionada.
 - **Importar MIDI** (.mid): arraste para uma faixa de instrumento ou use Arquivo > Importar.
@@ -126,7 +128,7 @@ src/ui      Interface: transporte, linha do tempo, piano roll, step sequencer, m
 tests       Testes que criam projetos, renderizam WAV e conferem o resultado
             (com IMP_TEST_AUDIO=JACK e `jackd -d dummy` também testam a reprodução ao vivo)
 libs        Tracktion Engine (submódulo), que traz o JUCE; Eigen (submódulo) e demucs.cpp,
-            que rodam a separação de stems
+            que rodam a separação de stems; Ableton Link (submódulo)
 web         Imp LITE: a versão do navegador (TypeScript, Vite, Web Audio)
 ```
 
@@ -158,4 +160,4 @@ Para testar a colaboração localmente sem a internet, rode um relay Nostr na su
 
 ## Licença
 
-Imp é distribuído sob a [GNU AGPL v3](LICENSE.md). O JUCE é usado sob a AGPLv3 e o Tracktion Engine sob a GPLv3, ambas compatíveis. O demucs.cpp (MIT), o Eigen (MPL2) e os pesos do Demucs (MIT) também são compatíveis.
+Imp é distribuído sob a [GNU AGPL v3](LICENSE.md). O JUCE é usado sob a AGPLv3 e o Tracktion Engine sob a GPLv3, ambas compatíveis. O demucs.cpp (MIT), o Eigen (MPL2), os pesos do Demucs (MIT) e o Ableton Link (GPLv2 ou posterior) também são compatíveis.

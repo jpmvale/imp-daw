@@ -1,6 +1,7 @@
 #include "model/Project.h"
 #include "model/WavetableSynth.h"
 #include "model/GranularSynth.h"
+#include "model/PadController.h"
 #include "model/Session.h"
 #include "model/AudioClips.h"
 #include "model/Exporter.h"
@@ -195,6 +196,9 @@ void Project::prepareEdit()
 
     for (auto& midiIn : engine.getDeviceManager().getMidiInDevices())
     {
+        // Launchpads and Pushes launch clips (ControllerHub): their pads don't play the tracks
+        if (PadController::detect (midiIn->getName()).has_value())
+            continue;
         midiIn->setMonitorMode (te::InputDevice::MonitorMode::on);
         midiIn->setEnabled (true);
     }
@@ -1520,6 +1524,9 @@ void Project::refreshMidiInputs()
     if (edit == nullptr) return;
     for (auto& midiIn : engine.getDeviceManager().getMidiInDevices())
     {
+        // Launchpads and Pushes launch clips (ControllerHub): their pads don't play the tracks
+        if (PadController::detect (midiIn->getName()).has_value())
+            continue;
         midiIn->setMonitorMode (te::InputDevice::MonitorMode::on);
         midiIn->setEnabled (true);
     }
