@@ -43,6 +43,7 @@ const std::vector<Shortcuts::Command>& Shortcuts::getCommands()
         { "tabDevices",   u ("Aba Instrumento e efeitos"),         "Exibir",     KP ('5') },
         { "tabPitch",     u ("Aba Afinação"),                       "Exibir",     KP ('6') },
         { "tabMaster",    u ("Aba Master"),                         "Exibir",     KP ('7') },
+        { "tabScore",     u ("Aba Partitura"),                      "Exibir",     KP ('8') },
     };
     return commands;
 }

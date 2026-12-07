@@ -1008,6 +1008,8 @@ void TrackLanes::showClipMenu (te::Clip& clip)
     m.addItem ("Abrir no editor", [this, c] { if (view.state.onClipOpened) view.state.onClipOpened (c.get()); });
     if (dynamic_cast<te::WaveAudioClip*> (c.get()) != nullptr)
         m.addItem (juce::String::fromUTF8 ("Editar afinação (voz)"), [this, c] { if (view.state.onPitchEditorOpened) view.state.onPitchEditorOpened (c.get()); });
+    if (dynamic_cast<te::MidiClip*> (c.get()) != nullptr)
+        m.addItem ("Ver partitura", [this, c] { if (view.state.onScoreOpened) view.state.onScoreOpened (c.get()); });
     m.addItem ("Clipe mudo", true, clip.isMuted(), [this, c]
     {
         view.state.edit().getUndoManager().beginNewTransaction();

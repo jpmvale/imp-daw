@@ -1,6 +1,7 @@
 #include "ui/MainComponent.h"
 #include "ui/PitchEditorView.h"
 #include "ui/MasterView.h"
+#include "ui/NotationView.h"
 #include "model/Loudness.h"
 #include "model/InstrumentLibrary.h"
 #include "model/ImpEffects.h"
@@ -210,6 +211,7 @@ void MainComponent::buildViews()
     tabs->addTab ("Instrumento e efeitos", Colours::panel, new DeviceChainView (*state), true);
     tabs->addTab ("Afinação"_u, Colours::panel, new PitchEditorView (*state), true);
     tabs->addTab ("Master", Colours::panel, new MasterView (*state), true);
+    tabs->addTab ("Partitura", Colours::panel, new NotationView (*state), true);
     addAndMakeVisible (*tabs);
 
     auto* kbState = &fallbackKeyboardState;
@@ -225,7 +227,10 @@ void MainComponent::buildViews()
     state->onClipOpened = [this] (te::Clip* c)
     {
         state->selectClip (c);
-        if (dynamic_cast<te::MidiClip*> (c) != nullptr)           tabs->setCurrentTabIndex (pianoRollTab);
+        if (dynamic_cast<te::MidiClip*> (c) != nullptr)
+        {
+            if (tabs->getCurrentTabIndex() != scoreTab) tabs->setCurrentTabIndex (pianoRollTab);   // the score edits it too
+        }
         else if (dynamic_cast<te::StepClip*> (c) != nullptr)      tabs->setCurrentTabIndex (stepSeqTab);
         else if (dynamic_cast<te::WaveAudioClip*> (c) != nullptr) tabs->setCurrentTabIndex (audioTab);
     };
@@ -233,6 +238,11 @@ void MainComponent::buildViews()
     {
         state->selectClip (c);
         tabs->setCurrentTabIndex (pitchTab);
+    };
+    state->onScoreOpened = [this] (te::Clip* c)
+    {
+        state->selectClip (c);
+        tabs->setCurrentTabIndex (scoreTab);
     };
     state->onClipSelected = [this] (te::Clip* c)
     {
@@ -311,6 +321,11 @@ void MainComponent::toggleBrowser()
 
 void MainComponent::addFileFromBrowser (const juce::File& f)
 {
+    if (f.hasFileExtension ("musicxml;mxl"))
+    {
+        NotationView::importScore (*state, f);
+        return;
+    }
     project.getUndoManager().beginNewTransaction();
     const bool midi = BrowserPanel::isMidiFile (f);
     auto track = state->getSelectedTrack();
@@ -465,7 +480,7 @@ bool MainComponent::runCommand (const juce::String& id)
     else if (id == "session")    state->showSession (! state->isSessionShowing());
     else if (id.startsWith ("tab"))
     {
-        const juce::StringArray tabIds { "tabPiano", "tabSteps", "tabAudio", "tabMixer", "tabDevices", "tabPitch", "tabMaster" };
+        const juce::StringArray tabIds { "tabPiano", "tabSteps", "tabAudio", "tabMixer", "tabDevices", "tabPitch", "tabMaster", "tabScore" };
         if (auto i = tabIds.indexOf (id); i >= 0) tabs->setCurrentTabIndex (i);
     }
     else return false;
@@ -521,6 +536,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         item ("Exportar (áudio, stems ou MIDI)..."_u, shortcuts.describe ("export"), [this] { exportAudio (false); });
         item ("Exportar só o trecho do loop..."_u, {}, [this] { exportAudio (true); });
         item ("Importar áudio ou MIDI..."_u, {}, [this] { importAudio(); });
+        item ("Importar partitura (MusicXML)...", {}, [this] { NotationView::chooseScoreToImport (*state, chooser); });
         m.addSeparator();
         item ("Configurações de áudio e MIDI..."_u, {}, [this] { showAudioSettings(); });
        #if ! JUCE_MAC
@@ -847,7 +863,7 @@ void MainComponent::runExport (Export::Settings s)
 void MainComponent::importAudio()
 {
     chooser = std::make_shared<juce::FileChooser> ("Importar áudio ou MIDI"_u, juce::File::getSpecialLocation (juce::File::userMusicDirectory),
-                                                   "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.mid;*.midi");
+                                                   "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.mid;*.midi;*.musicxml;*.mxl");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
                           [this] (const juce::FileChooser& fc)
     {

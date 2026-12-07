@@ -92,6 +92,7 @@ namespace imp
         std::function<void (te::Clip*)> onClipSelected, onClipOpened;
         /** Opens the tuning editor ("Afinação") for an audio clip. */
         std::function<void (te::Clip*)> onPitchEditorOpened;
+        std::function<void (te::Clip*)> onScoreOpened;   // "Ver partitura"
 
         /** Per-track automation lane: shown or not, and which parameter. */
         struct LaneInfo { bool visible = false; juce::String paramID; };

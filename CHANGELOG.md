@@ -14,6 +14,11 @@
 - **Notas de outras faixas**: botão Outras faixas mostra, apagadas e na cor de cada faixa, as notas que tocam junto com o clipe (todas as faixas ou só as escolhidas). Na Session View, as da mesma cena.
 - **MPE**: cada nota com o próprio pitch, pressão e timbre. Desenhe na faixa de baixo (Pitch, Pressão ou Timbre da nota) e o MPE do clipe liga sozinho; o botão MPE ainda faz glide até a próxima nota e vibrato. Gravar de um teclado MPE (Seaboard, LinnStrument, Osmose...) guarda a expressão de cada nota, e arquivos MIDI MPE também abrem assim. Tocam MPE: 4OSC, Wavetable, Granular, os instrumentos do Imp e plugins MPE.
 
+### Partitura
+- **Aba Partitura** (tecla 8, ou botão direito num clipe MIDI > Ver partitura): o clipe vira partitura com clave de sol, de fá, piano em duas pautas ou bateria, armadura do tom, figuras e pausas certas para o compasso, ligaduras, colchetes e acidentes. Clique na pauta para escrever notas, setas para mudar, Delete para apagar. Mostra também a faixa inteira e os clipes do step sequencer, com o cursor acompanhando a música.
+- **PDF e MusicXML**: salva a partitura em PDF (A4, várias páginas) e exporta MusicXML do clipe ou da música inteira, para abrir no MuseScore, Sibelius, Finale ou Dorico.
+- **Importar partitura**: Arquivo > Importar partitura abre MusicXML e .mxl. Cada parte vira uma faixa com o instrumento do Imp que combina com o nome (violino, flauta, baixo...), e uma música nova pega o andamento, o compasso e o tom da partitura.
+
 ### Sons
 - **Wavetable**: sintetizador de tabelas de onda com dois osciladores, 8 tabelas do Imp (ou qualquer WAV de wavetable), uníssono de até 7 vozes, filtro com envelope, LFO na posição da tabela e 9 presets. Sem aliasing nas notas agudas.
 - **Granular**: sintetizador de grãos que toca qualquer som (ou um instrumento do Imp) como uma nuvem: posição, espalhar, tamanho, densidade, andar pelo som ou congelar, variação de tom e grãos ao contrário. 6 presets.

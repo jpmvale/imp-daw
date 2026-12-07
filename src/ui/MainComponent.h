@@ -75,7 +75,7 @@ namespace imp
 
         PianoRoll* pianoRoll = nullptr;
         StepSequencerView* stepSeq = nullptr;
-        enum Tab { pianoRollTab, stepSeqTab, audioTab, mixerTab, devicesTab, pitchTab, masterTab };
+        enum Tab { pianoRollTab, stepSeqTab, audioTab, mixerTab, devicesTab, pitchTab, masterTab, scoreTab };
 
         /** Writes the crash-recovery copy every minute while there are unsaved changes. */
         struct LambdaTimer : juce::Timer

@@ -122,6 +122,9 @@ set(CORE_SOURCES
     src/model/Controllers.cpp
     src/model/Scales.cpp
     src/model/NoteExpression.cpp
+    src/model/Notation.cpp
+    src/model/ScoreLayout.cpp
+    src/model/MusicXml.cpp
 )
 
 set(UI_SOURCES
@@ -142,6 +145,7 @@ set(UI_SOURCES
     src/ui/DeviceChainView.cpp
     src/ui/MainComponent.cpp
     src/ui/ShortcutEditor.cpp
+    src/ui/NotationView.cpp
 )
 
 juce_add_gui_app(Imp
@@ -159,7 +163,7 @@ juce_add_gui_app(Imp
     PLUGINHOST_AU TRUE)
 
 juce_generate_juce_header(Imp)
-juce_add_binary_data(ImpAssets SOURCES resources/icon.png)
+juce_add_binary_data(ImpAssets SOURCES resources/icon.png resources/fonts/Bravura.otf)
 target_sources(Imp PRIVATE ${CORE_SOURCES} ${UI_SOURCES})
 target_link_libraries(Imp PRIVATE ImpAssets)
 imp_configure(Imp)
@@ -169,6 +173,7 @@ if (IMP_BUILD_TESTS)
     juce_add_console_app(ImpTests PRODUCT_NAME "ImpTests" NEEDS_CURL TRUE)
     juce_generate_juce_header(ImpTests)
     target_sources(ImpTests PRIVATE ${CORE_SOURCES} tests/TestMain.cpp)
+    target_link_libraries(ImpTests PRIVATE ImpAssets)
     target_compile_definitions(ImpTests PRIVATE IMP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     imp_configure(ImpTests)
     enable_testing()

@@ -33,6 +33,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Sidechain**: "+ Efeito > Compressor com sidechain" faz uma faixa abaixar quando outra toca (o bumbo abaixando o baixo); qualquer compressor tem a escolha "Sidechain".
 - **Piano roll com controles**: a faixa de baixo edita velocidade, pitch bend, modulação, expressão, sustain, volume, pan ou brilho (CC74); desenhe com o mouse, botão direito apaga. Quantizar com força de 50% ou com swing (54% a 71%, 66% é tercina). O sampler do Imp responde a pitch bend (±2 semitons) e ao pedal de sustain.
 - **Escala, notas de outras faixas e MPE no piano roll**: escolha o tom e a escala da música (12 escalas) e as notas fora dela ficam escuras, notas novas caem nela, as setas andam pelos graus e dá para mostrar só as notas da escala ou descobrir o tom pelas notas. O botão Outras faixas mostra apagadas as notas que tocam junto. Com MPE, cada nota tem o próprio pitch, pressão e timbre: desenhe na faixa de baixo, use glide até a próxima nota ou vibrato, ou grave de um teclado MPE (Seaboard, LinnStrument, Osmose). 4OSC, Wavetable, Granular e os instrumentos do Imp tocam MPE.
+- **Partitura** (aba Partitura, tecla 8, ou botão direito num clipe MIDI > Ver partitura): o clipe aparece como partitura de verdade, com clave de sol, de fá, piano em duas pautas ou bateria, armadura do tom da música (ou do tom descoberto pelas notas), figuras e pausas que mostram o tempo, ligaduras, colchetes por tempo e acidentes. Clique na pauta para escrever com a figura escolhida (semibreve a semicolcheia, com ponto); setas mudam a nota pelo tom, Shift muda a oitava e Delete apaga. "Faixa inteira" mostra todos os clipes da faixa. Exporta PDF para imprimir e MusicXML (do clipe ou da música inteira) para MuseScore, Sibelius, Finale e Dorico; Arquivo > Importar partitura traz um MusicXML (ou .mxl) como faixas com o instrumento certo. Desenhada com a fonte Bravura.
 - **Marcadores, andamento e fórmula de compasso**: a faixa de cima da régua guarda marcadores de seção (dois cliques ou tecla K cria; arraste para mover; botão direito repete a seção em loop) e, pelo botão direito, mudanças de andamento (de uma vez ou em rampa) e de fórmula de compasso (2/4 a 7/4). PgUp/PgDn pulam entre marcadores.
 - **Congelar faixa**: botão direito no nome da faixa. O instrumento e os efeitos viram áudio e param de gastar CPU; editar um clipe da faixa descongela sozinho.
 - **Atalhos configuráveis**: Ajuda > Atalhos do teclado. Clique no atalho e aperte a tecla nova; se ela já era de outro comando, ele fica sem atalho. Os padrões estão na tabela abaixo.
@@ -111,7 +112,7 @@ Testes automáticos (sem interface, renderizam áudio de verdade):
 | PgUp / PgDn | Marcador anterior / próximo |
 | L | Loop |
 | M | Metrônomo |
-| 1 a 4 | Piano roll, step sequencer, mixer, instrumento e efeitos |
+| 1 a 8 | Abas: piano roll, step sequencer, áudio, mixer, instrumento e efeitos, afinação, master, partitura |
 | Cmd/Ctrl + Z, Shift + Z | Desfazer, refazer |
 | Cmd/Ctrl + D | Duplicar clipe |
 | Delete | Apagar clipe ou nota |
@@ -161,4 +162,4 @@ Para testar a colaboração localmente sem a internet, rode um relay Nostr na su
 
 ## Licença
 
-Imp é distribuído sob a [GNU AGPL v3](LICENSE.md). O JUCE é usado sob a AGPLv3 e o Tracktion Engine sob a GPLv3, ambas compatíveis. O demucs.cpp (MIT), o Eigen (MPL2), os pesos do Demucs (MIT) e o Ableton Link (GPLv2 ou posterior) também são compatíveis.
+Imp é distribuído sob a [GNU AGPL v3](LICENSE.md). O JUCE é usado sob a AGPLv3 e o Tracktion Engine sob a GPLv3, ambas compatíveis. O demucs.cpp (MIT), o Eigen (MPL2), os pesos do Demucs (MIT) e o Ableton Link (GPLv2 ou posterior) também são compatíveis. A fonte musical Bravura, da Steinberg, vem com o app sob a SIL Open Font License 1.1 (resources/fonts/Bravura-OFL.txt).

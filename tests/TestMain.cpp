@@ -35,6 +35,9 @@
 #include "model/PadController.h"
 #include "model/Scales.h"
 #include "model/NoteExpression.h"
+#include "model/Notation.h"
+#include "model/ScoreLayout.h"
+#include "model/MusicXml.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -943,6 +946,328 @@ namespace
         check (NE::looksLikeMPEController ("Seaboard RISE 49") && NE::looksLikeMPEController ("LinnStrument MIDI")
                  && NE::looksLikeMPEController ("Osmose") && ! NE::looksLikeMPEController ("Arturia KeyStep 37"),
                "reconhece teclados MPE pelo nome");
+    }
+
+    /** Sheet music: key signatures, spelling, note values, measures, beams, layout,
+        PDF and MusicXML (out and back in). */
+    void testNotation (te::Engine& engine)
+    {
+        std::cout << "Partitura" << std::endl;
+        namespace N = imp::Notation;
+        using V = N::Value;
+
+        // Keys
+        auto key = [] (int k, int scale) { return N::keyFor ({ k, scale }); };
+        check (key (0, 1) == N::KeySig { 0, false } && key (9, 2) == N::KeySig { 0, true } && key (7, 1).fifths == 1
+               && key (5, 1).fifths == -1 && key (10, 1).fifths == -2 && key (4, 2) == N::KeySig { 1, true }
+               && key (3, 2).fifths == -6 && key (2, 6).fifths == 0 && key (7, 9).fifths == 0 && key (5, 8).fifths == 0
+               && key (9, 4) == N::KeySig { 0, true } && ! key (0, 0).minor && key (0, 0).fifths == 0,
+               "armaduras das escalas (maior, menor, modos)");
+        check (N::describeKey ({ 1, false }) == juce::String::fromUTF8 ("Sol maior") && N::describeKey ({ -2, false }) == "Si bemol maior"
+               && N::describeKey ({ 3, true }) == juce::String::fromUTF8 ("Fá sustenido menor") && N::describeKey ({ 0, true }) == juce::String::fromUTF8 ("Lá menor"),
+               "nomes dos tons: " + N::describeKey ({ 1, false }) + ", " + N::describeKey ({ -2, false }) + ", " + N::describeKey ({ 3, true }));
+
+        // Spelling
+        auto sp = [] (int p, int fifths) { return N::spell (p, { fifths, false }); };
+        auto is = [] (N::Spelling s, int step, int alter, int octave) { return s.step == step && s.alter == alter && s.octave == octave; };
+        check (is (sp (61, 0), 0, 1, 4) && is (sp (63, 0), 2, -1, 4) && is (sp (66, 1), 3, 1, 4) && is (sp (65, 1), 3, 0, 4)
+               && is (sp (70, -1), 6, -1, 4) && is (sp (72, 0), 0, 0, 5) && is (sp (59, 0), 6, 0, 3) && is (sp (71, -7), 0, -1, 5),
+               "nome das notas no tom (C#, Mi bemol, F# em Sol, Dó bemol...)");
+        bool roundTrip = true;
+        for (int f = -7; f <= 7; ++f)
+            for (int p = 21; p <= 108; ++p)
+                roundTrip = roundTrip && N::spell (p, { f, false }).pitch() == p;
+        check (roundTrip, "a nota escrita volta para a mesma altura em todos os tons");
+        check (N::pitchOfDiatonic (4 * 7 + 3, { 1, false }) == 66 && N::pitchOfDiatonic (4 * 7 + 6, { -1, false }) == 70
+               && N::pitchOfDiatonic (5 * 7, { 0, false }) == 72, "posicao na pauta vira nota no tom (Fá em Sol e F#)");
+
+        // Note values
+        auto values = [] (double s, double len, int beats)
+        {
+            juce::StringArray out;
+            for (auto& d : N::splitDurations (s, len, beats))
+                out.add (N::musicXmlType (d.value) + (d.dots > 0 ? "." : ""));
+            return out.joinIntoString (" ");
+        };
+        check (values (0, 4, 4) == "whole" && values (0, 3, 4) == "half." && values (1, 2, 4) == "quarter quarter"
+               && values (0.5, 1, 4) == "eighth eighth" && values (0, 1.5, 4) == "quarter." && values (0.25, 0.75, 4) == "eighth."
+               && values (0, 2.5, 3) == "half eighth" && values (2, 2, 4) == "half" && values (0, 0.125, 4) == "32nd",
+               "figuras que mostram o tempo: " + values (1, 2, 4) + " / " + values (0.5, 1, 4) + " / " + values (0, 2.5, 3));
+
+        // Measures
+        auto notes = [] (std::initializer_list<std::array<double, 3>> list)
+        {
+            std::vector<N::Note> out;
+            int i = 0;
+            for (auto& n : list) out.push_back ({ n[0], n[1], (int) n[2], 100, i++ });
+            return out;
+        };
+        N::Options o;
+        {
+            auto s = N::build (notes ({ { 0, 1, 60 }, { 1, 1, 62 }, { 2, 1, 64 }, { 3, 1, 65 } }), 4, o);
+            check (s.measures.size() == 1 && s.measures[0].staves[0].size() == 4 && s.clef == N::Clef::treble
+                   && s.measures[0].staves[0][2].pitches[0] == 64 && s.measures[0].showTime, "melodia em semínimas, um compasso, clave de sol");
+        }
+        {
+            auto s = N::build (notes ({ { 3, 2, 67 } }), 8, o);
+            const auto& m0 = s.measures[0].staves[0];
+            const auto& m1 = s.measures[1].staves[0];
+            check (s.measures.size() == 2 && m0.size() == 2 && m0[0].isRest() && m0[0].duration.value == V::half && m0[0].duration.dots == 1
+                   && m0[1].tieToNext && m1[0].tiedFromPrevious && ! m1[0].tieToNext && m1.back().isRest(),
+                   "nota que passa da barra vira duas ligadas, com pausas no resto");
+        }
+        {
+            auto s = N::build (notes ({ { 0, 4, 60 }, { 0, 4, 64 }, { 0, 4, 67 } }), 8, o);
+            const auto& m1 = s.measures[1].staves[0];
+            check (s.measures[0].staves[0].size() == 1 && s.measures[0].staves[0][0].pitches.size() == 3
+                   && s.measures[0].staves[0][0].duration.value == V::whole
+                   && m1.size() == 1 && m1[0].isRest() && m1[0].length == 4.0, "acorde de semibreve e compasso vazio com pausa inteira");
+        }
+        {
+            std::vector<N::Note> eighths;
+            for (int i = 0; i < 8; ++i) eighths.push_back ({ i * 0.5, 0.5, 72, 100, i });
+            auto s = N::build (eighths, 4, o);
+            const auto& ev = s.measures[0].staves[0];
+            check (ev.size() == 8 && ev[0].beam == ev[3].beam && ev[4].beam == ev[7].beam && ev[0].beam != ev[4].beam && ev[0].beam >= 0,
+                   "colcheias em grupos de quatro em 4/4");
+            std::vector<N::Note> sixteenths;
+            for (int i = 0; i < 4; ++i) sixteenths.push_back ({ i * 0.25, 0.25, 72, 100, i });
+            sixteenths.push_back ({ 1.0, 0.75, 74, 100, 4 });
+            sixteenths.push_back ({ 1.75, 0.25, 76, 100, 5 });
+            auto s2 = N::build (sixteenths, 4, o);
+            const auto& e2 = s2.measures[0].staves[0];
+            check (e2.size() >= 6 && e2[0].beam >= 0 && e2[0].beam == e2[3].beam && e2[4].duration.dots == 1 && e2[4].beam == e2[5].beam
+                   && e2[4].beam != e2[0].beam, "semicolcheias por tempo e colcheia pontuada com semicolcheia");
+        }
+        {
+            auto s = N::build (notes ({ { 0, 1, 48 }, { 0, 1, 72 }, { 1, 1, 43 }, { 1, 1, 76 }, { 2, 2, 52 }, { 2, 2, 79 } }), 4, o);
+            check (s.clef == N::Clef::piano && s.numStaves() == 2 && s.measures[0].staves[1].size() == 3 && s.measures[0].staves[1][0].pitches[0] == 48
+                   && s.measures[0].staves[0][0].pitches[0] == 72, "piano em duas pautas (sol e fá)");
+            auto bass = N::build (notes ({ { 0, 1, 36 }, { 1, 1, 43 }, { 2, 1, 40 } }), 4, o);
+            check (bass.clef == N::Clef::bass, "baixo na clave de fá");
+        }
+        {
+            N::Options q;
+            q.grid = 0.25;
+            auto s = N::build (notes ({ { 0.02, 0.97, 60 }, { 1.1, 0.4, 62 } }), 4, q);
+            const auto& ev = s.measures[0].staves[0];
+            check (ev.size() >= 2 && std::abs (ev[0].start) < 1e-9 && ev[0].duration.value == V::quarter && std::abs (ev[1].start - 1.0) < 1e-9,
+                   "notas tocadas um pouco fora do tempo caem na grade");
+            N::Options t;
+            t.timeSigs = { { 0.0, 4 }, { 4.0, 3 } };
+            auto s3 = N::build (notes ({ { 0, 4, 60 }, { 4, 3, 62 } }), 7, t);
+            check (s3.measures.size() == 2 && s3.measures[1].beats == 3 && s3.measures[1].showTime && s3.measures[1].staves[0][0].duration.value == V::half
+                   && s3.measures[1].staves[0][0].duration.dots == 1, "mudanca de compasso para 3/4");
+        }
+
+        // Layout and drawing
+        check (N::getMusicTypeface() != nullptr, "fonte musical (Bravura) carregada");
+        std::vector<N::Note> tune;
+        {
+            const int melody[] = { 60, 62, 64, 65, 67, 69, 71, 72, 74, 72, 71, 69, 67, 65, 64, 62 };
+            for (int i = 0; i < 64; ++i)
+                tune.push_back ({ i * 0.5, i == 63 ? 1.0 : 0.5, melody[i % 16] + (i % 5 == 0 ? 1 : 0), 100, i });
+        }
+        N::Options to;
+        to.title = "Teste";
+        to.key = { 0, false };
+        auto score = N::build (tune, 32, to);
+        N::LayoutOptions lo;
+        lo.width = 1000.0f;
+        lo.space = 8.0f;
+        N::ScoreLayout layout (score, lo);
+        check (layout.getSystems().size() >= 2 && layout.getHeight() > 200.0f, "compassos quebram em linhas (" + juce::String ((int) layout.getSystems().size()) + ")");
+        int pieces = 0;
+        for (auto& m : score.measures) for (auto& e : m.staves[0]) pieces += e.pitches.size();
+        check ((int) layout.getNoteHeads().size() == pieces, "uma cabeca de nota para cada nota escrita");
+        {
+            const auto& h = layout.getNoteHeads()[3];
+            auto hit = layout.noteAt (h.bounds.getCentre());
+            check (hit.has_value() && hit->source == h.source, "clicar numa nota acha a nota");
+            const auto& sys = layout.getSystems()[0];
+            // G4 sits on the second line of the treble staff
+            auto place = layout.placeAt ({ h.bounds.getX() + 1.0f, sys.staffTop[0] + 3.0f * lo.space });
+            check (place.has_value() && place->pitch == 67 && place->beat >= 0.0 && place->beat < 4.0,
+                   "clicar na segunda linha da clave de sol e Sol (" + juce::String (place ? place->pitch : -1) + ")");
+            auto p0 = layout.pointForBeat (0.0), p1 = layout.pointForBeat (1.0);
+            check (p0.has_value() && p1.has_value() && p1->x > p0->x && p0->system == 0, "o cursor de tocar anda pela pauta");
+        }
+        {
+            juce::Image img (juce::Image::RGB, 1000, juce::roundToInt (layout.getHeight()), true);
+            juce::Graphics g (img);
+            g.fillAll (juce::Colours::white);
+            layout.paint (g);
+            int dark = 0;
+            for (int y = 0; y < img.getHeight(); y += 2)
+                for (int x = 0; x < img.getWidth(); x += 2)
+                    if (img.getPixelAt (x, y).getBrightness() < 0.5f) ++dark;
+            check (dark > 2000, "desenha a partitura (" + juce::String (dark) + " pontos escuros)");
+            if (auto dir = juce::SystemStats::getEnvironmentVariable ("IMP_SCORE_PNG", {}); dir.isNotEmpty())
+            {
+                juce::File png { dir };
+                png.deleteFile();
+                juce::FileOutputStream out { png };
+                juce::PNGImageFormat().writeImageToStream (img, out);
+            }
+        }
+        {
+            std::vector<N::Note> longTune;
+            for (int i = 0; i < 64 * 16; ++i) longTune.push_back ({ i * 0.25, 0.25, 60 + (i * 5) % 19, 100, i });
+            auto big = N::build (longTune, 256, to);
+            auto pages = N::renderPages (big);
+            auto pdf = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-partitura.pdf");
+            const bool ok = N::writePdf (pages, pdf);
+            juce::MemoryBlock data;
+            pdf.loadFileAsData (data);
+            const auto text = juce::String::createStringFromData (data.getData(), (int) std::min ((size_t) 64, data.getSize()));
+            const auto tail = juce::String::createStringFromData ((const char*) data.getData() + data.getSize() - 6, 6);
+            check (pages.size() >= 3 && ok && text.startsWith ("%PDF-1.4") && tail.contains ("%%EOF") && data.getSize() < 4 * 1024 * 1024,
+                   "PDF com " + juce::String ((int) pages.size()) + " paginas (" + juce::String ((int) data.getSize() / 1024) + " KB)");
+            pdf.deleteFile();
+        }
+
+        // MusicXML out and back in
+        {
+            namespace X = imp::MusicXml;
+            X::Part melodyPart { "Flauta", N::build (tune, 32, to), 74 };
+            auto drumNotes = notes ({ { 0, 0.5, 36 }, { 0, 0.5, 42 }, { 0.5, 0.5, 42 }, { 1, 0.5, 38 }, { 1, 0.5, 42 }, { 1.5, 0.5, 42 } });
+            N::Options dopts;
+            dopts.clef = N::Clef::percussion;
+            X::Part drumPart { "Bateria", N::build (drumNotes, 32, dopts), -1 };
+            auto pianoNotes = notes ({ { 0, 4, 48 }, { 0, 2, 72 }, { 2, 2, 76 }, { 4, 6, 50 }, { 4, 1, 74 } });
+            N::Options popts;
+            popts.key = { -1, false };
+            X::Part pianoPart { "Piano", N::build (pianoNotes, 32, popts), 1 };
+            auto xml = X::write ({ melodyPart, drumPart, pianoPart }, "Teste");
+            const auto text = xml->toString();
+            check (text.contains ("<divisions>8</divisions>") && text.contains ("<beam number=\"1\">begin</beam>") && text.contains ("<unpitched>")
+                   && text.contains ("<sign>percussion</sign>") && text.contains ("<staves>2</staves>") && text.contains ("<tied type=\"start\"/>")
+                   && text.contains ("<midi-unpitched>37</midi-unpitched>") && text.contains ("<fifths>-1</fifths>"),
+                   "MusicXML com colchetes, ligaduras, bateria e piano em duas pautas");
+
+            if (auto png = juce::SystemStats::getEnvironmentVariable ("IMP_SCORE_PNG", {}); png.isNotEmpty())
+            {
+                // Pictures to look at: piano with a key, drums, a PDF page
+                auto dump = [&] (const N::Score& sc, const juce::String& suffix)
+                {
+                    N::ScoreLayout l (sc, lo);
+                    juce::Image img (juce::Image::RGB, 1000, juce::roundToInt (l.getHeight()), true);
+                    juce::Graphics g (img);
+                    g.fillAll (juce::Colours::white);
+                    l.paint (g);
+                    juce::File f (png + suffix + ".png");
+                    f.deleteFile();
+                    juce::FileOutputStream out (f);
+                    juce::PNGImageFormat().writeImageToStream (img, out);
+                };
+                auto chords = notes ({ { 0, 1, 48 }, { 0, 1, 55 }, { 0, 1, 64 }, { 0, 1, 65 }, { 0, 1, 70 }, { 1, 0.5, 72 }, { 1.5, 0.25, 74 }, { 1.75, 0.25, 76 },
+                                       { 2, 3, 77 }, { 2, 3, 81 }, { 2, 2, 41 }, { 4, 0.75, 84 }, { 4.75, 0.25, 86 }, { 5, 1, 52 }, { 5, 1, 53 }, { 6, 2, 38 }, { 6, 2, 45 } });
+                N::Options co;
+                co.key = { -3, true };
+                co.title = "Piano";
+                dump (N::build (chords, 8, co), "-piano");
+                N::Options dd;
+                dd.clef = N::Clef::percussion;
+                std::vector<N::Note> beat;
+                for (int i = 0; i < 16; ++i)
+                {
+                    beat.push_back ({ i * 0.5, 0.5, 42, 100, -1 });
+                    if (i % 4 == 0) beat.push_back ({ i * 0.5, 0.5, 36, 100, -1 });
+                    if (i % 4 == 2) beat.push_back ({ i * 0.5, 0.5, 38, 100, -1 });
+                }
+                dump (N::build (beat, 8, dd), "-drums");
+                auto pages = N::renderPages (pianoPart.score);
+                juce::File f (png + "-page.png");
+                f.deleteFile();
+                juce::FileOutputStream out (f);
+                juce::PNGImageFormat().writeImageToStream (pages[0], out);
+            }
+
+            auto back = X::parse (*xml);
+            check (back.has_value() && back->parts.size() == 3 && back->title == "Teste" && std::abs (back->bpm - 120.0) < 0.01,
+                   "MusicXML volta a abrir");
+            if (back.has_value() && back->parts.size() == 3)
+            {
+                auto same = [] (std::vector<N::Note> a, std::vector<N::Note> b, double grid)
+                {
+                    auto key = [grid] (const N::Note& n) { return std::make_tuple (juce::roundToInt (n.start / grid), n.pitch, juce::roundToInt (n.length / grid)); };
+                    auto cmp = [&] (const N::Note& x, const N::Note& y) { return key (x) < key (y); };
+                    std::sort (a.begin(), a.end(), cmp);
+                    std::sort (b.begin(), b.end(), cmp);
+                    if (a.size() != b.size()) return false;
+                    for (size_t i = 0; i < a.size(); ++i) if (key (a[i]) != key (b[i])) return false;
+                    return true;
+                };
+                check (same (tune, back->parts[0].notes, 0.25) && ! back->parts[0].drums && back->parts[0].midiProgram == 74,
+                       "melodia volta igual (" + juce::String ((int) back->parts[0].notes.size()) + " notas)");
+                check (back->parts[1].drums && same (drumNotes, back->parts[1].notes, 0.25), "bateria volta com as mesmas pecas");
+                check (same (pianoNotes, back->parts[2].notes, 0.25), "piano volta com as notas ligadas inteiras");
+                check (back->key.has_value() && back->key->fifths == 0 && ! back->timeSigs.empty() && back->timeSigs[0].beats == 4,
+                       "tom e compasso voltam");
+            }
+
+            // .mxl (zip)
+            auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-mxl-test");
+            dir.deleteRecursively();
+            dir.createDirectory();
+            auto scoreFile = dir.getChildFile ("partitura.musicxml");
+            X::writeFile ({ melodyPart }, "Zipada", scoreFile);
+            auto container = dir.getChildFile ("container.xml");
+            container.replaceWithText ("<?xml version=\"1.0\"?><container><rootfiles><rootfile full-path=\"partitura.musicxml\"/></rootfiles></container>");
+            auto mxl = dir.getChildFile ("teste.mxl");
+            {
+                juce::ZipFile::Builder zb;
+                zb.addFile (container, 9, "META-INF/container.xml");
+                zb.addFile (scoreFile, 9, "partitura.musicxml");
+                juce::FileOutputStream out (mxl);
+                zb.writeToStream (out, nullptr);
+            }
+            juce::String error;
+            auto zipped = X::read (mxl, &error);
+            check (zipped.has_value() && zipped->parts.size() == 1 && zipped->parts[0].notes.size() == tune.size() && zipped->title == "Zipada",
+                   "abre .mxl (MusicXML zipado) " + error);
+
+            check (X::instrumentFor ("Violin", -1) == "cordas" && X::instrumentFor ("Flauta", -1) == "flauta" && X::instrumentFor ("Electric Bass", -1) == "baixo"
+                   && X::instrumentFor ("Acoustic Guitar", -1) == "violao" && X::instrumentFor (juce::String::fromUTF8 ("Violão"), -1) == "violao"
+                   && X::instrumentFor ("P1", 1) == "piano" && X::instrumentFor ("Voice", -1) == "coral" && X::instrumentFor ("Contrabass", -1) == "contrabaixo"
+                   && X::instrumentFor ("Trumpet in Bb", -1) == "metais" && X::instrumentFor ("Part 3", 57) == "metais",
+                   "escolhe o instrumento pelo nome da parte");
+
+            // Import into a new song: tracks, tempo, key
+            {
+                imp::Project p (engine);
+                p.createNew (false);
+                const int before = p.getTracks().size();
+                N::Options g;
+                g.key = { 1, false };
+                g.bpm = 96.0;
+                auto gTune = N::build (notes ({ { 0, 1, 67 }, { 1, 1, 66 }, { 2, 2, 67 } }), 4, g);
+                auto file = dir.getChildFile ("sol.musicxml");
+                X::writeFile ({ { "Violino", gTune, 41 }, drumPart }, "Em Sol", file);
+                auto tracks = X::importInto (p, file, &error);
+                auto clipOf = [] (te::AudioTrack* t) { return t != nullptr && ! t->getClips().isEmpty() ? dynamic_cast<te::MidiClip*> (t->getClips()[0]) : nullptr; };
+                auto c0 = tracks.size() == 2 ? clipOf (tracks[0]) : nullptr;
+                check (tracks.size() == 2 && p.getTracks().size() == before + 2 && c0 != nullptr && c0->getSequence().getNotes().size() == 3
+                       && tracks[0]->getName() == "Violino" && imp::getTrackKind (*tracks[1]) == imp::TrackKind::drums,
+                       "importar cria uma faixa por parte " + error);
+                const auto scale = imp::Scales::get (p.getEdit());
+                check (std::abs (p.getBpm() - 96.0) < 0.01 && scale.key == 7 && scale.scale == 1, "musica nova pega andamento e tom da partitura ("
+                       + imp::Scales::describe (scale) + ")");
+                if (c0 != nullptr)
+                {
+                    double len = 0.0;
+                    auto clipNotes = N::notesOf (*c0, len);
+                    auto opts = N::optionsFor (p.getEdit(), clipNotes, false);
+                    check (clipNotes.size() == 3 && opts.key.fifths == 1 && std::abs (opts.bpm - 96.0) < 0.01, "notas e tom do clipe para a partitura");
+                    double trackLen = 0.0;
+                    auto trackNotes = N::notesOfTrack (*tracks[0], trackLen);
+                    check (trackNotes.size() == 3 && trackLen >= 4.0, "notas da faixa inteira");
+                }
+                auto parts = X::partsOfSong (p, 0.25);
+                check (parts.size() == 2 && parts[1].score.clef == N::Clef::percussion && parts[0].score.key.fifths == 1, "a musica inteira vira partes");
+            }
+            dir.deleteRecursively();
+        }
     }
 
     /** Session View follow actions: the model on top of Tracktion's, and live launching
@@ -4522,6 +4847,8 @@ int main()
             testPianoRollTools (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "follow")
             testFollowActions (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "notation")
+            testNotation (engine);
         else
         {
             runTests (engine);
@@ -4531,6 +4858,7 @@ int main()
             testPadControllers (engine);
             testPianoRollTools (engine);
             testFollowActions (engine);
+            testNotation (engine);
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;
