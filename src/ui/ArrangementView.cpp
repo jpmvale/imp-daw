@@ -4,6 +4,7 @@
 #include "model/Timeline.h"
 #include "model/AudioToMidi.h"
 #include "model/LoopSlicer.h"
+#include "ui/StemSeparationUI.h"
 #include "model/AudioQuantize.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
@@ -1115,6 +1116,7 @@ void TrackLanes::showClipMenu (te::Clip& clip)
         slices.addItem ("A cada 1/8", [toPads] { toPads (LoopSlicer::Mode::eighths); });
         slices.addItem ("A cada 1/16", [toPads] { toPads (LoopSlicer::Mode::sixteenths); });
         m.addSubMenu ("Fatiar em pads", slices);
+        m.addItem ("Separar stems (IA): voz, bateria, baixo e resto"_u, [&state, w] { StemSeparationUI::separate (state, w); });
 
         juce::PopupMenu quantize;
         struct Grid { const char* label; double beats; };

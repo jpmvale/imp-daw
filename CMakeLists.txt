@@ -19,6 +19,26 @@ set(TE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/tracktion_engine)
 add_subdirectory(${TE_DIR}/modules/juce ${CMAKE_BINARY_DIR}/juce)
 add_subdirectory(${TE_DIR}/modules ${CMAKE_BINARY_DIR}/tracktion)
 
+# Stem separation: demucs.cpp (MIT) on Eigen (MPL2), built with its own flags behind a plain API
+file(GLOB IMP_DEMUCS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/libs/demucs/*.cpp)
+add_library(imp_demucs STATIC ${IMP_DEMUCS_SOURCES})
+target_include_directories(imp_demucs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/libs/demucs)
+target_include_directories(imp_demucs SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/libs/eigen)
+target_compile_features(imp_demucs PRIVATE cxx_std_17)
+set_target_properties(imp_demucs PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_definitions(imp_demucs PRIVATE EIGEN_MPL2_ONLY NDEBUG)
+if (MSVC)
+    target_compile_definitions(imp_demucs PRIVATE _USE_MATH_DEFINES NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(imp_demucs PRIVATE /bigobj /W0 $<$<CONFIG:Release>:/O2>)
+else()
+    target_compile_options(imp_demucs PRIVATE -w $<$<CONFIG:Release>:-O3 -fno-math-errno -freciprocal-math -fno-signed-zeros>)
+endif()
+if (APPLE)
+    # Eigen's matrix products go through Accelerate's BLAS
+    target_compile_definitions(imp_demucs PRIVATE EIGEN_USE_BLAS)
+    target_link_libraries(imp_demucs PUBLIC "-framework Accelerate")
+endif()
+
 # Shared compile settings for every target that uses the engine
 function(imp_configure target)
     target_compile_features(${target} PRIVATE cxx_std_20)
@@ -30,13 +50,13 @@ function(imp_configure target)
         $<$<PLATFORM_ID:Linux>:JUCE_JACK=1>
         JUCE_MODAL_LOOPS_PERMITTED=1
         JUCE_STRICT_REFCOUNTEDPOINTER=1
-        JUCE_USE_CURL=0
         JUCE_USE_LAME_AUDIO_FORMAT=1
         JUCE_WEB_BROWSER=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1
         TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1)
     target_link_libraries(${target} PRIVATE
+        imp_demucs
         tracktion::tracktion_core
         tracktion::tracktion_engine
         tracktion::tracktion_graph
@@ -87,6 +107,7 @@ set(CORE_SOURCES
     src/model/Templates.cpp
     src/model/InstrumentLibrary.cpp
     src/model/ImpEffects.cpp
+    src/model/StemSeparator.cpp
 )
 
 set(UI_SOURCES
@@ -117,7 +138,7 @@ juce_add_gui_app(Imp
     VERSION ${PROJECT_VERSION}
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "O Imp usa o microfone para gravar audio."
-    NEEDS_CURL FALSE
+    NEEDS_CURL TRUE          # Linux downloads (the stem separation model) go through curl
     NEEDS_WEB_BROWSER FALSE
     PLUGINHOST_AU TRUE)
 
@@ -129,7 +150,7 @@ imp_configure(Imp)
 target_link_libraries(Imp PRIVATE juce::juce_recommended_warning_flags)
 
 if (IMP_BUILD_TESTS)
-    juce_add_console_app(ImpTests PRODUCT_NAME "ImpTests")
+    juce_add_console_app(ImpTests PRODUCT_NAME "ImpTests" NEEDS_CURL TRUE)
     juce_generate_juce_header(ImpTests)
     target_sources(ImpTests PRIVATE ${CORE_SOURCES} tests/TestMain.cpp)
     target_compile_definitions(ImpTests PRIVATE IMP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

@@ -7,3 +7,4 @@ cmake-build-*/
 *.user
 web/node_modules/
 web/dist/
+models/

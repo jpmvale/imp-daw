@@ -68,8 +68,45 @@ jobs:
         shell: bash
         run: cmake --build build --config Release --parallel 4
 
+      # The stem separation test runs the real network when the model is here (84 MB, cached)
+      - name: Restore the stem separation model
+        id: model-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: models
+          key: demucs-htdemucs-4s-f16
+
+      - name: Download the stem separation model
+        shell: bash
+        run: |
+          mkdir -p models
+          f=models/ggml-model-htdemucs-4s-f16.bin
+          if [ ! -s "$f" ]; then
+            curl -L --fail --retry 3 -o "$f.part" https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-4s-f16.bin \
+              && mv "$f.part" "$f" || echo "::warning::Could not download the Demucs model; the real separation test is skipped"
+          fi
+          ls -la models
+
+      - name: Cache the stem separation model
+        if: steps.model-cache.outputs.cache-hit != 'true' && hashFiles('models/ggml-model-htdemucs-4s-f16.bin') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: models
+          key: demucs-htdemucs-4s-f16
+
+      # Temporary: lets the cloud dev box (which can't reach huggingface.co) test the real model
+      - name: Upload the stem model (temporary)
+        if: runner.os == 'Linux' && hashFiles('models/ggml-model-htdemucs-4s-f16.bin') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: demucs-model
+          path: models/ggml-model-htdemucs-4s-f16.bin
+          retention-days: 1
+
       - name: Test
         shell: bash
+        env:
+          IMP_DEMUCS_MODEL: models/ggml-model-htdemucs-4s-f16.bin
         run: |
           if [ "$RUNNER_OS" == "Windows" ]; then
             ./build/ImpTests_artefacts/Release/ImpTests.exe

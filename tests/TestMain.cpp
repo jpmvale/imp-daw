@@ -28,6 +28,7 @@
 #include "model/DrumKit.h"
 #include "model/InstrumentLibrary.h"
 #include "model/Shortcuts.h"
+#include "model/StemSeparator.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -155,6 +156,190 @@ namespace
             p.setLooping (true);
             std::cout << "fixture: " << (p.saveAs (juce::File (dest)).wasOk() ? "ok" : "falhou") << std::endl;
         }
+    }
+
+
+    /** Stem separation: the piece/thread plumbing with a stand-in network, the clip -> stems
+        tracks flow, and the real Demucs model when it is on this computer (CI downloads it). */
+    void testStems (te::Engine& engine)
+    {
+        namespace SS = imp::StemSeparator;
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp_tests_stems");
+        tmp.deleteRecursively();
+        tmp.createDirectory();
+        std::cout << "Separar stems" << std::endl;
+
+        auto pieces = SS::planPieces ((int) (5 * 44100), 4);
+        check (pieces.size() == 1 && pieces[0].start == 0 && pieces[0].end == 5 * 44100, "musica curta: um pedaco so");
+        pieces = SS::planPieces ((int) (60 * 44100), 4);
+        check (pieces.size() == 4 && pieces[3].end == 60 * 44100 && pieces[1].start == pieces[0].end, "60 s em 4 threads: 4 pedacos colados");
+        check (SS::planPieces ((int) (25 * 44100), 4).size() == 2, "25 s: pedacos de pelo menos 10 s");
+
+        // A stand-in network: drums = half the input, bass = a quarter, other = a quarter, no vocals
+        juce::Random rnd (7);
+        juce::AudioBuffer<float> song (2, (int) (41.3 * 44100));
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < song.getNumSamples(); ++i)
+                song.setSample (c, i, 0.5f * (rnd.nextFloat() * 2.0f - 1.0f));
+        std::atomic<int> calls { 0 };
+        SS::Separate fake = [&calls] (const juce::AudioBuffer<float>& in, const std::function<void (float)>& progress)
+        {
+            ++calls;
+            std::vector<juce::AudioBuffer<float>> out;
+            for (float g : { 0.5f, 0.25f, 0.25f, 0.0f })
+            {
+                juce::AudioBuffer<float> b (in);
+                b.applyGain (g);
+                out.push_back (std::move (b));
+            }
+            for (int k = 1; k <= 10; ++k) { progress ((float) k / 10.0f); juce::Thread::sleep (2); }
+            return out;
+        };
+        float lastProgress = 0.0f;
+        juce::String why;
+        auto stems = SS::separateInPieces (song, 3, fake, [&] (float p) { lastProgress = p; return true; }, &why);
+        float maxErr = 0.0f;
+        if (stems.size() == 4)
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < song.getNumSamples(); ++i)
+                    maxErr = std::max ({ maxErr, std::abs (stems[0].getSample (c, i) - 0.5f * song.getSample (c, i)),
+                                         std::abs (stems[1].getSample (c, i) - 0.25f * song.getSample (c, i)),
+                                         std::abs (stems[3].getSample (c, i)) });
+        check (stems.size() == 4 && calls == 3 && maxErr < 1.0e-5f, "3 pedacos em paralelo juntam sem emenda (erro " + juce::String (maxErr, 7) + ")");
+        check (lastProgress == 1.0f, "progresso chega a 100%");
+
+        auto cancelled = SS::separateInPieces (song, 3, fake, [] (float) { return false; }, &why);
+        check (cancelled.empty() && why.isNotEmpty(), "cancelar para a separacao");
+        SS::Separate broken = [] (const juce::AudioBuffer<float>&, const std::function<void (float)>&) -> std::vector<juce::AudioBuffer<float>>
+        { throw std::runtime_error ("sem memoria"); };
+        why = {};
+        check (SS::separateInPieces (song, 2, broken, {}, &why).empty() && why.contains ("sem memoria"), "erro do modelo vira mensagem");
+
+        // A clip into stems tracks (with the stand-in network): silent stems get no track
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            auto t = p.addAudioTrack ("Musica");
+            auto f = tmp.getChildFile ("musica.wav");
+            writeWav (f, 12.0, [] (double x) { return (float) (0.3 * std::sin (juce::MathConstants<double>::twoPi * 220.0 * x)); }, 48000.0);
+            auto clip = p.importAudio (*t, f, te::TimePosition::fromSeconds (2.0));
+            check (clip != nullptr, "clipe da musica");
+            if (clip != nullptr)
+            {
+                SS::Job job;
+                check (SS::prepare (p, *clip, job, &why), "prepara o clipe: " + why);
+                SS::Separate split = [] (const juce::AudioBuffer<float>& in, const std::function<void (float)>&)
+                {
+                    std::vector<juce::AudioBuffer<float>> out;
+                    for (float g : { 0.3f, 0.0f, 0.1f, 0.6f })   // drums, bass, other, vocals
+                    {
+                        juce::AudioBuffer<float> b (in);
+                        b.applyGain (g);
+                        out.push_back (std::move (b));
+                    }
+                    return out;
+                };
+                check (SS::run (job, split, {}, &why, 2), "separa: " + why);
+                juce::StringArray names;
+                for (auto& file : job.files) names.add (file.getFileNameWithoutExtension());
+                check (names == juce::StringArray { "Voz", "Bateria", "Outros" }, "stems com som, voz primeiro: " + names.joinIntoString (", "));
+                auto tracks = SS::addTracks (p, *clip, job);
+                check (tracks.size() == 3 && tracks[0]->getName() == "musica - Voz", "3 faixas novas");
+                check (tracks.size() == 3 && imp::Project::getGroup (*tracks[0]) != nullptr
+                       && imp::Project::getGroup (*tracks[0])->getName() == "musica (stems)", "num grupo com o nome do clipe");
+                check (clip->isMuted(), "o clipe original fica mudo");
+                bool aligned = true;
+                for (auto tr : tracks)
+                    if (auto c = tr->getClips().getFirst(); c == nullptr || std::abs (c->getPosition().getStart().inSeconds() - 2.0) > 1.0e-6
+                        || std::abs (c->getPosition().getLength().inSeconds() - 12.0) > 0.01)
+                        aligned = false;
+                juce::String where;
+                for (auto tr : tracks)
+                    if (auto c = tr->getClips().getFirst())
+                        where << c->getPosition().getStart().inSeconds() << "+" << c->getPosition().getLength().inSeconds() << " ";
+                check (aligned, "stems no mesmo lugar e com o mesmo tamanho do clipe: " + where);
+                auto out = tmp.getChildFile ("stems.wav");
+                const auto a = p.exportWav (out).wasOk() ? analyse (engine, out, 3.0, 12.0) : AudioStats {};
+                // 0.6 + 0.3 + 0.1 = the original level (0.3 / sqrt 2 rms)
+                check (std::abs (a.rms - 0.212f) < 0.02f, "as faixas somam o som original (rms " + juce::String (a.rms, 3) + ")");
+            }
+        }
+
+        // The real network, when its model is here
+        const auto model = SS::modelFile();
+        if (! SS::isModelInstalled (model))
+        {
+            std::cout << "  (modelo Demucs nao instalado: separacao de verdade nao testada)" << std::endl;
+            return;
+        }
+        SS::Demucs demucs;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        check (demucs.load (model, &why), "carrega o modelo: " + why);
+        std::cout << "  modelo carregado em " << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 1) << " s" << std::endl;
+        if (! demucs.isLoaded())
+            return;
+        // 8 s of drums (kick + snare + hats), then 8 s of a bass line
+        const double rate = 44100.0;
+        juce::AudioBuffer<float> mix (2, (int) (16 * rate));
+        mix.clear();
+        juce::Random noise (11);
+        for (int i = 0; i < mix.getNumSamples(); ++i)
+        {
+            const double t = i / rate, beat = std::fmod (t, 0.5), sixteenth = std::fmod (t, 0.125);
+            float x = 0.0f;
+            if (t < 8.0)
+            {
+                const bool kickBeat = std::fmod (t, 1.0) < 0.5;
+                if (kickBeat) x += 0.8f * (float) (std::exp (-beat * 18.0) * std::sin (juce::MathConstants<double>::twoPi * (55.0 + 120.0 * std::exp (-beat * 40.0)) * beat));
+                else x += 0.5f * (float) std::exp (-beat * 25.0) * (noise.nextFloat() * 2.0f - 1.0f);
+                x += 0.12f * (float) std::exp (-sixteenth * 90.0) * (noise.nextFloat() * 2.0f - 1.0f);
+            }
+            else
+            {
+                static const double notes[] = { 41.2, 41.2, 55.0, 49.0 };
+                const double hz = notes[(int) ((t - 8.0) / 0.5) % 4];
+                const double ph = std::fmod (t * hz, 1.0);
+                x += 0.5f * (float) ((2.0 * ph - 1.0) * std::exp (-beat * 3.0));
+            }
+            mix.setSample (0, i, x);
+            mix.setSample (1, i, x);
+        }
+        const auto t1 = juce::Time::getMillisecondCounterHiRes();
+        auto real = demucs.separate (mix, {}, &why);
+        const double secs = (juce::Time::getMillisecondCounterHiRes() - t1) / 1000.0;
+        std::cout << "  16 s de audio separados em " << juce::String (secs, 1) << " s" << std::endl;
+        check (real.size() == 4, "Demucs devolve 4 stems: " + why);
+        if (real.size() != 4)
+            return;
+        auto energy = [&] (int stem, double from, double to)
+        {
+            double e = 0.0;
+            for (int c = 0; c < 2; ++c)
+                for (int i = (int) (from * rate); i < (int) (to * rate); ++i) e += juce::square ((double) real[(size_t) stem].getSample (c, i));
+            return e;
+        };
+        auto share = [&] (int stem, double from, double to)
+        {
+            double total = 0.0;
+            for (int s = 0; s < 4; ++s) total += energy (s, from, to);
+            return total > 0.0 ? energy (stem, from, to) / total : 0.0;
+        };
+        const double drumShare = share (SS::drums, 0.5, 7.5), bassShare = share (SS::bass, 8.5, 15.5);
+        std::cout << "  bateria na parte da bateria: " << juce::String (100.0 * drumShare, 0) << "%, baixo na parte do baixo: "
+                  << juce::String (100.0 * bassShare, 0) << "%" << std::endl;
+        check (drumShare > 0.6, "a bateria vai para o stem de bateria");
+        check (bassShare > 0.4, "o baixo vai para o stem de baixo");
+        double sumErr = 0.0, ref = 0.0;
+        for (int i = (int) (0.5 * rate); i < (int) (15.5 * rate); ++i)
+        {
+            double sum = 0.0;
+            for (int s = 0; s < 4; ++s) sum += real[(size_t) s].getSample (0, i);
+            sumErr += juce::square (sum - mix.getSample (0, i));
+            ref += juce::square ((double) mix.getSample (0, i));
+        }
+        const double sumDb = 10.0 * std::log10 (std::max (1.0e-12, sumErr / ref));
+        std::cout << "  soma dos stems vs musica: " << juce::String (sumDb, 1) << " dB de diferenca" << std::endl;
+        check (sumDb < -15.0, "os stems somados voltam a musica");
     }
 
     void runTests (te::Engine& engine)
@@ -3460,8 +3645,13 @@ int main()
 
         if (juce::SystemStats::getEnvironmentVariable ("IMP_TEMPLATE_LEVELS", {}).isNotEmpty())
             printTemplateLevels (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "stems")
+            testStems (engine);
         else
+        {
             runTests (engine);
+            testStems (engine);
+        }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;
     return failures == 0 ? 0 : 1;

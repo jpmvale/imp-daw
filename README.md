@@ -52,6 +52,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Aba Master**: loudness como os serviços de streaming medem (LUFS integrado, curto prazo, momentâneo e pico, ITU-R BS.1770) e o espectro do que sai do master. **Masterizar** escuta a mixagem e põe no master um EQ suave (equilíbrio de graves e agudos), um compressor de cola e o limiter, até a música chegar na meta escolhida: Spotify/YouTube/Deezer (-14 LUFS), Apple Music (-16), forte para clube/SoundCloud (-9) ou podcast (-16). "Tirar masterização" desfaz.
 - **Fatiar loops em pads**: botão direito num clipe de áudio > Fatiar em pads (nas batidas, a cada 1/8 ou a cada 1/16). Cada fatia vira um pad de uma nova faixa de bateria (C1, C#1, D1...) e um clipe MIDI toca as fatias na ordem, então soa igual ao loop até você mexer nas notas: reordene, repita, apague ou toque os pads no teclado. O clipe original fica mudo (botão direito > Clipe mudo para ouvir de novo).
 - **Áudio para MIDI**: botão direito num clipe de áudio > Converter para MIDI. "Melodia" (voz, baixo, assobio, solo) cria uma faixa de instrumento com as notas; "Bateria" (beatbox, loop) cria uma faixa de bateria com bumbo, caixa e chimbal no lugar das batidas.
+- **Separar stems com IA**: botão direito num clipe de áudio > Separar stems (IA). A música vira até 4 faixas novas, voz, bateria, baixo e o resto, num grupo e alinhadas com o clipe original, que fica mudo. Usa o [Demucs](https://github.com/facebookresearch/demucs) (htdemucs, da Meta) pelo [demucs.cpp](https://github.com/sevagh/demucs.cpp), rodando no seu computador: a música não vai para lugar nenhum. O modelo (84 MB) é baixado na primeira vez.
 - **Teclado MIDI**: qualquer teclado USB/MIDI toca a faixa selecionada; também há um teclado na tela (dá para tocar com o teclado do computador).
 - **Gravação** de MIDI e áudio nas faixas armadas (botão R da faixa + Gravar).
 - **Punch in/out e tomadas**: com Punch (tecla P) só o trecho marcado na régua é gravado. Gravando com o loop ligado, cada volta vira uma tomada do mesmo clipe (ou, para MIDI, as notas se somam no modo overdub, no ▾ ao lado de Gravar). Escolha a tomada no menu do clipe; para montar o melhor take (comping), divida o clipe (S) e escolha uma tomada para cada pedaço.
@@ -122,7 +123,8 @@ src/model   Projeto, faixas, clipes, kit de bateria, presets (sem interface; tes
 src/ui      Interface: transporte, linha do tempo, piano roll, step sequencer, mixer, efeitos
 tests       Testes que criam projetos, renderizam WAV e conferem o resultado
             (com IMP_TEST_AUDIO=JACK e `jackd -d dummy` também testam a reprodução ao vivo)
-libs        Tracktion Engine (submódulo), que traz o JUCE
+libs        Tracktion Engine (submódulo), que traz o JUCE; Eigen (submódulo) e demucs.cpp,
+            que rodam a separação de stems
 web         Imp LITE: a versão do navegador (TypeScript, Vite, Web Audio)
 ```
 
@@ -154,4 +156,4 @@ Para testar a colaboração localmente sem a internet, rode um relay Nostr na su
 
 ## Licença
 
-Imp é distribuído sob a [GNU AGPL v3](LICENSE.md). O JUCE é usado sob a AGPLv3 e o Tracktion Engine sob a GPLv3, ambas compatíveis.
+Imp é distribuído sob a [GNU AGPL v3](LICENSE.md). O JUCE é usado sob a AGPLv3 e o Tracktion Engine sob a GPLv3, ambas compatíveis. O demucs.cpp (MIT), o Eigen (MPL2) e os pesos do Demucs (MIT) também são compatíveis.

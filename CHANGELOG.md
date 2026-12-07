@@ -2,6 +2,9 @@
 
 ## Próxima versão
 
+### Áudio
+- **Separar stems com IA**: botão direito num clipe de áudio > Separar stems (IA). Voz, bateria, baixo e o resto viram faixas novas num grupo, alinhadas com o clipe, que fica mudo. Roda o Demucs (htdemucs) no próprio computador, usando vários núcleos; o modelo de 84 MB é baixado na primeira vez, com barra de progresso e cancelar.
+
 ### Web
 - **Colaboração ao vivo no Imp LITE**: o botão Colaborar cria uma sala com link de convite. Todo mundo na sala edita o mesmo projeto ao mesmo tempo, sem conflitos, e cada um ouve no próprio computador. Mostra quem está na sala, o clipe que cada um está editando e onde cada um está tocando. Desfazer só desfaz as suas mudanças. Os navegadores se conectam direto (WebRTC), sem servidor.
 
