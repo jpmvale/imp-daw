@@ -14,6 +14,8 @@
     <button id="open" title="Abrir um projeto .impdaw">Abrir</button>
     <button id="save" title="Baixar o projeto (.impdaw), que também abre no app">Salvar</button>
     <button id="export" title="Baixar a música em WAV">Exportar</button>
+    <span id="people"></span>
+    <button id="collab" title="Editar este projeto ao vivo com outras pessoas">Colaborar</button>
     <input id="file" type="file" accept=".impdaw,.xml" hidden />
     <span class="sep"></span>
     <button id="toStart" title="Voltar ao início">|&lt;</button>
@@ -97,6 +99,31 @@
       </div>
     </div>
   </div>
+  <div id="collabDialog" class="overlay" hidden>
+    <div class="dialog collab">
+      <h2>Colaborar ao vivo</h2>
+      <div id="collabStart">
+        <p class="dim">Crie uma sala e mande o link. Quem abrir edita este projeto junto com você, ao vivo, e cada um ouve a música no próprio computador.</p>
+      </div>
+      <div id="collabRoom" hidden>
+        <p id="collabState"></p>
+        <label class="row-field">Link da sala <input id="collabLink" readonly /><button id="collabCopy">Copiar</button></label>
+        <ul id="collabPeople"></ul>
+      </div>
+      <label class="row-field">Seu nome <input id="collabName" maxlength="24" /></label>
+      <p class="dim small">Os navegadores se conectam direto um ao outro, com criptografia, sem servidor do Imp. A sala fica guardada em cada navegador que entrou nela.</p>
+      <div class="dialog-buttons" id="collabStartButtons">
+        <button id="collabCancel">Cancelar</button>
+        <button id="collabCreate" class="accent">Criar sala</button>
+      </div>
+      <div class="dialog-buttons" id="collabRoomButtons" hidden>
+        <button id="collabLeaveBack" title="Sai da sala e volta ao projeto que você tinha antes">Sair e voltar ao meu projeto</button>
+        <button id="collabLeaveCopy" title="Sai da sala e continua sozinho com uma cópia do projeto dela">Sair com uma cópia</button>
+        <button id="collabClose" class="accent">Fechar</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

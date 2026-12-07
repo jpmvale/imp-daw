@@ -139,9 +139,18 @@ npm test
 
 A cada push na `main`, o GitHub Actions testa e publica a versão web no GitHub Pages.
 
+### Colaboração ao vivo
+
+O botão **Colaborar** cria uma sala e um link de convite. Quem abrir o link edita o mesmo projeto ao vivo, e cada pessoa ouve a música no próprio computador. Cada um aparece com uma cor: dá para ver quem está na sala, o clipe que cada um está editando e onde cada um está tocando. Desfazer (Ctrl/Cmd+Z) desfaz só as suas mudanças.
+
+Não há servidor do Imp: os navegadores se encontram por relays públicos do Nostr, que só veem o aperto de mão criptografado (a senha é o nome da sala, que vai no link), e depois conversam direto por WebRTC ([Trystero](https://github.com/dmotz/trystero)). O projeto é um documento [Yjs](https://yjs.dev), então edições ao mesmo tempo nunca brigam. Cada navegador guarda uma cópia da sala e a reabre na hora. Redes muito fechadas (algumas empresas e escolas) podem bloquear a conexão direta.
+
+Para testar a colaboração localmente sem a internet, rode um relay Nostr na sua máquina e abra `http://localhost:5173/?relay=ws://localhost:7777` (o parâmetro só vale no modo de desenvolvimento).
+
 ## Próximos passos
 
-- Colaboração ao vivo na versão web
+- Servidor opcional para a colaboração (salas que ficam guardadas e funcionam em qualquer rede)
+- Assinatura do app no Mac
 
 ## Licença
 

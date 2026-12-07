@@ -6,6 +6,7 @@ import { categories, instrumentInfo, instruments, kits } from './catalog';
 import { grooveSteps, grooves, keyNames, progressionChords, progressions } from './patterns';
 import { createFromTemplate, templates } from './templates';
 import { targets } from './loudness';
+import type { Peer, Session } from './collab';
 
 const $ = <T extends HTMLElement = HTMLElement> (id: string) => document.getElementById (id) as T;
 const storageKey = 'imp-lite-project';
@@ -19,6 +20,7 @@ const player = new Player (project);
 let selectedTrack: Track | null = project.tracks[0] ?? null;
 let selectedClip: Clip | null = null;
 const undoStack: string[] = [], redoStack: string[] = [];
+let session: Session | null = null;   // live collaboration room, when in one
 
 function load(): Project | null {
   try {
@@ -29,8 +31,11 @@ function load(): Project | null {
 
 let saveTimer = 0;
 function changed (redrawEditor = true) {
-  window.clearTimeout (saveTimer);
-  saveTimer = window.setTimeout (() => localStorage.setItem (storageKey, JSON.stringify (project)), 300);
+  if (session) { session.commit(); sharePresence(); }
+  else {
+    window.clearTimeout (saveTimer);
+    saveTimer = window.setTimeout (() => localStorage.setItem (storageKey, JSON.stringify (project)), 300);
+  }
   player.updateMix();
   renderHeaders();
   drawLanes();
@@ -39,6 +44,7 @@ function changed (redrawEditor = true) {
 
 /** Call before a change, so it can be undone. */
 function remember() {
+  if (session) { session.checkpoint(); return; }
   undoStack.push (JSON.stringify (project));
   if (undoStack.length > 100) undoStack.shift();
   redoStack.length = 0;
@@ -52,11 +58,24 @@ function restore (json: string) {
   changed();
 }
 
-function undo() { const s = undoStack.pop(); if (s) { redoStack.push (JSON.stringify (project)); restore (s); } }
-function redo() { const s = redoStack.pop(); if (s) { undoStack.push (JSON.stringify (project)); restore (s); } }
+function undo() {
+  if (session) { session.undo(); return; }
+  const s = undoStack.pop(); if (s) { redoStack.push (JSON.stringify (project)); restore (s); }
+}
+function redo() {
+  if (session) { session.redo(); return; }
+  const s = redoStack.pop(); if (s) { undoStack.push (JSON.stringify (project)); restore (s); }
+}
 
 function setProject (p: Project, resetHistory = true) {
   player.stop();
+  // In a room the project object stays the same (it is bound to the shared document): only its contents change
+  const shared = session?.project;
+  if (shared && p !== shared) {
+    for (const k of Object.keys (shared)) delete (shared as unknown as Record<string, unknown>)[k];
+    Object.assign (shared, JSON.parse (JSON.stringify (p)));
+    p = shared;
+  }
   project = p;
   player.project = p;
   void loadSounds();
@@ -87,6 +106,7 @@ $<HTMLInputElement> ('file').onchange = async (e) => {
   if (!f) return;
   try {
     const p = parseImpdaw (await f.text(), f.name.replace (/\.impdaw$/i, ''));
+    if (!confirmReplaceRoom()) return;
     remember();
     setProject (p, false);
     if (p.tracks.some (t => t.clips.some (c => c.type === 'audio')))
@@ -185,9 +205,10 @@ function kitSelect (t: Track): HTMLSelectElement {
   return sel;
 }
 
-const persist = () => localStorage.setItem (storageKey, JSON.stringify (project));
+const persist = () => (session ? session.commit() : localStorage.setItem (storageKey, JSON.stringify (project)));
 
 function renderHeaders() {
+  lastHeaderSignature = headerSignature();
   const box = $ ('trackHeaders');
   box.innerHTML = '';
   for (const t of project.tracks) {
@@ -298,6 +319,8 @@ function drawLanes() {
     if (t === selectedTrack) { g.fillStyle = 'rgba(255,255,255,0.025)'; g.fillRect (0, y, w, trackH); }
     for (const c of t.clips) drawClip (g, t, c, y);
   });
+
+  drawPeers (g, h);
 
   // Playhead
   const px = Math.round (beatToX (player.position())) + 0.5;
@@ -450,6 +473,7 @@ lanesScroll.addEventListener ('scroll', () => { $ ('trackHeaders').style.transfo
 // ---------------------------------------------------------------- editors
 
 function renderEditor() {
+  lastEditorSignature = editorSignature();
   const title = $ ('editorTitle'), body = $ ('editorBody');
   const c = selectedClip;
   if (!c || c.type === 'audio') {
@@ -850,6 +874,7 @@ function card (name: string, description: string, onPick: () => void) {
 }
 
 function pickTemplate (kind: (typeof templates)[number]['kind'], variant: number) {
+  if (!confirmReplaceRoom()) return;
   hideWelcome();
   remember();
   setProject (createFromTemplate (kind, variant), false);
@@ -907,12 +932,300 @@ $ ('exportGo').onclick = async () => {
   }
 };
 
+// ---------------------------------------------------------------- live collaboration
+
+const nameKey = 'imp-lite-name', colourKey = 'imp-lite-colour';
+let soloBackup: string | null = null;    // the project from before the room, to go back to
+let waitingDialog = false;               // the dialog was opened to wait for the room's project
+let pointerHeld = false, pendingRemote = false;
+let lastSelection = { track: '', clip: '' };
+let lastPlay = { on: false, beat: 0, at: 0, n: 0 };
+const peerPlay = new Map<number, { n: number; on: boolean; beat: number; at: number }>();
+
+function roomFromUrl(): string | null {
+  const m = /(?:^#|&)sala=([a-z0-9]{6,32})(?:&|$)/.exec (location.hash);
+  return m ? m[1] : null;
+}
+const roomLink = (room: string) => `${location.origin}${location.pathname}#sala=${room}`;
+const myName = () => localStorage.getItem (nameKey) ?? '';
+function myColour (palette: string[]) {
+  let c = localStorage.getItem (colourKey);
+  if (!c) { c = palette[Math.floor (Math.random() * palette.length)]; localStorage.setItem (colourKey, c); }
+  return c;
+}
+const initials = (name: string) => (name.trim().split (/\s+/).map (w => w[0]).join ('').slice (0, 2) || '?').toUpperCase();
+
+/** In a room with other people, replacing the whole project changes it for everybody. */
+function confirmReplaceRoom() {
+  return !session || session.peers().length === 0 || confirm ('Isso troca o projeto de todo mundo na sala. Continuar?');
+}
+
+async function joinRoom (room: string, create: boolean) {
+  if (session) leaveRoom (true);
+  const [{ Session, colours }, { connect }] = await Promise.all ([import ('./collab'), import ('./transport')]);
+  // Tests point the browsers at a local relay
+  const relays = import.meta.env.DEV ? new URLSearchParams (location.search).get ('relay')?.split (',') : undefined;
+  let transport;
+  try { transport = await connect (room, relays); }
+  catch (err) { alert (`Não deu para entrar na sala: ${(err as Error).message}`); return; }
+  soloBackup = JSON.stringify (project);
+  const s = new Session ({ room, transport, me: { name: myName() || 'Convidado', colour: myColour (colours) }, seed: create ? project : undefined });
+  session = s;
+  undoStack.length = 0; redoStack.length = 0;
+  lastSelection = { track: '', clip: '' };
+  s.onReady = (p) => {
+    setProject (p, true);
+    if (waitingDialog) { waitingDialog = false; $ ('collabDialog').hidden = true; }
+    updateCollab();
+  };
+  s.onRemoteChange = remoteChanged;
+  s.onPeers = () => { notePeerPlayheads(); updateCollab(); drawLanes(); };
+  history.replaceState (null, '', `#sala=${room}`);
+  s.start();
+  if (!s.ready) { waitingDialog = true; showCollab(); }
+  updateCollab();
+}
+
+function leaveRoom (keepCopy: boolean) {
+  const s = session;
+  if (!s) return;
+  const copy = JSON.stringify (project);
+  s.leave();
+  session = null;
+  peerPlay.clear();
+  history.replaceState (null, '', location.pathname + location.search);
+  const back = !keepCopy && soloBackup ? soloBackup : copy;
+  soloBackup = null;
+  setProject (JSON.parse (back) as Project);
+  localStorage.setItem (storageKey, back);
+  updateCollab();
+}
+
+/** Someone else (or undo) changed the project: redraw without getting in the way. */
+function remoteChanged() {
+  if (selectedTrack && !project.tracks.includes (selectedTrack)) selectedTrack = project.tracks[0] ?? null;
+  if (selectedClip && !trackOf (selectedClip)) selectedClip = null;
+  const bpmBox = $<HTMLInputElement> ('bpm');
+  const shownBpm = Number (bpmBox.value);
+  if (player.playing && shownBpm && project.bpm !== shownBpm) {
+    // Keep playing from the same spot at the new tempo
+    const bpm = project.bpm;
+    project.bpm = shownBpm;
+    const at = player.position();
+    project.bpm = bpm;
+    void player.play (at);
+  }
+  if (document.activeElement !== bpmBox) bpmBox.value = String (project.bpm);
+  $ ('name').textContent = project.name;
+  player.updateMix();
+  void loadSounds();
+  drawLanes();
+  drawPiano();
+  if (pointerHeld) { pendingRemote = true; return; }
+  pendingRemote = false;
+  if (headerSignature() !== lastHeaderSignature) renderHeaders();
+  if (editorSignature() !== lastEditorSignature) renderEditor();
+  if (masterTab) updateMasterInfo();
+  updateCollab();
+}
+
+// What the headers and the editor show, to redraw them only when it changed
+let lastHeaderSignature = '', lastEditorSignature = '';
+const headerSignature = () => JSON.stringify ([selectedTrack?.id, project.tracks.map (t => ({ ...t, clips: undefined }))]);
+function editorSignature() {
+  const c = selectedClip;
+  if (!c) return '';
+  const t = trackOf (c);
+  // Notes are drawn on the canvas: re-rendering the piano roll would move its scroll
+  return JSON.stringify ([t?.name, t?.colour, c.type === 'midi' ? { ...c, notes: undefined } : c]);
+}
+
+window.addEventListener ('pointerdown', () => { pointerHeld = true; }, true);
+const release = () => { pointerHeld = false; if (pendingRemote) remoteChanged(); };
+window.addEventListener ('pointerup', release, true);
+window.addEventListener ('pointercancel', release, true);
+
+function sharePresence() {
+  if (!session) return;
+  const sel = { track: selectedTrack?.id ?? '', clip: selectedClip?.id ?? '' };
+  if (sel.track === lastSelection.track && sel.clip === lastSelection.clip) return;
+  lastSelection = sel;
+  session.setPresence ({ track: sel.track || undefined, clip: sel.clip || undefined });
+}
+
+/** Shares where this playhead is: on play/stop/seek and every 2 s while playing. */
+function sharePlayhead (beat: number) {
+  const on = player.playing, now = performance.now();
+  const expected = lastPlay.on ? lastPlay.beat + (now - lastPlay.at) / 1000 * project.bpm / 60 : lastPlay.beat;
+  const moved = Math.abs (beat - expected) > (on ? 0.3 : 0.01);
+  if (on === lastPlay.on && !moved && (!on || now - lastPlay.at < 2000)) return;
+  lastPlay = { on, beat, at: now, n: lastPlay.n + 1 };
+  session!.setPresence ({ play: { on, beat, n: lastPlay.n } });
+}
+
+function notePeerPlayheads() {
+  if (!session) return;
+  const seen = new Set<number>();
+  for (const p of session.peers()) {
+    seen.add (p.id);
+    if (!p.play) continue;
+    const cur = peerPlay.get (p.id);
+    if (!cur || cur.n !== p.play.n) peerPlay.set (p.id, { n: p.play.n, on: p.play.on, beat: p.play.beat, at: performance.now() });
+  }
+  for (const id of [...peerPlay.keys()]) if (!seen.has (id)) peerPlay.delete (id);
+}
+
+const peersPlaying = () => [...peerPlay.values()].some (p => p.on);
+
+function peerBeat (id: number): number | null {
+  const st = peerPlay.get (id);
+  if (!st || !st.on) return null;
+  let beat = st.beat + (performance.now() - st.at) / 1000 * project.bpm / 60;
+  const loop = project.loop;
+  if (loop?.on && st.beat < loop.to && beat >= loop.to && loop.to > loop.from) beat = loop.from + ((beat - loop.from) % (loop.to - loop.from));
+  return beat;
+}
+
+/** The others' selected clips (dashed, in their colour) and playheads. */
+function drawPeers (g: CanvasRenderingContext2D, h: number) {
+  if (!session) return;
+  for (const p of session.peers()) {
+    const colour = p.user.colour;
+    if (p.clip) {
+      const ti = project.tracks.findIndex (t => t.clips.some (c => c.id === p.clip));
+      const c = ti >= 0 ? project.tracks[ti].clips.find (c => c.id === p.clip)! : null;
+      if (c) {
+        const x = beatToX (c.start), w = Math.max (4, beatToX (c.length)), top = rulerH + ti * trackH + 2;
+        g.save();
+        g.strokeStyle = colour; g.lineWidth = 2; g.setLineDash ([5, 3]);
+        g.strokeRect (x + 1, top + 1, w - 2, trackH - 6);
+        g.setLineDash ([]);
+        g.font = '600 10px system-ui';
+        const label = p.user.name, lw = g.measureText (label).width + 8;
+        g.fillStyle = colour; g.fillRect (x + w - lw - 2, top + trackH - 20, lw, 14);
+        g.fillStyle = '#111'; g.fillText (label, x + w - lw + 2, top + trackH - 9.5);
+        g.restore();
+      }
+    }
+    const beat = peerBeat (p.id);
+    if (beat !== null) {
+      const px = Math.round (beatToX (beat)) + 0.5;
+      g.strokeStyle = colour; g.globalAlpha = 0.8;
+      g.beginPath (); g.moveTo (px, rulerH - 8); g.lineTo (px, h); g.stroke();
+      g.globalAlpha = 1;
+      g.fillStyle = colour; g.font = '700 9px system-ui';
+      g.beginPath (); g.arc (px, rulerH - 8, 7, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#111'; g.textAlign = 'center'; g.fillText (initials (p.user.name), px, rulerH - 5); g.textAlign = 'left';
+    }
+  }
+}
+
+function describePeer (p: Peer) {
+  const t = p.track ? project.tracks.find (t => t.id === p.track) : undefined;
+  const c = t && p.clip ? t.clips.find (c => c.id === p.clip) : undefined;
+  const parts: string[] = [];
+  if (c && t) parts.push (`editando ${t.name} · ${c.name}`);
+  else if (t) parts.push (`na faixa ${t.name}`);
+  if (peerBeat (p.id) !== null) parts.push ('tocando');
+  return parts.join (', ');
+}
+
+function avatar (name: string, colour: string, title: string) {
+  const a = document.createElement ('span');
+  a.className = 'avatar';
+  a.style.background = colour;
+  a.textContent = initials (name);
+  a.title = title;
+  return a;
+}
+
+/** Top bar people, the Colaborar button and the dialog, as they are now. */
+function updateCollab() {
+  const people = $ ('people'), btn = $ ('collab');
+  people.innerHTML = '';
+  btn.classList.toggle ('live', !!session);
+  if (!session) { btn.textContent = 'Colaborar'; return; }
+  const peers = session.peers();
+  const me = session.awareness.getLocalState() as { user: { name: string; colour: string } } | null;
+  if (me) people.appendChild (avatar (me.user.name, me.user.colour, `${me.user.name} (você)`));
+  for (const p of peers) people.appendChild (avatar (p.user.name, p.user.colour, [p.user.name, describePeer (p)].filter (Boolean).join (': ')));
+  btn.textContent = peers.length ? `Sala (${peers.length + 1})` : 'Sala';
+  btn.title = 'Link de convite e quem está na sala';
+  if (!$ ('collabDialog').hidden) fillCollab();
+}
+
+function fillCollab() {
+  const s = session;
+  $ ('collabStart').hidden = !!s;
+  $ ('collabStartButtons').hidden = !!s;
+  $ ('collabRoom').hidden = !s;
+  $ ('collabRoomButtons').hidden = !s;
+  if (!s) return;
+  $<HTMLInputElement> ('collabLink').value = roomLink (s.room);
+  $ ('collabLeaveCopy').hidden = !s.ready;
+  const peers = s.peers();
+  $ ('collabState').textContent = !s.ready
+    ? 'Entrando na sala. O projeto aparece assim que alguém que já está nela se conectar.'
+    : peers.length ? `Você está na sala com ${peers.length === 1 ? '1 pessoa' : `${peers.length} pessoas`}.`
+    : 'Ninguém mais está na sala agora. Mande o link para quem vai tocar com você.';
+  const list = $ ('collabPeople');
+  list.innerHTML = '';
+  for (const p of peers) {
+    const li = document.createElement ('li');
+    li.appendChild (avatar (p.user.name, p.user.colour, p.user.name));
+    const name = document.createElement ('span'); name.textContent = p.user.name;
+    const what = document.createElement ('span'); what.className = 'what'; what.textContent = describePeer (p);
+    li.append (name, what);
+    list.appendChild (li);
+  }
+}
+
+function showCollab() {
+  $<HTMLInputElement> ('collabName').value = myName();
+  $ ('collabCopy').textContent = 'Copiar';
+  $ ('collabDialog').hidden = false;
+  fillCollab();
+}
+
+$ ('collab').onclick = () => showCollab();
+$ ('collabCancel').onclick = () => { $ ('collabDialog').hidden = true; };
+$ ('collabClose').onclick = () => { $ ('collabDialog').hidden = true; };
+$ ('collabDialog').onclick = (e) => { if (e.target === $ ('collabDialog') && !waitingDialog) $ ('collabDialog').hidden = true; };
+$<HTMLInputElement> ('collabName').onchange = (e) => {
+  const name = (e.target as HTMLInputElement).value.trim().slice (0, 24);
+  localStorage.setItem (nameKey, name);
+  if (session) {
+    const me = session.awareness.getLocalState() as { user: { colour: string } };
+    session.setPresence ({ user: { name: name || 'Convidado', colour: me.user.colour } });
+    updateCollab();
+  }
+};
+$ ('collabCreate').onclick = async () => {
+  const name = $<HTMLInputElement> ('collabName').value.trim().slice (0, 24);
+  localStorage.setItem (nameKey, name);
+  const { newRoomId } = await import ('./collab');
+  await joinRoom (newRoomId(), true);
+  fillCollab();
+};
+$ ('collabCopy').onclick = async () => {
+  const link = $<HTMLInputElement> ('collabLink');
+  try { await navigator.clipboard.writeText (link.value); } catch { link.select(); document.execCommand ('copy'); }
+  $ ('collabCopy').textContent = 'Copiado!';
+};
+$ ('collabLeaveBack').onclick = () => { waitingDialog = false; $ ('collabDialog').hidden = true; leaveRoom (false); };
+$ ('collabLeaveCopy').onclick = () => { waitingDialog = false; $ ('collabDialog').hidden = true; leaveRoom (true); };
+window.addEventListener ('hashchange', () => {
+  const room = roomFromUrl();
+  if (room && room !== session?.room) void joinRoom (room, false);
+});
+window.addEventListener ('pagehide', () => session?.leave());
+
 // ---------------------------------------------------------------- keys and animation
 
 window.addEventListener ('keydown', (e) => {
   const tag = (e.target as HTMLElement).tagName;
-  if (e.key === 'Escape') { hideWelcome(); $ ('exportDialog').hidden = true; return; }
-  if (!$ ('welcome').hidden || !$ ('exportDialog').hidden) return;
+  if (e.key === 'Escape') { hideWelcome(); $ ('exportDialog').hidden = true; if (!waitingDialog) $ ('collabDialog').hidden = true; return; }
+  if (!$ ('welcome').hidden || !$ ('exportDialog').hidden || !$ ('collabDialog').hidden) return;
   if (tag === 'INPUT' || tag === 'SELECT') return;
   const mod = e.metaKey || e.ctrlKey;
   if (e.code === 'Space') { e.preventDefault(); $ ('play').click(); }
@@ -941,12 +1254,13 @@ function position (beat: number) {
 let lastBeat = -1;
 function frame() {
   const beat = player.position();
+  if (session) sharePlayhead (beat);
   $ ('position').textContent = position (beat);
   $ ('play').classList.toggle ('on', player.playing);
   $ ('play').textContent = player.playing ? 'Pausar' : 'Play';
   $ ('loop').classList.toggle ('on', !!player.loop);
   if (masterTab && player.playing) drawSpectrum();
-  if (beat !== lastBeat) {
+  if (beat !== lastBeat || peersPlaying()) {
     lastBeat = beat;
     drawLanes();
     drawPiano();
@@ -963,5 +1277,7 @@ function frame() {
 window.addEventListener ('resize', () => { drawLanes(); drawPiano(); if (masterTab) drawSpectrum(); });
 buildWelcome();
 setProject (project);
-if (!saved || localStorage.getItem (welcomeHiddenKey) !== '1') showWelcome();
+const invited = roomFromUrl();
+if (invited) void joinRoom (invited, false);
+else if (!saved || localStorage.getItem (welcomeHiddenKey) !== '1') showWelcome();
 requestAnimationFrame (frame);
