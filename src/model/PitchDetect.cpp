@@ -68,10 +68,12 @@ float detect (const float* x, int n, double sr, float minHz, float maxHz, float 
 juce::StringArray getScaleNames()
 {
     return { juce::String::fromUTF8 ("Cromática (todas as notas)"), "Maior", "Menor",
-             juce::String::fromUTF8 ("Pentatônica maior"), juce::String::fromUTF8 ("Pentatônica menor"), "Blues" };
+             juce::String::fromUTF8 ("Pentatônica maior"), juce::String::fromUTF8 ("Pentatônica menor"), "Blues",
+             juce::String::fromUTF8 ("Dórica"), juce::String::fromUTF8 ("Frígia"), juce::String::fromUTF8 ("Lídia"),
+             juce::String::fromUTF8 ("Mixolídia"), juce::String::fromUTF8 ("Menor harmônica"), juce::String::fromUTF8 ("Menor melódica") };
 }
 
-static const std::vector<int>& scaleSteps (int scale)
+const std::vector<int>& getScaleSteps (int scale)
 {
     static const std::vector<std::vector<int>> steps
     {
@@ -81,13 +83,19 @@ static const std::vector<int>& scaleSteps (int scale)
         { 0, 2, 4, 7, 9 },
         { 0, 3, 5, 7, 10 },
         { 0, 3, 5, 6, 7, 10 },
+        { 0, 2, 3, 5, 7, 9, 10 },
+        { 0, 1, 3, 5, 7, 8, 10 },
+        { 0, 2, 4, 6, 7, 9, 11 },
+        { 0, 2, 4, 5, 7, 9, 10 },
+        { 0, 2, 3, 5, 7, 8, 11 },
+        { 0, 2, 3, 5, 7, 9, 11 },
     };
     return steps[(size_t) juce::jlimit (0, (int) steps.size() - 1, scale)];
 }
 
 int nearestInScale (double midi, int key, int scale)
 {
-    const auto& steps = scaleSteps (scale);
+    const auto& steps = getScaleSteps (scale);
     int best = juce::roundToInt (midi);
     double bestDist = 1.0e9;
     const int centre = juce::roundToInt (midi);

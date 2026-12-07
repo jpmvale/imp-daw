@@ -44,6 +44,10 @@ namespace imp
         Project& project;
         te::Edit* edit = nullptr;
         bool enabled = false, startStopSync = true;
+        /** The session tempo when the project was replaced: the new project's Link starts with it
+            so that, rejoining, it can't push its own tempo onto the others (with only one other
+            peer, both sessions are new and Link picks one of them at random). */
+        std::optional<double> tempoToRejoin;
 
         te::AbletonLink* getLink() const;
         void attach();

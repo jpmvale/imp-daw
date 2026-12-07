@@ -120,6 +120,8 @@ set(CORE_SOURCES
     src/model/LinkSync.cpp
     src/model/PadController.cpp
     src/model/Controllers.cpp
+    src/model/Scales.cpp
+    src/model/NoteExpression.cpp
 )
 
 set(UI_SOURCES

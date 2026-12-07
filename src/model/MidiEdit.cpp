@@ -138,4 +138,104 @@ void quantise (te::MidiClip& clip, const QuantiseOptions& o, juce::UndoManager* 
         n->setStartAndLength (te::BeatPosition::fromBeats (newStart), te::BeatDuration::fromBeats (len), um);
     }
 }
+
+//==============================================================================
+static double contentOrigin (te::MidiClip& c)
+{
+    return c.getStartBeat().inBeats() - c.getOffsetInBeats().inBeats();
+}
+
+static void addNotesOf (te::MidiClip& other, double shift, double from, double to, double limitFrom, double limitTo,
+                        std::vector<GhostNote>& out)
+{
+    auto colour = other.getTrack() != nullptr ? other.getTrack()->getColour() : juce::Colours::grey;
+    const auto trackID = other.getTrack() != nullptr ? other.getTrack()->itemID : te::EditItemID();
+    for (auto n : other.getSequenceLooped().getNotes())
+    {
+        // Content beat of the other clip -> content beat of the edited clip
+        double s = n->getStartBeat().inBeats() + shift;
+        double e = n->getEndBeat().inBeats() + shift;
+        // Only what the other clip actually plays (its own start and end)
+        s = std::max (s, limitFrom);
+        e = std::min (e, limitTo);
+        if (e <= s + 1.0e-6) continue;
+        if (e <= from || s >= to) continue;
+        out.push_back ({ s, e - s, n->getNoteNumber(), colour, trackID });
+    }
+}
+
+std::vector<GhostNote> getGhostNotes (te::MidiClip& clip, const juce::Array<te::EditItemID>& tracks, double lengthBeats)
+{
+    std::vector<GhostNote> out;
+    auto& edit = clip.edit;
+    auto wanted = [&tracks] (te::Track& t) { return tracks.isEmpty() || tracks.contains (t.itemID); };
+
+    if (auto slot = clip.getClipSlot())
+    {
+        // Session: the same scene on the other tracks, each looping over its own length
+        const int scene = slot->getIndex();
+        for (auto t : te::getAudioTracks (edit))
+        {
+            if (&slot->track == t || ! wanted (*t)) continue;
+            auto slots = t->getClipSlotList().getClipSlots();
+            if (scene < 0 || scene >= slots.size()) continue;
+            auto other = dynamic_cast<te::MidiClip*> (slots[scene]->getClip());
+            if (other == nullptr) continue;
+            const double loop = other->isLooping() ? other->getLoopLengthBeats().inBeats()
+                                                   : other->getLengthInBeats().inBeats();
+            const double loopStart = other->isLooping() ? other->getLoopStartBeats().inBeats() : 0.0;
+            if (loop <= 0.0) continue;
+            for (double rep = 0.0; rep < lengthBeats; rep += loop)
+            {
+                for (auto n : other->getSequence().getNotes())
+                {
+                    double s = n->getStartBeat().inBeats() - loopStart;
+                    double e = n->getEndBeat().inBeats() - loopStart;
+                    s = std::max (0.0, s); e = std::min (loop, e);
+                    if (e <= s + 1.0e-6) continue;
+                    if (s + rep >= lengthBeats) continue;
+                    out.push_back ({ s + rep, std::min (e + rep, lengthBeats) - (s + rep), n->getNoteNumber(),
+                                     t->getColour(), t->itemID });
+                }
+            }
+        }
+        return out;
+    }
+
+    // Arrangement: clips on other tracks overlapping this one
+    const double origin = contentOrigin (clip);
+    const double from = 0.0, to = lengthBeats;
+    for (auto t : te::getAudioTracks (edit))
+    {
+        if (t == clip.getTrack() || ! wanted (*t)) continue;
+        for (auto c : t->getClips())
+        {
+            auto other = dynamic_cast<te::MidiClip*> (c);
+            if (other == nullptr) continue;
+            const double otherStart = other->getStartBeat().inBeats() - origin;
+            const double otherEnd = other->getEndBeat().inBeats() - origin;
+            if (otherEnd <= from || otherStart >= to) continue;
+            addNotesOf (*other, contentOrigin (*other) - origin, from, to, otherStart, otherEnd, out);
+        }
+    }
+    return out;
+}
+
+juce::Array<te::AudioTrack*> getGhostSourceTracks (te::MidiClip& clip)
+{
+    juce::Array<te::AudioTrack*> result;
+    te::Track* own = clip.getTrack();
+    if (auto slot = clip.getClipSlot()) own = &slot->track;
+    for (auto t : te::getAudioTracks (clip.edit))
+    {
+        if (t == own) continue;
+        bool has = false;
+        for (auto c : t->getClips())
+            has = has || dynamic_cast<te::MidiClip*> (c) != nullptr;
+        for (auto sl : t->getClipSlotList().getClipSlots())
+            has = has || dynamic_cast<te::MidiClip*> (sl->getClip()) != nullptr;
+        if (has) result.add (t);
+    }
+    return result;
+}
 }

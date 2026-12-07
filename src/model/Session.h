@@ -81,5 +81,35 @@ namespace imp
         const std::vector<QuantisationOption>& getQuantisationOptions();
         te::LaunchQType getQuantisation (te::Edit&);
         void setQuantisation (te::Edit&, te::LaunchQType);
+
+        //==============================================================================
+        // Follow actions: what a launched clip does after playing for a while
+        // (Tracktion runs them in the playback graph, on the beat)
+        struct FollowChoice { te::FollowAction action; juce::String name, shortName; };
+        /** The actions offered, in menu order (none first). "Next"/"previous" go down/up
+            the track's column; a group is a run of clips with no empty slot between them. */
+        const std::vector<FollowChoice>& getFollowChoices();
+        juce::String getFollowName (te::FollowAction);
+
+        struct Follow
+        {
+            te::FollowAction action = te::FollowAction::none;   ///< none = keep looping
+            te::FollowAction other = te::FollowAction::none;    ///< second action (none = not used)
+            double chance = 1.0;          ///< how often `action` wins over `other`, 0..1
+            bool inLoops = true;          ///< after `amount` loops, or after `amount` bars
+            double amount = 1.0;
+            bool isOn() const noexcept    { return action != te::FollowAction::none; }
+        };
+
+        Follow getFollow (te::Clip&);
+        void setFollow (te::Clip&, const Follow&);
+        /** "Próximo", "Próximo 70% / Outro", "" when off. */
+        juce::String describeFollow (te::Clip&);
+
+        /** Presets for a whole column: each clip plays `loops` times then the next one
+            (the last goes back to the first), or a random other clip each time. */
+        void playColumnInOrder (te::AudioTrack&, double loops);
+        void playColumnShuffled (te::AudioTrack&, double loops);
+        void clearColumnFollow (te::AudioTrack&);
     }
 }

@@ -259,7 +259,7 @@ void GranularSynth::prepareBlock()
         playPosition = -1.0f;
 }
 
-void GranularSynth::spawnGrain (VoiceState& s, double pitchRatio, const Sound& snd)
+void GranularSynth::spawnGrain (VoiceState& s, double pitchRatio, const Sound& snd, double positionOffset)
 {
     Grain* g = nullptr;
     for (auto& candidate : s.grains)
@@ -279,7 +279,7 @@ void GranularSynth::spawnGrain (VoiceState& s, double pitchRatio, const Sound& s
     g->inc = backwards ? -ratio : ratio;
     const double span = std::min ((double) len - 2.0, g->length * ratio);
 
-    double where = b.position + s.scan + b.spray * 0.5 * (s.random.nextDouble() * 2.0 - 1.0);
+    double where = b.position + positionOffset + s.scan + b.spray * 0.5 * (s.random.nextDouble() * 2.0 - 1.0);
     where -= std::floor (where);   // wraps around the sound
     double start = where * (len - 1);
     if (backwards)
@@ -309,16 +309,20 @@ void GranularSynth::renderVoice (int index, float* left, float* right, int numSa
     const int len = snd->audio.getNumSamples();
     const double rateRatio = snd->sampleRate / sampleRate;
     const int root = rootNote.get();
+    // MPE: pressure swells the level and thickens the cloud, timbre (slide) moves through the sound
+    const float press = getPressure (v);
+    const double slide = 0.6 * (getTimbre (v) - 0.5f);
+    const double densityBoost = 1.0 + press;
 
     for (int i = 0; i < numSamples; ++i)
     {
         const double pitch = nextPitch (v);
-        const float env = v.amp.getNextSample() * v.velocity * b.gain;
+        const float env = v.amp.getNextSample() * v.velocity * b.gain * (1.0f + 0.35f * press);
 
-        s.untilNext -= 1.0;
+        s.untilNext -= densityBoost;
         if (s.untilNext <= 0.0)
         {
-            spawnGrain (s, std::exp2 ((pitch - root) / 12.0) * rateRatio, *snd);
+            spawnGrain (s, std::exp2 ((pitch - root) / 12.0) * rateRatio, *snd, slide);
             // A little jitter keeps dense clouds from buzzing at the grain rate
             s.untilNext += b.interval * (0.85 + 0.3 * s.random.nextDouble());
         }

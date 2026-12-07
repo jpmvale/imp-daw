@@ -28,6 +28,8 @@ SamplerInstrument::SamplerInstrument (te::PluginCreationInfo info) : te::Plugin 
     sustainValue.referTo (state, ids::sustain, um, 1.0f);
     releaseValue.referTo (state, ids::release, um, 150.0f);
     gainValue.referTo (state, ids::gain, um, 0.0f);
+    mpe.referTo (state, te::IDs::mpe, nullptr, false);
+    resetChannels();
     tuneValue.referTo (state, ids::tune, um, 0.0f);
     startValue.referTo (state, ids::start, um, 0.0f);
     endValue.referTo (state, ids::end, um, 1.0f);
@@ -236,6 +238,12 @@ void SamplerInstrument::reset()
     heldNotes.clear();
     bendRatio = 1.0;
     pedalDown = false;
+    resetChannels();
+}
+
+void SamplerInstrument::resetChannels()
+{
+    for (int c = 0; c < 17; ++c) { chanBendRatio[c] = 1.0; chanPressure[c] = 0.0f; }
 }
 
 void SamplerInstrument::releaseSustained()
@@ -281,7 +289,7 @@ double SamplerInstrument::pitchFor (int note, int zone) const
     return std::pow (2.0, (note - root + tuneParam->getCurrentValue()) / 12.0);
 }
 
-void SamplerInstrument::startNote (int note, float velocity)
+void SamplerInstrument::startNote (int note, float velocity, int channel)
 {
     const bool mono = voiceMode.get() == (int) VoiceMode::mono;
     const int zone = sound != nullptr ? zoneFor (*sound, note) : 0;
@@ -300,6 +308,7 @@ void SamplerInstrument::startNote (int note, float velocity)
         auto& v = voices[0];
         const bool legato = v.isActive() && v.held;
         v.note = note;
+        v.channel = channel;
         v.held = true;
         if (! legato)
             v.zone = zone;
@@ -336,6 +345,7 @@ void SamplerInstrument::startNote (int note, float velocity)
     }
 
     chosen->note = note;
+    chosen->channel = channel;
     chosen->held = true;
     chosen->sustained = false;
     chosen->velocity = velocity;
@@ -350,7 +360,7 @@ void SamplerInstrument::startNote (int note, float velocity)
     chosen->adsr.noteOn();
 }
 
-void SamplerInstrument::stopNote (int note)
+void SamplerInstrument::stopNote (int note, int channel)
 {
     if (voiceMode.get() == (int) VoiceMode::mono)
     {
@@ -376,7 +386,7 @@ void SamplerInstrument::stopNote (int note)
     }
 
     for (auto& v : voices)
-        if (v.note == note && v.held)
+        if (v.note == note && v.held && (! mpeOn || v.channel == channel))
         {
             v.held = false;
             if (pedalDown) v.sustained = true;
@@ -425,7 +435,8 @@ void SamplerInstrument::renderVoices (juce::AudioBuffer<float>& out, int start, 
             loop = loopOn.get();
         }
         const double loopFrom = s.multi ? (double) z.loopStart : first;
-        const double rateRatio = z.sampleRate / sampleRate;
+        const double rateRatio = z.sampleRate / sampleRate * (mpeOn ? chanBendRatio[v.channel] : 1.0);
+        const float pressGain = mpeOn ? 1.0f + 0.35f * chanPressure[v.channel] : 1.0f;
 
         const float* srcL = z.audio.getReadPointer (0);
         const float* srcR = z.audio.getReadPointer (1);
@@ -449,7 +460,7 @@ void SamplerInstrument::renderVoices (juce::AudioBuffer<float>& out, int start, 
             const int idx = (int) v.position;
             const float frac = (float) (v.position - idx);
             const int next = std::min (idx + 1, len - 1);
-            const float env = v.adsr.getNextSample() * v.velocity * gain;
+            const float env = v.adsr.getNextSample() * v.velocity * gain * pressGain;
             float l = srcL[idx] + (srcL[next] - srcL[idx]) * frac;
             float r = srcR[idx] + (srcR[next] - srcR[idx]) * frac;
             if (v.toneCoef < 1.0f)
@@ -481,6 +492,7 @@ void SamplerInstrument::applyToBuffer (const te::PluginRenderContext& fc)
 
     const juce::ScopedLock sl (lock);
     auto s = sound;
+    mpeOn = mpe.get();
 
     int pos = 0;
     if (fc.bufferForMidiMessages != nullptr)
@@ -491,6 +503,7 @@ void SamplerInstrument::applyToBuffer (const te::PluginRenderContext& fc)
             heldNotes.clear();
             pedalDown = false;
             bendRatio = 1.0;
+            resetChannels();
         }
 
         for (auto& m : *fc.bufferForMidiMessages)
@@ -500,12 +513,17 @@ void SamplerInstrument::applyToBuffer (const te::PluginRenderContext& fc)
                 renderVoices (*fc.destBuffer, fc.bufferStartSample + pos, at - pos, *s);
             pos = std::max (pos, at);
 
+            const int ch = juce::jlimit (1, 16, m.getChannel());
             if (m.isNoteOn())
-                startNote (m.getNoteNumber(), m.getFloatVelocity());
+                startNote (m.getNoteNumber(), m.getFloatVelocity(), ch);
             else if (m.isNoteOff())
-                stopNote (m.getNoteNumber());
+                stopNote (m.getNoteNumber(), ch);
+            else if (m.isPitchWheel() && mpeOn && ch != 1)
+                chanBendRatio[ch] = std::pow (2.0, (m.getPitchWheelValue() - 8192) / 8192.0 * 48.0 / 12.0);
             else if (m.isPitchWheel())
                 bendRatio = std::pow (2.0, (m.getPitchWheelValue() - 8192) / 8192.0 * bendSemitones / 12.0);
+            else if (m.isChannelPressure())
+                chanPressure[ch] = (float) m.getChannelPressureValue() / 127.0f;
             else if (m.isSustainPedalOn())
                 pedalDown = true;
             else if (m.isSustainPedalOff())

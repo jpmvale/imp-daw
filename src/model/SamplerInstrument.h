@@ -54,7 +54,7 @@ namespace imp
 
         juce::CachedValue<juce::String> soundPath, instrumentId;
         juce::CachedValue<int> rootNote, voiceMode;
-        juce::CachedValue<bool> loopOn;
+        juce::CachedValue<bool> loopOn, mpe;   // mpe: notes on channels 2-16 bend and press on their own
         juce::CachedValue<float> attackValue, decayValue, sustainValue, releaseValue, gainValue,
                                  tuneValue, startValue, endValue, glideValue;
 
@@ -83,6 +83,7 @@ namespace imp
         struct Voice
         {
             int note = -1;
+            int channel = 1;                  // MPE: each note on its own channel
             float velocity = 0;
             double position = 0;              // in source samples
             double pitch = 1, targetPitch = 1;  // playback ratio, glides toward the target
@@ -103,14 +104,19 @@ namespace imp
         double bendRatio = 1.0;               // pitch wheel, +-2 semitones
         bool pedalDown = false;               // sustain pedal (CC64)
         static constexpr double bendSemitones = 2.0;
+        // MPE (state "mpe"): channels 2-16 bend +-48 semitones and press each note
+        bool mpeOn = false;
+        double chanBendRatio[17] {};
+        float chanPressure[17] {};
+        void resetChannels();
         void releaseSustained();
 
         void loadFromPath();
         std::shared_ptr<Sound> readSound (const juce::File&) const;
         int zoneFor (const Sound&, int note) const;
         double pitchFor (int note, int zone) const;
-        void startNote (int note, float velocity);
-        void stopNote (int note);
+        void startNote (int note, float velocity, int channel);
+        void stopNote (int note, int channel);
         void renderVoices (juce::AudioBuffer<float>&, int start, int num, const Sound&);
         juce::ADSR::Parameters getAdsr() const;
 

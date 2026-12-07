@@ -532,18 +532,20 @@ void WavetableSynth::renderVoice (int index, float* left, float* right, int numS
     const bool useB = b.levelB > 0.0001f;
     const float k = 2.0f - 1.98f * b.resonance;   // SVF damping: 2 = none, ~0 = self-oscillation
     float g = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+    // MPE: pressure opens the filter and swells the level, timbre (slide) moves the tables
+    const float press = getPressure (v), slide = getTimbre (v) - 0.5f;
     const bool filterOn = b.filter != (int) FilterType::lowpass || b.cutoff < 19900.0f || b.envAmount != 0.0f;
 
     for (int i = 0; i < numSamples; ++i)
     {
         const double pitch = nextPitch (v);
-        const float env = v.amp.getNextSample() * v.velocity * b.gain;
+        const float env = v.amp.getNextSample() * v.velocity * b.gain * (1.0f + 0.35f * press);
         const float fenv = s.filterEnv.getNextSample();
 
         // LFO on the table position
         const float lfo = b.lfoAmount > 0.0f ? b.lfoAmount * 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * (lfoPhase + b.lfoInc * i)) : 0.0f;
-        const float posA = juce::jlimit (0.0f, 1.0f, b.posA + lfo) * framesA;
-        const float posB = juce::jlimit (0.0f, 1.0f, b.posB + lfo) * framesB;
+        const float posA = juce::jlimit (0.0f, 1.0f, b.posA + lfo + slide) * framesA;
+        const float posB = juce::jlimit (0.0f, 1.0f, b.posB + lfo + slide) * framesB;
 
         const double inc = 440.0 * std::exp2 ((pitch - 69.0) / 12.0) * invRate;   // cycles per sample
         const int levelA = Wavetable::levelFor (inc * 1.03), levelB = Wavetable::levelFor (inc * b.ratioB * 1.03);
@@ -570,7 +572,7 @@ void WavetableSynth::renderVoice (int index, float* left, float* right, int numS
             if ((i & 15) == 0)
             {
                 // Cutoff moves with the filter envelope (up to +-6 octaves)
-                const float hz = juce::jlimit (20.0f, (float) sampleRate * 0.45f, b.cutoff * std::exp2 (b.envAmount * 6.0f * fenv));
+                const float hz = juce::jlimit (20.0f, (float) sampleRate * 0.45f, b.cutoff * std::exp2 (b.envAmount * 6.0f * fenv + 2.5f * press));
                 g = std::tan (juce::MathConstants<float>::pi * hz / (float) sampleRate);
                 a1 = 1.0f / (1.0f + g * (g + k));
                 a2 = g * a1;

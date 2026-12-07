@@ -33,6 +33,8 @@
 #include "model/GranularSynth.h"
 #include "model/LinkSync.h"
 #include "model/PadController.h"
+#include "model/Scales.h"
+#include "model/NoteExpression.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -491,14 +493,24 @@ namespace
             check (linkA.getSessionTempo().has_value() && std::abs (*linkA.getSessionTempo() - 133.0) < 0.01, "andamento da sessao");
 
             // A new project keeps Link on and stays in the session
+            b.onEditAboutToChange = [&] { linkB.editAboutToChange(); };
+            b.onEditChanged = [&] { linkB.editChanged(); };
             b.createNew (false);
-            linkB.editChanged();
+            b.onEditAboutToChange = nullptr;
+            b.onEditChanged = nullptr;
             check (linkB.isEnabled() && b.getEdit().getAbletonLink().isEnabled(), "Link continua ligado num projeto novo");
-            check (pump ([&] { return std::abs (b.getBpm() - 133.0) < 0.01; }, 4000), "projeto novo entra no andamento da sessao (" + juce::String (b.getBpm()) + ")");
+            // (and the others keep theirs, even when they are the only other peer)
+            const bool joined = pump ([&] { return std::abs (b.getBpm() - 133.0) < 0.01; }, 6000);
+            pump ([] { return false; }, 1000);
+            check (joined && std::abs (a.getBpm() - 133.0) < 0.01, "projeto novo entra no andamento da sessao (" + juce::String (b.getBpm()) + ", A " + juce::String (a.getBpm())
+                   + ", pares " + juce::String (linkB.getNumPeers()) + "/" + juce::String (linkA.getNumPeers())
+                   + ", sessao " + juce::String (linkB.getSessionTempo().value_or (0)) + "/" + juce::String (linkA.getSessionTempo().value_or (0)) + ")");
         }
 
+        // Other Link apps on this computer count as peers too: B leaving takes one away
+        const int peersWithB = (int) linkA.getNumPeers();
         linkB.setEnabled (false);
-        check (pump ([&] { return linkA.getNumPeers() == 0; }, 5000) || linkA.getNumPeers() == 0, "desligar sai da sessao");
+        check (pump ([&] { return (int) linkA.getNumPeers() < std::max (1, peersWithB); }, 5000), "desligar sai da sessao");
         linkA.setBpm (101.0);
         check (std::abs (a.getBpm() - 101.0) < 0.01 && std::abs (b.getBpm() - 101.0) > 0.01, "desligado, o andamento e so seu");
 
@@ -627,6 +639,391 @@ namespace
             pad.handleIncoming (juce::MidiMessage::controllerEvent (1, 29, 127));
             check (! imp::Session::isAnyTrackInSession (p.getEdit()) || pad.getPadLight (0, 0) == PC::Light::stopping, "Stop Clip para tudo");
         }
+    }
+
+    /** Piano roll tools: the song scale (steps, folding, key detection), notes of other
+        tracks shown as ghosts, and MPE expression per note played by Imp's synths. */
+    void testPianoRollTools (te::Engine& engine)
+    {
+        std::cout << "Piano roll: escala, notas fantasmas e MPE" << std::endl;
+        namespace S = imp::Scales;
+        namespace NE = imp::NoteExpression;
+        const S::Scale cMajor { 0, 1 }, aMinor { 9, 2 }, dDorian { 2, 6 };
+
+        check (S::contains (cMajor, 64) && ! S::contains (cMajor, 61) && S::contains ({}, 61), "C maior tem E e nao tem C#; sem escala tem tudo");
+        check (S::snap (cMajor, 61) == 60 && S::snap (cMajor, 66) == 65 && S::snap ({}, 61) == 61, "nota fora vai para a mais perto da escala");
+        check (S::step (cMajor, 60, 1) == 62 && S::step (cMajor, 64, 1) == 65 && S::step (cMajor, 60, -1) == 59 && S::step (cMajor, 60, 7) == 72,
+               "setas andam pelos graus da escala (7 graus = oitava)");
+        check (S::step (cMajor, 61, 1) == 62 && S::step (cMajor, 61, -1) == 60 && S::step ({}, 60, 1) == 61, "fora da escala anda para a vizinha; sem escala, semitom");
+        const auto rows = S::getRows (cMajor, true);
+        check (rows.size() == 75 && rows.front() == 127 && rows.back() == 0, "dobrar na escala: 75 linhas de C maior (" + juce::String ((int) rows.size()) + ")");
+        check (S::getRows (cMajor, false).size() == 128, "sem dobrar: as 128 notas");
+        check (S::contains (dDorian, 71) && ! S::contains (dDorian, 70) && S::isRoot (dDorian, 62), "D dorica: B natural, raiz D");
+        check (S::describe (aMinor) == "A menor" && S::describe ({}) == "Sem escala", "nome da escala: " + S::describe (aMinor));
+        check (imp::PitchDetect::getScaleNames().size() == 12, "12 escalas (6 novas: modos e menores)");
+
+        {
+            juce::Array<int> pitches { 60, 62, 64, 65, 67, 69, 71, 72, 60, 64, 67, 67, 65, 64, 62, 60 };
+            juce::Array<double> w;
+            for (int i = 0; i < pitches.size(); ++i) w.add (i == 0 || i == pitches.size() - 1 ? 2.0 : 1.0);
+            const auto found = S::detect (pitches, w);
+            check (found == cMajor, "descobre C maior pela melodia (" + S::describe (found) + ")");
+            juce::Array<int> minor { 57, 60, 64, 57, 64, 68, 69, 71, 72, 69, 64, 57, 62, 65, 69, 57 };
+            juce::Array<double> wm;
+            for (int i = 0; i < minor.size(); ++i) wm.add (minor[i] % 12 == 9 ? 2.0 : 1.0);
+            const auto foundMinor = S::detect (minor, wm);
+            check (foundMinor == aMinor, "descobre A menor (" + S::describe (foundMinor) + ")");
+            check (! S::detect (juce::Array<int> { 60, 62 }, {}).isOn(), "poucas notas: nao chuta");
+        }
+
+        imp::Project p (engine);
+        p.createNew (false);
+        p.setBpm (120.0);
+        auto& edit = p.getEdit();
+        auto& um = edit.getUndoManager();
+        um.beginNewTransaction();
+        S::set (edit, aMinor, &um);
+        check (S::get (edit) == aMinor, "escala guardada no projeto");
+        um.beginNewTransaction();
+        um.undo();
+        check (! S::get (edit).isOn(), "desfazer volta a escala");
+        S::set (edit, cMajor, nullptr);
+
+        auto a = p.addInstrumentTrack ("A");
+        auto b = p.addInstrumentTrack ("B");
+        auto clipA = p.addMidiClip (*a, te::BeatPosition::fromBeats (4.0), te::BeatDuration::fromBeats (8.0));
+        auto clipB = p.addMidiClip (*b, te::BeatPosition(), te::BeatDuration::fromBeats (16.0));
+        check (clipA != nullptr && clipB != nullptr, "dois clipes MIDI");
+        if (clipA != nullptr && clipB != nullptr)
+        {
+            for (auto n : { 61, 63, 64 })
+                clipA->getSequence().addNote (n, te::BeatPosition::fromBeats ((n - 61) * 0.5), te::BeatDuration::fromBeats (0.5), 100, 0, nullptr);
+            const int moved = S::conform (*clipA, cMajor, nullptr);
+            juce::Array<int> after;
+            for (auto n : clipA->getSequence().getNotes()) after.add (n->getNoteNumber());
+            after.sort();
+            check (moved == 2 && after == juce::Array<int> { 60, 62, 64 }, "mover para a escala: C# e D# viram C e D");
+
+            clipB->getSequence().addNote (72, te::BeatPosition::fromBeats (6.0), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+            clipB->getSequence().addNote (74, te::BeatPosition::fromBeats (14.0), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+
+            // Ghosts of A seen from B: A starts at beat 4, so its note at 0 is at 4 in B
+            auto ghostsInB = imp::MidiEdit::getGhostNotes (*clipB, {}, 16.0);
+            bool found = false;
+            for (auto& g : ghostsInB) found = found || (g.pitch == 60 && std::abs (g.start - 4.0) < 1.0e-6 && g.track == a->itemID);
+            check (found && ghostsInB.size() == 3, "notas fantasmas da faixa A no lugar certo (" + juce::String ((int) ghostsInB.size()) + ")");
+            // Seen from A: only B's notes while A plays (beats 4-12)
+            auto ghostsInA = imp::MidiEdit::getGhostNotes (*clipA, {}, 8.0);
+            check (ghostsInA.size() == 1 && ghostsInA[0].pitch == 72 && std::abs (ghostsInA[0].start - 2.0) < 1.0e-6,
+                   "so as notas de B que tocam junto com A");
+            check (imp::MidiEdit::getGhostNotes (*clipB, { b->itemID }, 16.0).empty() && imp::MidiEdit::getGhostNotes (*clipB, { a->itemID }, 16.0).size() == 3,
+                   "escolher de quais faixas");
+            check (imp::MidiEdit::getGhostSourceTracks (*clipB).size() == 1, "lista de faixas com notas");
+        }
+
+        // Session: the same scene, looped
+        imp::Session::ensureSlots (edit);
+        auto slotA = dynamic_cast<te::MidiClip*> (imp::Session::createClip (p, *a, 0));
+        auto slotB = dynamic_cast<te::MidiClip*> (imp::Session::createClip (p, *b, 0));
+        check (slotA != nullptr && slotB != nullptr, "clipes na cena 1");
+        if (slotA != nullptr && slotB != nullptr)
+        {
+            slotA->setLoopRangeBeats ({ te::BeatPosition(), te::BeatPosition::fromBeats (4.0) });
+            slotA->getSequence().addNote (50, te::BeatPosition::fromBeats (1.0), te::BeatDuration::fromBeats (0.5), 100, 0, nullptr);
+            auto gs = imp::MidiEdit::getGhostNotes (*slotB, {}, 8.0);
+            check (gs.size() == 2 && std::abs (gs[0].start - 1.0) < 1.0e-6 && std::abs (gs[1].start - 5.0) < 1.0e-6,
+                   "Session: notas da mesma cena repetem no loop (" + juce::String ((int) gs.size()) + ")");
+        }
+
+        // A song template: the piano sees the bass
+        imp::Templates::create (p, imp::Templates::Kind::song, 0);
+        {
+            te::MidiClip* piano = nullptr;
+            te::AudioTrack* bass = nullptr;
+            for (auto t : te::getAudioTracks (p.getEdit()))
+                for (auto c : t->getClips())
+                    if (auto mc = dynamic_cast<te::MidiClip*> (c))
+                    {
+                        if (t->getName() == "Piano" && piano == nullptr) piano = mc;
+                        if (t->getName() == "Baixo") bass = t;
+                    }
+            check (piano != nullptr && bass != nullptr, "modelo Pop tem piano e baixo");
+            if (piano != nullptr && bass != nullptr)
+            {
+                const auto gs = imp::MidiEdit::getGhostNotes (*piano, {}, piano->getLengthInBeats().inBeats() + piano->getOffsetInBeats().inBeats());
+                int fromBass = 0;
+                for (auto& g : gs) fromBass += g.track == bass->itemID ? 1 : 0;
+                check (fromBass > 0, "no modelo Pop o piano mostra as notas do baixo (" + juce::String (fromBass) + ")");
+            }
+        }
+
+        // MPE expression on a note
+        p.createNew (false);
+        p.setBpm (120.0);
+        auto w = p.addWavetableTrack (0);
+        auto synth = w != nullptr ? w->pluginList.findFirstPluginOfType<imp::WavetableSynth>() : nullptr;
+        auto clip = w != nullptr ? p.addMidiClip (*w, te::BeatPosition(), te::BeatDuration::fromBeats (8.0)) : nullptr;
+        check (synth != nullptr && clip != nullptr, "faixa Wavetable com clipe");
+        if (synth == nullptr || clip == nullptr) return;
+        auto& eum = p.getEdit().getUndoManager();
+        auto n = clip->getSequence().addNote (69, te::BeatPosition(), te::BeatDuration::fromBeats (2.0), 100, 0, nullptr);
+        eum.beginNewTransaction();
+        NE::drawLine (*clip, *n, NE::Type::pitch, 1.0, 0.0f, 2.0, 12.0f, 1.0 / 64.0, &eum);
+        check (std::abs (NE::getValueAt (*n, NE::Type::pitch, 0.5)) < 1.0e-4f
+                 && std::abs (NE::getValueAt (*n, NE::Type::pitch, 1.5) - 6.0f) < 0.3f
+                 && std::abs (NE::getValueAt (*n, NE::Type::pitch, 2.0) - 12.0f) < 1.0e-3f,
+               "linha de pitch numa nota: 0 -> 12 semitons");
+        check (NE::hasExpression (*n, NE::Type::pitch) && ! NE::hasExpression (*n, NE::Type::pressure), "so o pitch tem expressao");
+        NE::erase (*clip, *n, NE::Type::pitch, 1.6, 2.0, &eum);
+        check (NE::getValueAt (*n, NE::Type::pitch, 1.99) < 7.5f, "apagar um trecho");
+        eum.beginNewTransaction();
+        eum.undo();
+        check (! NE::hasExpression (*n), "desfazer tira a expressao");
+
+        {
+            auto n1 = clip->getSequence().addNote (60, te::BeatPosition::fromBeats (4.0), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+            clip->getSequence().addNote (67, te::BeatPosition::fromBeats (5.0), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+            check (NE::glideToNext (*clip, *n1, 0.5, nullptr), "glide ate a proxima nota");
+            check (std::abs (NE::getValueAt (*n1, NE::Type::pitch, 0.4)) < 1.0e-4f && std::abs (NE::getValueAt (*n1, NE::Type::pitch, 1.0) - 7.0f) < 1.0e-3f
+                     && std::abs (NE::getValueAt (*n1, NE::Type::pitch, 0.75) - 3.5f) < 0.3f,
+                   "glide: parado, depois sobe 7 semitons no fim da nota");
+            NE::addVibrato (*clip, *n1, 0.5f, 3.0, 0.25, nullptr);
+            float peak = 0.0f;
+            for (auto& pt : NE::getPoints (*n1, NE::Type::pitch)) peak = std::max (peak, std::abs (pt.value));
+            check (peak > 0.4f && peak <= 0.5001f && std::abs (NE::getValueAt (*n1, NE::Type::pitch, 0.1)) < 1.0e-4f, "vibrato de meio semitom depois de um atraso");
+            clip->getSequence().removeNote (*n1, nullptr);
+        }
+
+        // MPE mode on the clip turns MPE on in the track's synths (4OSC too)
+        NE::setClipMPE (*clip, true, nullptr);
+        check (clip->getMPEMode() && synth->mpe.get(), "MPE no clipe liga o MPE do Wavetable");
+        auto four = p.addInstrumentTrack ("4OSC");
+        auto fourClip = four != nullptr ? p.addMidiClip (*four, te::BeatPosition(), te::BeatDuration::fromBeats (4.0)) : nullptr;
+        if (fourClip != nullptr)
+        {
+            auto osc = four->pluginList.findFirstPluginOfType<te::FourOscPlugin>();
+            NE::setClipMPE (*fourClip, true, nullptr);
+            const bool on = osc != nullptr && (bool) osc->state[te::IDs::mpe];
+            NE::setClipMPE (*fourClip, false, nullptr);
+            check (on && osc != nullptr && ! (bool) osc->state[te::IDs::mpe], "e o do 4OSC (liga e desliga)");
+            p.getEdit().deleteTrack (four);
+        }
+
+        // Playback: A3 stays, A4 bends an octave up on its own channel (sine table)
+        auto render = [&] (juce::AudioBuffer<float>& buf) { double rate = 0; p.getEdit().getTransport().stop (false, true); imp::Export::renderToBuffer (p, false, false, buf, rate); return rate; };
+        synth->set ("posA", 0.0f);
+        clip->getSequence().clear (nullptr);
+        auto low = clip->getSequence().addNote (57, te::BeatPosition(), te::BeatDuration::fromBeats (3.0), 100, 0, nullptr);
+        auto high = clip->getSequence().addNote (69, te::BeatPosition(), te::BeatDuration::fromBeats (3.0), 100, 0, nullptr);
+        juce::ignoreUnused (low);
+        NE::drawLine (*clip, *high, NE::Type::pitch, 1.0, 0.0f, 1.2, 12.0f, 1.0 / 64.0, nullptr);
+        NE::drawLine (*clip, *high, NE::Type::pitch, 1.2, 12.0f, 3.0, 12.0f, 1.0 / 16.0, nullptr);
+        {
+            juce::AudioBuffer<float> buf;
+            const double rate = render (buf);
+            auto energyAt = [&] (const std::vector<float>& mags, double hz)
+            {
+                const double binHz = rate / (2.0 * (double) mags.size());
+                double e = 0;
+                for (int k = (int) (hz / binHz) - 4; k <= (int) (hz / binHz) + 4; ++k)
+                    if (k > 0 && k < (int) mags.size()) e += (double) mags[(size_t) k] * mags[(size_t) k];
+                return e;
+            };
+            const auto before = spectrumOf (buf, rate, 0.05), after = spectrumOf (buf, rate, 0.75);
+            const double b220 = energyAt (before, 220.0), b440 = energyAt (before, 440.0);
+            const double a220 = energyAt (after, 220.0), a440 = energyAt (after, 440.0), a880 = energyAt (after, 880.0);
+            check (b440 > b220 * 0.3 && b440 > 100.0 * energyAt (before, 880.0), "antes do bend: A3 e A4");
+            check (a880 > a440 * 100.0 && a220 > a440 * 100.0,
+                   "depois: A4 subiu uma oitava (880 Hz) e o A3 ficou (" + juce::String (10.0 * std::log10 (a880 / std::max (1.0e-12, a440)), 0) + " dB)");
+        }
+
+        // Pressure swells the level
+        clip->getSequence().clear (nullptr);
+        auto pressed = clip->getSequence().addNote (69, te::BeatPosition(), te::BeatDuration::fromBeats (3.0), 100, 0, nullptr);
+        NE::drawLine (*clip, *pressed, NE::Type::pressure, 1.0, 0.0f, 1.05, 1.0f, 1.0 / 64.0, nullptr);
+        {
+            juce::AudioBuffer<float> buf;
+            const double rate = render (buf);
+            const float soft = buf.getRMSLevel (0, (int) (0.3 * rate), (int) (0.15 * rate));
+            const float hard = buf.getRMSLevel (0, (int) (0.75 * rate), (int) (0.15 * rate));
+            check (hard > soft * 1.25f, "pressao aumenta o volume (" + juce::String (juce::Decibels::gainToDecibels (hard / std::max (1.0e-6f, soft)), 1) + " dB)");
+        }
+
+        // Imp's sampled instruments bend each note too
+        {
+            auto organ = p.addLibraryInstrumentTrack ("orgao");
+            auto oc = organ != nullptr ? p.addMidiClip (*organ, te::BeatPosition(), te::BeatDuration::fromBeats (4.0)) : nullptr;
+            if (oc != nullptr)
+            {
+                w->setMute (true);
+                auto on = oc->getSequence().addNote (57, te::BeatPosition(), te::BeatDuration::fromBeats (3.0), 100, 0, nullptr);
+                NE::drawLine (*oc, *on, NE::Type::pitch, 1.0, 0.0f, 1.1, 12.0f, 1.0 / 64.0, nullptr);
+                NE::drawLine (*oc, *on, NE::Type::pitch, 1.1, 12.0f, 3.0, 12.0f, 1.0 / 16.0, nullptr);
+                NE::setClipMPE (*oc, true, nullptr);
+                juce::AudioBuffer<float> buf;
+                const double rate = render (buf);
+                const float f1 = pitchAt (buf, rate, 0.25), f2 = pitchAt (buf, rate, 0.9);
+                check (std::abs (f1 - 220.0f) < 4.0f && std::abs (f2 - 440.0f) < 8.0f,
+                       "orgao do Imp com MPE: " + juce::String (f1, 1) + " -> " + juce::String (f2, 1) + " Hz");
+                p.getEdit().deleteTrack (organ);
+                w->setMute (false);
+            }
+        }
+
+        // A recording from an MPE keyboard keeps each note's bend
+        {
+            juce::MidiMessageSequence seq;
+            seq.addEvent (juce::MidiMessage::pitchWheel (2, 8192), 0.0);
+            seq.addEvent (juce::MidiMessage::pitchWheel (3, 8192), 0.0);
+            seq.addEvent (juce::MidiMessage::noteOn (2, 60, (juce::uint8) 100), 0.0);
+            seq.addEvent (juce::MidiMessage::noteOn (3, 64, (juce::uint8) 100), 0.0);
+            seq.addEvent (juce::MidiMessage::pitchWheel (2, 8192 + 4096), 0.25);   // +24 semitones of 48
+            seq.addEvent (juce::MidiMessage::noteOff (2, 60), 0.5);
+            seq.addEvent (juce::MidiMessage::noteOff (3, 64), 0.5);
+            seq.updateMatchedPairs();
+            auto rec = p.addMidiClip (*w, te::BeatPosition::fromBeats (8.0), te::BeatDuration::fromBeats (4.0));
+            if (rec != nullptr)
+            {
+                rec->getSequence().importFromEditTimeSequenceWithNoteExpression (seq, &p.getEdit(), rec->getPosition().getStart(), nullptr);
+                te::MidiNote* bent = nullptr; te::MidiNote* still = nullptr;
+                for (auto note : rec->getSequence().getNotes()) (note->getNoteNumber() == 60 ? bent : still) = note;
+                check (bent != nullptr && still != nullptr && std::abs (NE::getValueAt (*bent, NE::Type::pitch, 0.75) - 24.0f) < 0.05f
+                         && std::abs (NE::getValueAt (*still, NE::Type::pitch, 0.75)) < 1.0e-3f,
+                       "gravacao MPE: so a nota dobrada tem o bend");
+            }
+
+            // The same as a MIDI file
+            juce::MidiMessageSequence track;
+            for (auto e : seq)
+            {
+                auto m = e->message;
+                m.setTimeStamp (m.getTimeStamp() * 2.0 * 960.0);   // seconds at 120 bpm -> ticks
+                track.addEvent (m);
+            }
+            juce::MidiFile mf;
+            mf.setTicksPerQuarterNote (960);
+            mf.addTrack (track);
+            auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-mpe.mid");
+            file.deleteFile();
+            {
+                juce::FileOutputStream out (file);
+                mf.writeTo (out);
+            }
+            auto imported = p.importMidi (*w, file, te::BeatPosition::fromBeats (16.0));
+            check (imported != nullptr && imported->getMPEMode() && imported->getSequence().getNotes().size() == 2, "arquivo MIDI MPE vira clipe MPE");
+            if (imported != nullptr)
+                for (auto note : imported->getSequence().getNotes())
+                    if (note->getNoteNumber() == 60)
+                        check (std::abs (NE::getValueAt (*note, NE::Type::pitch, 0.75) - 24.0f) < 0.05f, "com o bend da nota");
+            file.deleteFile();
+
+            // A General MIDI song with bends on two channels stays a normal clip
+            juce::MidiMessageSequence gm;
+            gm.addEvent (juce::MidiMessage::programChange (1, 0), 0.0);
+            gm.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0.0);
+            gm.addEvent (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 100), 0.0);
+            gm.addEvent (juce::MidiMessage::noteOn (2, 40, (juce::uint8) 100), 0.0);
+            gm.addEvent (juce::MidiMessage::pitchWheel (1, 12000), 480.0);
+            gm.addEvent (juce::MidiMessage::pitchWheel (2, 12000), 480.0);
+            gm.addEvent (juce::MidiMessage::noteOff (1, 60), 960.0);
+            gm.addEvent (juce::MidiMessage::noteOff (1, 64), 960.0);
+            gm.addEvent (juce::MidiMessage::noteOff (2, 40), 960.0);
+            juce::MidiFile gmf;
+            gmf.setTicksPerQuarterNote (960);
+            gmf.addTrack (gm);
+            {
+                juce::FileOutputStream out (file);
+                gmf.writeTo (out);
+            }
+            auto normal = p.importMidi (*w, file, te::BeatPosition::fromBeats (24.0));
+            check (normal != nullptr && ! normal->getMPEMode() && normal->getSequence().getNotes().size() == 3, "arquivo MIDI comum continua comum");
+            file.deleteFile();
+        }
+
+        check (NE::looksLikeMPEController ("Seaboard RISE 49") && NE::looksLikeMPEController ("LinnStrument MIDI")
+                 && NE::looksLikeMPEController ("Osmose") && ! NE::looksLikeMPEController ("Arturia KeyStep 37"),
+               "reconhece teclados MPE pelo nome");
+    }
+
+    /** Session View follow actions: the model on top of Tracktion's, and live launching
+        when there is an audio device (JACK dummy in CI). */
+    void testFollowActions (te::Engine& engine)
+    {
+        std::cout << "Session View: acoes seguintes" << std::endl;
+        namespace S = imp::Session;
+        using FA = te::FollowAction;
+        imp::Project p (engine);
+        p.createNew (false);
+        p.setBpm (120.0);
+        auto& edit = p.getEdit();
+        auto& um = edit.getUndoManager();
+        auto t = p.addInstrumentTrack ("Synth");
+        S::ensureSlots (edit);
+        juce::Array<te::MidiClip*> clips;
+        for (int i = 0; i < 3; ++i)
+            if (auto c = dynamic_cast<te::MidiClip*> (S::createClip (p, *t, i)))
+            {
+                c->setLoopRangeBeats ({ te::BeatPosition(), te::BeatPosition::fromBeats (4.0) });
+                c->getSequence().addNote (60 + i * 4, te::BeatPosition(), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+                clips.add (c);
+            }
+        check (clips.size() == 3, "3 clipes na coluna");
+        if (clips.size() != 3) return;
+        auto& a = *clips[0];
+
+        check (! S::getFollow (a).isOn() && S::describeFollow (a).isEmpty(), "clipe novo continua em loop");
+        um.beginNewTransaction();
+        S::setFollow (a, { FA::trackNext, FA::none, 1.0, true, 2.0 });
+        auto f = S::getFollow (a);
+        check (f.isOn() && f.action == FA::trackNext && f.inLoops && std::abs (f.amount - 2.0) < 1.0e-9
+                 && S::describeFollow (a) == juce::String::fromUTF8 ("Próximo"), "proximo depois de 2 loops: " + S::describeFollow (a));
+        S::setFollow (a, { FA::trackNext, FA::trackOther, 0.75, false, 2.0 });
+        f = S::getFollow (a);
+        check (! f.inLoops && std::abs (a.followActionBeats.get().inBeats() - 8.0) < 1.0e-9 && f.other == FA::trackOther
+                 && std::abs (f.chance - 0.75) < 1.0e-9, "2 compassos = 8 tempos, com 25% de outro");
+        check (S::describeFollow (a) == juce::String::fromUTF8 ("Próximo 75% / Outro"), "descricao: " + S::describeFollow (a));
+        S::setFollow (a, {});
+        check (! S::getFollow (a).isOn() && a.getFollowActions()->getActions().empty() && a.followActionBeats.get() == te::BeatDuration(), "desligar tira as acoes");
+        um.beginNewTransaction();
+        um.undo();
+        check (! S::getFollow (a).isOn(), "desfazer volta ao clipe sem acao");
+        um.redo();
+
+        S::playColumnInOrder (*t, 1.0);
+        bool all = true;
+        for (auto c : clips) all = all && S::getFollow (*c).action == FA::trackRoundRobin;
+        check (all, "coluna em sequencia: todos em ciclo");
+        S::playColumnShuffled (*t, 2.0);
+        check (S::getFollow (*clips[1]).action == FA::trackOther && std::abs (S::getFollow (*clips[1]).amount - 2.0) < 1.0e-9, "coluna aleatoria");
+        S::clearColumnFollow (*t);
+        check (! S::getFollow (*clips[2]).isOn(), "tirar as acoes da coluna");
+        check (S::getFollowChoices().size() == 17 && S::getFollowChoices()[0].action == FA::none, "17 opcoes, nenhuma primeiro");
+
+        if (engine.getDeviceManager().deviceManager.getCurrentAudioDevice() == nullptr)
+        {
+            std::cout << "  (sem dispositivo de audio: acoes seguintes ao vivo nao testadas)" << std::endl;
+            return;
+        }
+        auto wait = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        auto state = [&] (int i) { return S::getState (*S::getSlot (*t, i)); };
+        // Tracktion rescans the MIDI devices a few seconds after starting and that restarts the
+        // transport: do it now, before playing
+        engine.getDeviceManager().rescanMidiDeviceList();
+        wait (200);
+        // A plays one bar then B; B one bar then back to the arrangement
+        S::setFollow (*clips[0], { FA::trackNext, FA::none, 1.0, true, 1.0 });
+        S::setFollow (*clips[1], { FA::globalReturnToArrangement, FA::none, 1.0, false, 1.0 });
+        edit.getTransport().ensureContextAllocated();
+        wait (300);   // the graph rebuilds after the follow actions change
+        S::launchClip (*clips[0]);
+        wait (1000);
+        check (state (0) == S::SlotState::playing, "A tocando (" + juce::String ((int) state (0)) + ")");
+        wait (2000);   // a bar at 120 BPM is 2 s
+        check (state (1) == S::SlotState::playing && state (0) != S::SlotState::playing, "depois de um loop, B");
+        wait (2200);
+        check (state (1) != S::SlotState::playing && ! S::isTrackInSession (*t), "depois de um compasso, B volta ao arranjo ("
+                 + juce::String ((int) state (1)) + ", " + juce::String ((int) S::isTrackInSession (*t)) + ")");
+        edit.getTransport().stop (false, true);
     }
 
     void testStems (te::Engine& engine)
@@ -2026,7 +2423,7 @@ namespace
             std::fill (frame.begin(), frame.end(), 0.0f);
             check (PD::detect (frame.data(), (int) frame.size(), sr) == 0.0f, "silencio nao tem nota");
             check (std::abs (PD::hzToMidi (440.0) - 69.0) < 1e-9 && std::abs (PD::midiToHz (81.0) - 880.0) < 1e-6, "Hz <-> MIDI");
-            check (PD::getScaleNames().size() == 6, "6 escalas");
+            check (PD::getScaleNames().size() == 12, "12 escalas");
             check (PD::nearestInScale (69.4, 0, 0) == 69 && PD::nearestInScale (69.6, 0, 0) == 70, "cromatica: nota mais perto");
             check (PD::nearestInScale (69.6, 0, 1) == 69 && PD::nearestInScale (70.6, 0, 1) == 71, "do maior pula o La#");
             check (PD::nearestInScale (61.2, 2, 1) == 61, "re maior tem Do#");
@@ -4121,6 +4518,10 @@ int main()
             testLink (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "pads")
             testPadControllers (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "pianoroll")
+            testPianoRollTools (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "follow")
+            testFollowActions (engine);
         else
         {
             runTests (engine);
@@ -4128,6 +4529,8 @@ int main()
             testSynths (engine);
             testLink (engine);
             testPadControllers (engine);
+            testPianoRollTools (engine);
+            testFollowActions (engine);
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;

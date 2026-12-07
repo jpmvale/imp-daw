@@ -2,7 +2,21 @@
 
 namespace imp
 {
-ImpSynth::ImpSynth (te::PluginCreationInfo info) : te::Plugin (info) {}
+ImpSynth::ImpSynth (te::PluginCreationInfo info) : te::Plugin (info)
+{
+    mpe.referTo (state, te::IDs::mpe, nullptr, false);
+    resetChannels();
+}
+
+void ImpSynth::resetChannels()
+{
+    for (int c = 0; c < 17; ++c)
+    {
+        chanBend[c] = 0.0;
+        chanPressure[c] = 0.0f;
+        chanTimbre[c] = 0.5f;
+    }
+}
 
 void ImpSynth::initialise (const te::PluginInitialisationInfo& info)
 {
@@ -21,6 +35,7 @@ void ImpSynth::reset()
     heldNotes.clear();
     pedalDown = false;
     bend = 0.0;
+    resetChannels();
 }
 
 int ImpSynth::getNumActiveVoices() const
@@ -57,7 +72,7 @@ void ImpSynth::glideTo (Voice& v, int note)
     v.glideStep = std::abs (v.target - v.semis) / std::max (1.0, samples);
 }
 
-void ImpSynth::startNote (int note, float velocity)
+void ImpSynth::startNote (int note, float velocity, int channel)
 {
     if (isMono())
     {
@@ -66,6 +81,7 @@ void ImpSynth::startNote (int note, float velocity)
         auto& v = voices[0];
         const bool legato = v.isActive() && v.held;
         v.note = note;
+        v.channel = channel;
         v.held = true;
         v.sustained = false;
         if (! v.isActive())
@@ -86,7 +102,7 @@ void ImpSynth::startNote (int note, float velocity)
     for (int i = 0; i < maxVoices && chosen < 0; ++i)
         if (! voices[i].isActive()) chosen = i;
     for (int i = 0; i < maxVoices && chosen < 0; ++i)
-        if (voices[i].note == note && ! voices[i].held) chosen = i;
+        if (voices[i].note == note && voices[i].channel == channel && ! voices[i].held) chosen = i;
     if (chosen < 0)
     {
         chosen = 0;
@@ -96,6 +112,7 @@ void ImpSynth::startNote (int note, float velocity)
 
     auto& v = voices[chosen];
     v.note = note;
+    v.channel = channel;
     v.held = true;
     v.sustained = false;
     v.velocity = velocity;
@@ -107,8 +124,10 @@ void ImpSynth::startNote (int note, float velocity)
     voiceStarted (chosen);
 }
 
-void ImpSynth::stopNote (int note)
+void ImpSynth::stopNote (int note, int channel)
 {
+    // Without MPE the channel doesn't matter (keyboards on any channel play the synth)
+    const bool matchChannel = mpeOn;
     if (isMono())
     {
         heldNotes.removeAllInstancesOf (note);
@@ -128,7 +147,7 @@ void ImpSynth::stopNote (int note)
     }
 
     for (auto& v : voices)
-        if (v.note == note && v.held)
+        if (v.note == note && v.held && (! matchChannel || v.channel == channel))
         {
             v.held = false;
             if (pedalDown) v.sustained = true;
@@ -170,6 +189,7 @@ void ImpSynth::applyToBuffer (const te::PluginRenderContext& fc)
     fc.destBuffer->clear (fc.bufferStartSample, fc.bufferNumSamples);
     const juce::ScopedLock sl (lock);
 
+    mpeOn = mpe.get();
     prepareBlock();
 
     int pos = 0;
@@ -179,6 +199,7 @@ void ImpSynth::applyToBuffer (const te::PluginRenderContext& fc)
         {
             allNotesOff();
             bend = 0.0;
+            resetChannels();
         }
 
         for (auto& m : *fc.bufferForMidiMessages)
@@ -188,12 +209,21 @@ void ImpSynth::applyToBuffer (const te::PluginRenderContext& fc)
                 render (*fc.destBuffer, fc.bufferStartSample + pos, at - pos);
             pos = std::max (pos, at);
 
+            const int ch = juce::jlimit (1, 16, m.getChannel());
+            const bool member = mpeOn && ch != 1;   // MPE lower zone: 1 is the master channel
             if (m.isNoteOn())
-                startNote (m.getNoteNumber(), m.getFloatVelocity());
+                startNote (m.getNoteNumber(), m.getFloatVelocity(), ch);
             else if (m.isNoteOff())
-                stopNote (m.getNoteNumber());
+                stopNote (m.getNoteNumber(), ch);
             else if (m.isPitchWheel())
-                bend = (m.getPitchWheelValue() - 8192) / 8192.0 * bendSemitones;
+            {
+                if (member) chanBend[ch] = (m.getPitchWheelValue() - 8192) / 8192.0 * mpeBendSemitones;
+                else        bend = (m.getPitchWheelValue() - 8192) / 8192.0 * bendSemitones;
+            }
+            else if (m.isChannelPressure())
+                chanPressure[ch] = (float) m.getChannelPressureValue() / 127.0f;
+            else if (m.isController() && m.getControllerNumber() == 74)
+                chanTimbre[ch] = (float) m.getControllerValue() / 127.0f;
             else if (m.isSustainPedalOn())
                 pedalDown = true;
             else if (m.isSustainPedalOff())

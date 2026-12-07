@@ -3,6 +3,7 @@
 #include "model/MidiEdit.h"
 #include "model/Timeline.h"
 #include "model/Session.h"
+#include "model/PitchDetect.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 
@@ -49,19 +50,39 @@ void NoteGrid::paint (juce::Graphics& g)
 
     g.fillAll (Colours::background);
 
-    // Pitch rows
-    for (int p = 0; p < 128; ++p)
+    // Pitch rows: black keys shaded, or with a scale: notes off it darker and the root tinted
+    const auto sc = roll.scale;
+    for (size_t i = 0; i < roll.rows.size(); ++i)
     {
-        auto y = roll.pitchToY (p);
+        const int p = roll.rows[i];
+        const float y = (float) i * roll.rowHeight - roll.scrollY;
         if (y > gridH || y + roll.rowHeight < 0) continue;
-        if (isBlackKey (p))
+        if (sc.isOn())
+        {
+            if (! Scales::contains (sc, p))
+            {
+                g.setColour (juce::Colours::black.withAlpha (0.32f));
+                g.fillRect (0.0f, y, (float) getWidth(), roll.rowHeight);
+            }
+            else if (Scales::isRoot (sc, p))
+            {
+                g.setColour (Colours::accent.withAlpha (0.10f));
+                g.fillRect (0.0f, y, (float) getWidth(), roll.rowHeight);
+            }
+        }
+        else if (isBlackKey (p))
         {
             g.setColour (Colours::panel.withAlpha (0.55f));
             g.fillRect (0.0f, y, (float) getWidth(), roll.rowHeight);
         }
-        if (p % 12 == 0)
+        if (sc.isOn() ? Scales::isRoot (sc, p) : p % 12 == 0)
         {
             g.setColour (Colours::gridStrong.withAlpha (0.6f));
+            g.drawHorizontalLine ((int) (y + roll.rowHeight), 0.0f, (float) getWidth());
+        }
+        else if (roll.foldToScale)
+        {
+            g.setColour (Colours::gridWeak);
             g.drawHorizontalLine ((int) (y + roll.rowHeight), 0.0f, (float) getWidth());
         }
     }
@@ -101,7 +122,12 @@ void NoteGrid::paint (juce::Graphics& g)
 
     auto colour = clip->getTrack() != nullptr ? clip->getTrack()->getColour() : Colours::accent;
 
+    // Notes of other tracks, faint, behind
+    if (roll.ghosts != PianoRoll::Ghosts::off)
+        paintGhostNotes (g, *clip, gridH);
+
     // Notes
+    const bool showExpression = clip->getMPEMode();
     for (auto n : clip->getSequence().getNotes())
     {
         auto x1 = roll.beatToX (n->getStartBeat().inBeats());
@@ -113,8 +139,27 @@ void NoteGrid::paint (juce::Graphics& g)
         const float velAlpha = 0.45f + 0.55f * (float) n->getVelocity() / 127.0f;
         g.setColour (colour.withAlpha (velAlpha));
         g.fillRoundedRectangle (r, 2.5f);
-        g.setColour (n == roll.selectedNote ? Colours::text : colour.darker (0.5f));
-        g.drawRoundedRectangle (r, 2.5f, n == roll.selectedNote ? 1.5f : 1.0f);
+        const bool offScale = sc.isOn() && ! Scales::contains (sc, n->getNoteNumber());
+        g.setColour (n == roll.selectedNote ? Colours::text : (offScale ? juce::Colour (0xffff5a5a) : colour.darker (0.5f)));
+        g.drawRoundedRectangle (r, 2.5f, n == roll.selectedNote || offScale ? 1.5f : 1.0f);
+
+        // MPE: the note's pitch curve over it (a semitone per row)
+        if (showExpression && NoteExpression::hasExpression (*n, NoteExpression::Type::pitch))
+        {
+            const double start = n->getStartBeat().inBeats(), len = n->getLengthBeats().inBeats();
+            const float cy = y + roll.rowHeight * 0.5f;
+            juce::Path curve;
+            const int segs = std::max (2, (int) ((x2 - x1) / 3.0f));
+            for (int k = 0; k <= segs; ++k)
+            {
+                const double b = len * k / segs;
+                const float px = roll.beatToX (start + b);
+                const float py = cy - NoteExpression::getValueAt (*n, NoteExpression::Type::pitch, b) * roll.rowHeight;
+                if (k == 0) curve.startNewSubPath (px, py); else curve.lineTo (px, py);
+            }
+            g.setColour (juce::Colours::white.withAlpha (0.85f));
+            g.strokePath (curve, juce::PathStrokeType (1.5f));
+        }
 
         if (r.getWidth() > 26 && roll.rowHeight >= 11)
         {
@@ -130,7 +175,9 @@ void NoteGrid::paint (juce::Graphics& g)
     g.fillRect (lane);
     g.setColour (Colours::outline);
     g.drawHorizontalLine ((int) gridH, 0.0f, (float) getWidth());
-    if (roll.laneType != MidiEdit::velocityLane)
+    if (PianoRoll::isExpressionLane (roll.laneType))
+        paintExpressionLane (g, *clip, lane, colour);
+    else if (roll.laneType != MidiEdit::velocityLane)
         paintControllerLane (g, *clip, lane, colour);
     else
     for (auto n : clip->getSequence().getNotes())
@@ -210,6 +257,111 @@ void NoteGrid::paintControllerLane (juce::Graphics& g, te::MidiClip& clip, juce:
     g.drawText (label, lane.reduced (4, 2).toNearestInt(), juce::Justification::topLeft);
 }
 
+void NoteGrid::paintGhostNotes (juce::Graphics& g, te::MidiClip& clip, float gridH)
+{
+    juce::Array<te::EditItemID> only;
+    if (roll.ghosts == PianoRoll::Ghosts::chosen)
+    {
+        only = roll.ghostTracks;
+        if (only.isEmpty()) return;
+    }
+    for (auto& gn : MidiEdit::getGhostNotes (clip, only, roll.clipLengthBeats()))
+    {
+        const float x1 = roll.beatToX (gn.start), x2 = roll.beatToX (gn.start + gn.length);
+        const float y = roll.pitchToY (gn.pitch);
+        if (x2 < 0 || x1 > getWidth() || y > gridH || y + roll.rowHeight < 0) continue;
+        juce::Rectangle<float> r (x1, y + 2.0f, std::max (3.0f, x2 - x1 - 1.0f), roll.rowHeight - 4.0f);
+        g.setColour (gn.colour.withAlpha (0.16f));
+        g.fillRoundedRectangle (r, 2.0f);
+        g.setColour (gn.colour.withAlpha (0.55f));
+        g.drawRoundedRectangle (r, 2.0f, 1.0f);
+    }
+}
+
+float NoteGrid::expressionToLaneY (float v) const
+{
+    const float laneTop = (float) getHeight() - PianoRoll::velocityHeight + 6.0f;
+    const float h = PianoRoll::velocityHeight - 12.0f;
+    const auto type = PianoRoll::expressionType (roll.laneType);
+    const float norm = type == NoteExpression::Type::pitch
+                         ? 0.5f + 0.5f * juce::jlimit (-1.0f, 1.0f, v / PianoRoll::pitchLaneRange)
+                         : juce::jlimit (0.0f, 1.0f, v);
+    return laneTop + h * (1.0f - norm);
+}
+
+float NoteGrid::laneYToExpression (float y) const
+{
+    const float laneTop = (float) getHeight() - PianoRoll::velocityHeight + 6.0f;
+    const float h = PianoRoll::velocityHeight - 12.0f;
+    const float norm = juce::jlimit (0.0f, 1.0f, 1.0f - (y - laneTop) / h);
+    if (PianoRoll::expressionType (roll.laneType) == NoteExpression::Type::pitch)
+        return (norm - 0.5f) * 2.0f * PianoRoll::pitchLaneRange;
+    return norm;
+}
+
+te::MidiNote* NoteGrid::expressionNoteAt (te::MidiClip& clip, double beat) const
+{
+    auto contains = [beat] (te::MidiNote* n)
+    {
+        return beat >= n->getStartBeat().inBeats() - 1.0e-6 && beat <= n->getEndBeat().inBeats() + 1.0e-6;
+    };
+    auto& notes = clip.getSequence().getNotes();
+    if (roll.selectedNote != nullptr && notes.contains (roll.selectedNote) && contains (roll.selectedNote))
+        return roll.selectedNote;
+    te::MidiNote* best = nullptr;
+    for (auto n : notes)
+        if (contains (n) && (best == nullptr || n->getNoteNumber() > best->getNoteNumber()))
+            best = n;   // the top note of a chord
+    return best;
+}
+
+void NoteGrid::paintExpressionLane (juce::Graphics& g, te::MidiClip& clip, juce::Rectangle<float> lane, juce::Colour colour)
+{
+    const auto type = PianoRoll::expressionType (roll.laneType);
+    g.setColour (Colours::outline);
+    g.drawHorizontalLine ((int) expressionToLaneY (NoteExpression::getDefault (type)), 0.0f, (float) getWidth());
+    if (type == NoteExpression::Type::pitch)
+    {
+        // Octave lines
+        g.setColour (Colours::outline.withAlpha (0.5f));
+        g.drawHorizontalLine ((int) expressionToLaneY (12.0f), 0.0f, (float) getWidth());
+        g.drawHorizontalLine ((int) expressionToLaneY (-12.0f), 0.0f, (float) getWidth());
+    }
+
+    for (auto n : clip.getSequence().getNotes())
+    {
+        const double start = n->getStartBeat().inBeats(), len = n->getLengthBeats().inBeats();
+        const float x1 = roll.beatToX (start), x2 = roll.beatToX (start + len);
+        if (x2 < 0 || x1 > getWidth()) continue;
+        const bool selected = n == roll.selectedNote;
+        juce::Path curve;
+        const int segs = std::max (2, (int) ((x2 - x1) / 2.0f));
+        for (int k = 0; k <= segs; ++k)
+        {
+            const double b = len * k / segs;
+            const float px = roll.beatToX (start + b), py = expressionToLaneY (NoteExpression::getValueAt (*n, type, b));
+            if (k == 0) curve.startNewSubPath (px, py); else curve.lineTo (px, py);
+        }
+        g.setColour (selected ? Colours::text : colour.withAlpha (0.8f));
+        g.strokePath (curve, juce::PathStrokeType (selected ? 2.0f : 1.2f));
+        g.setColour (colour.withAlpha (0.35f));
+        g.drawVerticalLine ((int) x1, lane.getY() + 4.0f, lane.getBottom() - 4.0f);
+    }
+
+    juce::String label = NoteExpression::getName (type);
+    if (hoverValue >= 0)
+        label << "  " << (type == NoteExpression::Type::pitch
+                            ? juce::String (laneYToExpression ((float) hoverValue), 1) + " semitons"
+                            : juce::String (juce::roundToInt (laneYToExpression ((float) hoverValue) * 100.0f)) + "%");
+    else if (! clip.getMPEMode())
+        label << juce::String::fromUTF8 ("  (desenhe sobre uma nota: o MPE do clipe liga sozinho)");
+    else
+        label << juce::String::fromUTF8 ("  (desenhe sobre a nota escolhida; botão direito apaga)");
+    g.setColour (Colours::textDim);
+    g.setFont (juce::FontOptions (10.0f));
+    g.drawText (label, lane.reduced (4, 2).toNearestInt(), juce::Justification::topLeft);
+}
+
 void NoteGrid::mouseExit (const juce::MouseEvent&)
 {
     if (hoverValue >= 0) { hoverValue = -1; repaint(); }
@@ -228,6 +380,13 @@ void NoteGrid::preview (int pitch, int velocity)
 void NoteGrid::mouseMove (const juce::MouseEvent& e)
 {
     const float laneTop = (float) getHeight() - PianoRoll::velocityHeight;
+    if (PianoRoll::isExpressionLane (roll.laneType) && e.position.y >= laneTop)
+    {
+        hoverValue = (int) e.position.y;
+        setMouseCursor (juce::MouseCursor::CrosshairCursor);
+        repaint();
+        return;
+    }
     if (roll.laneType != MidiEdit::velocityLane && e.position.y >= laneTop)
     {
         hoverValue = MidiEdit::fromNormalised (roll.laneType, 1.0f - (e.position.y - laneTop - 6.0f) / (PianoRoll::velocityHeight - 12.0f));
@@ -252,6 +411,27 @@ void NoteGrid::mouseDown (const juce::MouseEvent& e)
     const float gridH = (float) getHeight() - PianoRoll::velocityHeight;
     roll.undo()->beginNewTransaction();
     mode = Mode::none;
+
+    if (e.position.y >= gridH && PianoRoll::isExpressionLane (roll.laneType))
+    {
+        const double beat = roll.xToBeat (e.position.x);
+        exprNote = expressionNoteAt (*clip, beat);
+        if (exprNote == nullptr)
+            return;
+        mode = (e.mods.isPopupMenu() || e.mods.isCommandDown()) ? Mode::eraseExpression : Mode::expression;
+        if (mode == Mode::expression && ! clip->getMPEMode())
+        {
+            NoteExpression::setClipMPE (*clip, true, roll.undo());
+            roll.updateToolbar();
+        }
+        roll.selectedNote = exprNote;
+        lastCtrlBeat = beat - exprNote->getStartBeat().inBeats();
+        lastExprValue = laneYToExpression (e.position.y);
+        if (e.mods.isShiftDown() && PianoRoll::expressionType (roll.laneType) == NoteExpression::Type::pitch)
+            lastExprValue = std::round (lastExprValue);
+        mouseDrag (e);
+        return;
+    }
 
     if (e.position.y >= gridH)
     {
@@ -287,7 +467,7 @@ void NoteGrid::mouseDown (const juce::MouseEvent& e)
     {
         if (e.mods.isPopupMenu()) return;
         const double beat = std::max (0.0, roll.snap (roll.xToBeat (e.position.x)));
-        const int pitch = roll.yToPitch (e.position.y);
+        const int pitch = roll.fitPitch (roll.yToPitch (e.position.y));
         n = clip->getSequence().addNote (pitch, te::BeatPosition::fromBeats (beat), te::BeatDuration::fromBeats (roll.lastNoteLength),
                                          100, 0, roll.undo());
         nearEnd = false;
@@ -308,6 +488,31 @@ void NoteGrid::mouseDrag (const juce::MouseEvent& e)
 {
     auto clip = roll.getClip();
     if (clip == nullptr) return;
+
+    if (mode == Mode::expression || mode == Mode::eraseExpression)
+    {
+        if (exprNote == nullptr || ! clip->getSequence().getNotes().contains (exprNote))
+            return;
+        const auto type = PianoRoll::expressionType (roll.laneType);
+        const double rel = roll.xToBeat (e.position.x) - exprNote->getStartBeat().inBeats();
+        float v = laneYToExpression (e.position.y);
+        if (e.mods.isShiftDown() && type == NoteExpression::Type::pitch)
+            v = std::round (v);   // whole semitones
+        if (mode == Mode::eraseExpression)
+        {
+            const double slop = 4.0 / roll.pixelsPerBeat;
+            NoteExpression::erase (*clip, *exprNote, type, std::min (lastCtrlBeat, rel) - slop, std::max (lastCtrlBeat, rel) + slop, roll.undo());
+        }
+        else
+        {
+            NoteExpression::drawLine (*clip, *exprNote, type, lastCtrlBeat, lastExprValue, rel, v, 1.0 / 64.0, roll.undo());
+        }
+        lastCtrlBeat = rel;
+        lastExprValue = v;
+        hoverValue = (int) e.position.y;
+        repaint();
+        return;
+    }
 
     if (mode == Mode::controller || mode == Mode::eraseController)
     {
@@ -360,7 +565,16 @@ void NoteGrid::mouseDrag (const juce::MouseEvent& e)
         double start = dragStartBeat + delta;
         start = fine ? start : std::round (start / roll.gridBeats) * roll.gridBeats;
         start = std::max (0.0, start);
-        const int pitch = juce::jlimit (0, 127, dragStartPitch + (int) std::round (-e.getDistanceFromDragStartY() / roll.rowHeight));
+        // Rows, not semitones: a folded scale moves by scale notes; with a scale the note lands on it
+        const int rowsMoved = (int) std::round (e.getDistanceFromDragStartY() / roll.rowHeight);
+        int pitch = dragStartPitch;
+        if (rowsMoved != 0)
+        {
+            if (roll.foldToScale)
+                pitch = roll.rows[(size_t) juce::jlimit (0, (int) roll.rows.size() - 1, roll.rowOfPitch[dragStartPitch] + rowsMoved)];
+            else
+                pitch = roll.fitPitch (juce::jlimit (0, 127, dragStartPitch - rowsMoved));
+        }
 
         if (pitch != dragNote->getNoteNumber())
         {
@@ -386,6 +600,7 @@ void NoteGrid::mouseUp (const juce::MouseEvent&)
         roll.lastNoteLength = dragNote->getLengthBeats().inBeats();
     mode = Mode::none;
     dragNote = nullptr;
+    exprNote = nullptr;
 }
 
 void NoteGrid::mouseDoubleClick (const juce::MouseEvent& e)
@@ -413,8 +628,14 @@ bool NoteGrid::keyPressed (const juce::KeyPress& k)
         clip->getSequence().removeNote (*n, roll.undo());
         roll.selectedNote = nullptr;
     }
-    else if (k == juce::KeyPress::upKey)   n->setNoteNumber (std::min (127, n->getNoteNumber() + (k.getModifiers().isShiftDown() ? 12 : 1)), roll.undo());
-    else if (k == juce::KeyPress::downKey) n->setNoteNumber (std::max (0, n->getNoteNumber() - (k.getModifiers().isShiftDown() ? 12 : 1)), roll.undo());
+    else if (k == juce::KeyPress::upKey || k == juce::KeyPress::downKey)
+    {
+        // Shift: an octave; otherwise a step of the scale (a semitone without one)
+        const int dir = k == juce::KeyPress::upKey ? 1 : -1;
+        const int p = k.getModifiers().isShiftDown() ? juce::jlimit (0, 127, n->getNoteNumber() + 12 * dir)
+                                                     : Scales::step (roll.scale, n->getNoteNumber(), dir);
+        n->setNoteNumber (p, roll.undo());
+    }
     else if (k == juce::KeyPress::leftKey)  n->setStartAndLength (te::BeatPosition::fromBeats (std::max (0.0, n->getStartBeat().inBeats() - roll.gridBeats)), n->getLengthBeats(), roll.undo());
     else if (k == juce::KeyPress::rightKey) n->setStartAndLength (te::BeatPosition::fromBeats (n->getStartBeat().inBeats() + roll.gridBeats), n->getLengthBeats(), roll.undo());
     else return false;
@@ -431,20 +652,36 @@ void PianoKeys::paint (juce::Graphics& g)
     g.saveState();
     g.reduceClipRegion (0, 0, getWidth(), (int) gridH);
 
-    for (int p = 0; p < 128; ++p)
+    const auto sc = roll.scale;
+    const auto keyNames = Scales::getKeyNames();
+    for (size_t i = 0; i < roll.rows.size(); ++i)
     {
-        auto y = roll.pitchToY (p);
+        const int p = roll.rows[i];
+        const float y = (float) i * roll.rowHeight - roll.scrollY;
         if (y > gridH || y + roll.rowHeight < 0) continue;
         auto r = juce::Rectangle<float> (0.0f, y, (float) getWidth(), roll.rowHeight);
+        const bool black = isBlackKey (p) && ! roll.foldToScale;
         g.setColour (p == down ? Colours::accent : (isBlackKey (p) ? juce::Colour (0xff22252b) : juce::Colour (0xffd9dce3)));
-        g.fillRect (isBlackKey (p) ? r.withTrimmedRight ((float) getWidth() * 0.35f) : r);
+        g.fillRect (black ? r.withTrimmedRight ((float) getWidth() * 0.35f) : r);
+        if (sc.isOn() && ! Scales::contains (sc, p))
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.35f));
+            g.fillRect (r);
+        }
         g.setColour (Colours::outline);
         g.drawHorizontalLine ((int) (y + roll.rowHeight), 0.0f, (float) getWidth());
-        if (p % 12 == 0)
+        const bool root = sc.isOn() ? Scales::isRoot (sc, p) : p % 12 == 0;
+        // Folded, every row is named; otherwise the roots (or the Cs)
+        if (root || (roll.foldToScale && roll.rowHeight >= 11.0f))
         {
-            g.setColour (Colours::background);
-            g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
-            g.drawText ("C" + juce::String (p / 12 - 1), r.reduced (3, 0), juce::Justification::centredRight);
+            g.setColour (isBlackKey (p) ? juce::Colours::white : Colours::background);
+            g.setFont (juce::FontOptions (10.0f, root ? juce::Font::bold : juce::Font::plain));
+            g.drawText (keyNames[p % 12] + juce::String (p / 12 - 1), r.reduced (3, 0), juce::Justification::centredRight);
+        }
+        if (root && sc.isOn())
+        {
+            g.setColour (Colours::accent);
+            g.fillRect (r.withWidth (3.0f));
         }
     }
     g.restoreState();
@@ -501,21 +738,40 @@ PianoRoll::PianoRoll (AppState& s) : state (s)
 
     for (size_t i = 0; i < MidiEdit::getLanes().size(); ++i)
         laneBox.addItem (MidiEdit::getLanes()[i].name, (int) i + 1);
+    laneBox.addSeparator();
+    laneBox.addItem (NoteExpression::getName (NoteExpression::Type::pitch), 100);
+    laneBox.addItem (NoteExpression::getName (NoteExpression::Type::pressure), 101);
+    laneBox.addItem (NoteExpression::getName (NoteExpression::Type::timbre), 102);
     laneBox.setSelectedId (1, juce::dontSendNotification);
-    laneBox.setTooltip ("O que a faixa de baixo do piano roll edita: velocidade das notas, pitch bend ou um controle MIDI (CC)"_u);
+    laneBox.setTooltip ("O que a faixa de baixo do piano roll edita: velocidade das notas, pitch bend, um controle MIDI (CC) ou a expressão de cada nota (MPE)"_u);
     laneBox.onChange = [this]
     {
-        laneType = MidiEdit::getLanes()[(size_t) juce::jmax (0, laneBox.getSelectedId() - 1)].type;
+        const int id = laneBox.getSelectedId();
+        if (id >= 100)
+            laneType = mpePitchLane - (id - 100);
+        else
+            laneType = MidiEdit::getLanes()[(size_t) juce::jmax (0, id - 1)].type;
         grid.repaint();
     };
     addAndMakeVisible (laneBox);
     addAndMakeVisible (quantiseButton);
 
+    lengthButton.setTooltip ("Tamanho do clipe em compassos");
     lengthButton.onClick = [this] { showLengthMenu(); };
     addAndMakeVisible (lengthButton);
     chordsButton.setTooltip (juce::String::fromUTF8 ("Progressões de acordes prontas: escolha o estilo e o tom (substitui as notas do clipe)"));
     chordsButton.onClick = [this] { showChordsMenu(); };
     addAndMakeVisible (chordsButton);
+
+    scaleButton.setTooltip ("Escala da música: as notas fora dela ficam escuras, notas novas e arrastadas caem nela e as setas andam pelos graus. Também descobre o tom pelas notas"_u);
+    scaleButton.onClick = [this] { showScaleMenu(); };
+    addAndMakeVisible (scaleButton);
+    ghostButton.setTooltip ("Mostra apagadas as notas das outras faixas que tocam junto com este clipe"_u);
+    ghostButton.onClick = [this] { showGhostMenu(); };
+    addAndMakeVisible (ghostButton);
+    mpeButton.setTooltip ("MPE: cada nota com o próprio pitch, pressão e timbre (teclados como Seaboard, LinnStrument e Osmose). Desenhe na faixa de baixo"_u);
+    mpeButton.onClick = [this] { showMPEMenu(); };
+    addAndMakeVisible (mpeButton);
 
     clipLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     addAndMakeVisible (clipLabel);
@@ -534,7 +790,8 @@ PianoRoll::PianoRoll (AppState& s) : state (s)
         clipLabel.setText (clip != nullptr ? clip->getName() : juce::String(), juce::dontSendNotification);
     };
 
-    scrollY = (127 - 76) * rowHeight;
+    updateRows();
+    scrollY = rowOfPitch[76] * rowHeight;
     state.addChangeListener (this);
     setClip (nullptr);
     startTimerHz (30);
@@ -564,6 +821,9 @@ void PianoRoll::setClip (te::MidiClip* c)
     laneBox.setEnabled (has);
     lengthButton.setEnabled (has);
     chordsButton.setEnabled (has);
+    scaleButton.setEnabled (has);
+    ghostButton.setEnabled (has);
+    mpeButton.setEnabled (has);
     clipLabel.setText (has ? c->getName() : juce::String(), juce::dontSendNotification);
 
     if (has)
@@ -571,15 +831,9 @@ void PianoRoll::setClip (te::MidiClip* c)
         watcher.watch (c->state);
         scrollBeats = 0.0;
 
-        // Centre the view on the notes
-        auto& notes = c->getSequence().getNotes();
-        if (! notes.isEmpty())
-        {
-            int lo = 127, hi = 0;
-            for (auto n : notes) { lo = std::min (lo, n->getNoteNumber()); hi = std::max (hi, n->getNoteNumber()); }
-            const float gridH = (float) grid.getHeight() - velocityHeight;
-            scrollY = std::max (0.0f, (127 - (lo + hi) / 2) * rowHeight - gridH / 2.0f);
-        }
+        // Centre the view on the notes (once laid out: the grid may have no size yet)
+        centreOnNotesPending = true;
+        centreOnNotes();
 
         // Fit the clip width
         if (grid.getWidth() > 0)
@@ -590,8 +844,28 @@ void PianoRoll::setClip (te::MidiClip* c)
         watcher.watch ({});
     }
 
+    updateToolbar();
     updateScrollBars();
     repaint();
+}
+
+void PianoRoll::centreOnNotes()
+{
+    auto c = getClip();
+    const float gridH = (float) grid.getHeight() - velocityHeight;
+    if (c == nullptr || gridH < 2.0f * rowHeight)
+        return;
+    centreOnNotesPending = false;
+    auto& notes = c->getSequence().getNotes();
+    if (notes.isEmpty())
+        return;
+    int lo = 127, hi = 0;
+    for (auto n : notes) { lo = std::min (lo, n->getNoteNumber()); hi = std::max (hi, n->getNoteNumber()); }
+    const float mid = 0.5f * (rowOfPitch[lo] + rowOfPitch[hi] + 1) * rowHeight;
+    scrollY = juce::jlimit (0.0f, std::max (0.0f, contentHeight() - gridH), mid - gridH / 2.0f);
+    updateScrollBars();
+    grid.repaint();
+    keys.repaint();
 }
 
 double PianoRoll::clipLengthBeats() const
@@ -684,8 +958,202 @@ void PianoRoll::changeListenerCallback (juce::ChangeBroadcaster*)
 
 void PianoRoll::timerCallback()
 {
+    // The song scale lives in the Edit (undo, other views can change it)
+    const auto s = Scales::get (state.edit());
+    if (! (s == scale))
+    {
+        const float gridH = (float) grid.getHeight() - velocityHeight;
+        const int centre = yToPitch (gridH / 2.0f);
+        scale = s;
+        if (! scale.isOn()) foldToScale = false;
+        updateRows();
+        scrollY = juce::jlimit (0.0f, std::max (0.0f, contentHeight() - gridH), rowOfPitch[centre] * rowHeight - gridH / 2.0f);
+        updateToolbar();
+        updateScrollBars();
+        grid.repaint();
+        keys.repaint();
+    }
     if (getClip() != nullptr && state.project.getTransport().isPlaying())
         grid.repaint();
+}
+
+void PianoRoll::updateRows()
+{
+    rows = Scales::getRows (scale, foldToScale && scale.isOn());
+    for (int p = 0; p < 128; ++p)
+    {
+        const int target = foldToScale ? Scales::snap (scale, p) : p;
+        const auto it = std::find (rows.begin(), rows.end(), target);
+        rowOfPitch[p] = it != rows.end() ? (int) (it - rows.begin()) : 0;
+    }
+}
+
+void PianoRoll::setFold (bool fold)
+{
+    const float gridH = (float) grid.getHeight() - velocityHeight;
+    const int centre = yToPitch (gridH / 2.0f);
+    foldToScale = fold && scale.isOn();
+    updateRows();
+    scrollY = juce::jlimit (0.0f, std::max (0.0f, contentHeight() - gridH), rowOfPitch[centre] * rowHeight - gridH / 2.0f);
+    updateScrollBars();
+    grid.repaint();
+    keys.repaint();
+}
+
+void PianoRoll::updateToolbar()
+{
+    scaleButton.setButtonText (scale.isOn() ? Scales::describe (scale) : juce::String ("Escala"));
+    scaleButton.setColour (juce::TextButton::buttonColourId, scale.isOn() ? Colours::accent.withAlpha (0.35f) : Colours::panel.brighter (0.08f));
+    ghostButton.setColour (juce::TextButton::buttonColourId, ghosts != Ghosts::off ? Colours::accent.withAlpha (0.35f) : Colours::panel.brighter (0.08f));
+    auto c = getClip();
+    const bool mpe = c != nullptr && c->getMPEMode();
+    mpeButton.setColour (juce::TextButton::buttonColourId, mpe ? Colours::accent.withAlpha (0.35f) : Colours::panel.brighter (0.08f));
+}
+
+void PianoRoll::showScaleMenu()
+{
+    auto c = getClip();
+    if (c == nullptr) return;
+    auto setScale = [this] (Scales::Scale s)
+    {
+        undo()->beginNewTransaction();
+        Scales::set (state.edit(), s, undo());
+        timerCallback();
+    };
+
+    juce::PopupMenu m;
+    const auto names = PitchDetect::getScaleNames();
+    const auto keyNames = Scales::getKeyNames();
+    juce::PopupMenu keyMenu;
+    for (int k = 0; k < 12; ++k)
+        keyMenu.addItem (keyNames[k], true, scale.key == k, [setScale, k, s = scale]
+        {
+            setScale ({ k, s.isOn() ? s.scale : 1 });
+        });
+    m.addSubMenu ("Tom: " + keyNames[scale.key], keyMenu);
+    m.addSeparator();
+    m.addItem ("Sem escala (todas as notas)", true, ! scale.isOn(), [setScale, s = scale] { setScale ({ s.key, 0 }); });
+    for (int i = 1; i < names.size(); ++i)
+        m.addItem (names[i], true, scale.scale == i, [setScale, i, s = scale] { setScale ({ s.key, i }); });
+    m.addSeparator();
+    m.addItem ("Descobrir o tom pelas notas do clipe", ! c->getSequence().getNotes().isEmpty(), false, [this, setScale]
+    {
+        if (auto cl = getClip())
+        {
+            const auto found = Scales::detect (cl->getSequence());
+            if (found.isOn()) setScale (found);
+        }
+    });
+    m.addItem ("Mostrar só as notas da escala"_u, scale.isOn(), foldToScale, [this] { setFold (! foldToScale); });
+    m.addItem ("Mover as notas fora da escala para ela", scale.isOn(), false, [this]
+    {
+        if (auto cl = getClip())
+        {
+            undo()->beginNewTransaction();
+            Scales::conform (*cl, scale, undo());
+            grid.repaint();
+        }
+    });
+    m.addSeparator();
+    m.addItem (juce::String::fromUTF8 ("A escala vale para a música toda e fica salva no projeto"), false, false, nullptr);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (scaleButton));
+}
+
+void PianoRoll::showGhostMenu()
+{
+    auto c = getClip();
+    if (c == nullptr) return;
+    juce::PopupMenu m;
+    m.addItem ("Não mostrar"_u, true, ghosts == Ghosts::off, [this] { ghosts = Ghosts::off; updateToolbar(); grid.repaint(); });
+    m.addItem ("Todas as outras faixas", true, ghosts == Ghosts::all, [this] { ghosts = Ghosts::all; updateToolbar(); grid.repaint(); });
+    const auto tracks = MidiEdit::getGhostSourceTracks (*c);
+    if (! tracks.isEmpty())
+    {
+        m.addSeparator();
+        m.addSectionHeader ("Só estas faixas:"_u);
+        for (auto t : tracks)
+        {
+            const auto id = t->itemID;
+            const bool on = ghosts == Ghosts::chosen && ghostTracks.contains (id);
+            m.addItem (t->getName(), true, on, [this, id]
+            {
+                if (ghosts != Ghosts::chosen) { ghosts = Ghosts::chosen; ghostTracks.clear(); }
+                if (ghostTracks.contains (id)) ghostTracks.removeFirstMatchingValue (id);
+                else                           ghostTracks.add (id);
+                if (ghostTracks.isEmpty()) ghosts = Ghosts::off;
+                updateToolbar();
+                grid.repaint();
+            });
+        }
+    }
+    else
+    {
+        m.addSeparator();
+        m.addItem ("Nenhuma outra faixa tem notas MIDI ainda", false, false, nullptr);
+    }
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (ghostButton));
+}
+
+void PianoRoll::showMPEMenu()
+{
+    auto c = getClip();
+    if (c == nullptr) return;
+    const bool on = c->getMPEMode();
+    juce::PopupMenu m;
+    m.addItem ("MPE neste clipe (cada nota no seu canal)", true, on, [this, on]
+    {
+        if (auto cl = getClip())
+        {
+            undo()->beginNewTransaction();
+            NoteExpression::setClipMPE (*cl, ! on, undo());
+            updateToolbar();
+            grid.repaint();
+        }
+    });
+    m.addSeparator();
+    auto n = selectedNote;
+    const bool hasNote = n != nullptr && c->getSequence().getNotes().contains (n);
+    auto onNote = [this] (std::function<void (te::MidiClip&, te::MidiNote&)> f)
+    {
+        return [this, f]
+        {
+            auto cl = getClip();
+            if (cl == nullptr || selectedNote == nullptr || ! cl->getSequence().getNotes().contains (selectedNote)) return;
+            undo()->beginNewTransaction();
+            if (! cl->getMPEMode()) NoteExpression::setClipMPE (*cl, true, undo());
+            f (*cl, *selectedNote);
+            if (laneType == MidiEdit::velocityLane || ! isExpressionLane (laneType))
+            {
+                laneBox.setSelectedId (100, juce::sendNotification);
+            }
+            updateToolbar();
+            grid.repaint();
+        };
+    };
+    m.addSectionHeader (hasNote ? juce::String ("Na nota escolhida") : juce::String ("Escolha uma nota para:"));
+    m.addItem ("Deslizar até a próxima nota (glide)"_u, hasNote, false, onNote ([] (te::MidiClip& cl, te::MidiNote& note)
+    {
+        NoteExpression::glideToNext (cl, note, std::min (0.5, note.getLengthBeats().inBeats() * 0.5), &cl.edit.getUndoManager());
+    }));
+    m.addItem ("Vibrato", hasNote, false, onNote ([] (te::MidiClip& cl, te::MidiNote& note)
+    {
+        NoteExpression::addVibrato (cl, note, 0.4f, 5.5 * 60.0 / cl.edit.tempoSequence.getBpmAt (cl.getPosition().getStart()), 0.25,
+                                    &cl.edit.getUndoManager());
+    }));
+    m.addItem ("Limpar a expressão da nota"_u, hasNote, false, onNote ([] (te::MidiClip& cl, te::MidiNote& note)
+    {
+        for (auto t : { NoteExpression::Type::pitch, NoteExpression::Type::pressure, NoteExpression::Type::timbre })
+            NoteExpression::clear (cl, note, t, &cl.edit.getUndoManager());
+    }));
+    m.addSeparator();
+    const bool all = NoteExpression::isRecordingAllInputsAsMPE();
+    m.addItem ("Gravar MPE de qualquer teclado (não só Seaboard, LinnStrument, Osmose...)"_u, true, all, [this, all]
+    {
+        NoteExpression::setRecordAllInputsAsMPE (! all);
+        NoteExpression::applyRecordingMode (state.project.engine);
+    });
+    m.addItem (juce::String::fromUTF8 ("Tocam MPE: 4OSC, Wavetable, Granular, os instrumentos do Imp e plugins MPE"), false, false, nullptr);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (mpeButton));
 }
 
 void PianoRoll::updateScrollBars()
@@ -694,7 +1162,7 @@ void PianoRoll::updateScrollBars()
     const double total = std::max (clipLengthBeats() + 8.0, 32.0);
     hScroll.setRangeLimits (0.0, total, juce::dontSendNotification);
     hScroll.setCurrentRange (scrollBeats, grid.getWidth() / pixelsPerBeat, juce::dontSendNotification);
-    vScroll.setRangeLimits (0.0, 128.0 * rowHeight, juce::dontSendNotification);
+    vScroll.setRangeLimits (0.0, contentHeight(), juce::dontSendNotification);
     vScroll.setCurrentRange (scrollY, std::max (1.0f, gridH), juce::dontSendNotification);
 }
 
@@ -723,7 +1191,7 @@ void PianoRoll::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhee
     else
     {
         const float gridH = (float) grid.getHeight() - velocityHeight;
-        scrollY = juce::jlimit (0.0f, std::max (0.0f, 128.0f * rowHeight - gridH), scrollY - w.deltaY * 250.0f);
+        scrollY = juce::jlimit (0.0f, std::max (0.0f, contentHeight() - gridH), scrollY - w.deltaY * 250.0f);
     }
     updateScrollBars();
     grid.repaint();
@@ -739,22 +1207,30 @@ void PianoRoll::resized()
 {
     auto r = getLocalBounds();
     auto bar = r.removeFromTop (32).reduced (6, 4);
-    clipLabel.setBounds (bar.removeFromLeft (180));
-    gridBox.setBounds (bar.removeFromLeft (150));
+    clipLabel.setBounds (bar.removeFromLeft (bar.getWidth() > 1250 ? 160 : 110));
+    gridBox.setBounds (bar.removeFromLeft (130));
     bar.removeFromLeft (6);
-    quantiseButton.setBounds (bar.removeFromLeft (90));
-    bar.removeFromLeft (6);
-    lengthButton.setBounds (bar.removeFromLeft (130));
-    bar.removeFromLeft (6);
-    chordsButton.setBounds (bar.removeFromLeft (90));
-    bar.removeFromLeft (12);
-    laneBox.setBounds (bar.removeFromLeft (190));
+    quantiseButton.setBounds (bar.removeFromLeft (80));
+    bar.removeFromLeft (4);
+    lengthButton.setBounds (bar.removeFromLeft (72));
+    bar.removeFromLeft (4);
+    chordsButton.setBounds (bar.removeFromLeft (72));
+    bar.removeFromLeft (10);
+    scaleButton.setBounds (bar.removeFromLeft (150));
+    bar.removeFromLeft (4);
+    ghostButton.setBounds (bar.removeFromLeft (104));
+    bar.removeFromLeft (4);
+    mpeButton.setBounds (bar.removeFromLeft (52));
+    bar.removeFromLeft (10);
+    laneBox.setBounds (bar.removeFromLeft (200));
 
     emptyLabel.setBounds (r);
     hScroll.setBounds (r.removeFromBottom (12).withTrimmedLeft (keysWidth).withTrimmedRight (12));
     vScroll.setBounds (r.removeFromRight (12));
     keys.setBounds (r.removeFromLeft (keysWidth));
     grid.setBounds (r);
+    if (centreOnNotesPending)
+        centreOnNotes();
     updateScrollBars();
 }
 

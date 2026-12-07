@@ -490,3 +490,158 @@ void setQuantisation (te::Edit& edit, te::LaunchQType type)
     edit.getLaunchQuantisation().type = type;
 }
 }
+
+namespace imp::Session
+{
+//==============================================================================
+const std::vector<FollowChoice>& getFollowChoices()
+{
+    using FA = te::FollowAction;
+    auto u = [] (const char* s) { return juce::String::fromUTF8 (s); };
+    static const std::vector<FollowChoice> choices {
+        { FA::none,                      u ("Nenhuma (continua em loop)"),                  {} },
+        { FA::trackNext,                 u ("Próximo clipe (o de baixo)"),                  u ("Próximo") },
+        { FA::trackPrevious,             u ("Clipe anterior (o de cima)"),                  u ("Anterior") },
+        { FA::trackRoundRobin,           u ("Próximo, e do último volta ao primeiro"),      u ("Em ciclo") },
+        { FA::trackFirst,                u ("Primeiro clipe da faixa"),                     u ("Primeiro") },
+        { FA::trackLast,                 u ("Último clipe da faixa"),                       u ("Último") },
+        { FA::trackAny,                  u ("Qualquer clipe (sorteado)"),                   u ("Qualquer") },
+        { FA::trackOther,                u ("Outro clipe (sorteado, nunca o mesmo)"),       u ("Outro") },
+        { FA::globalPlayAgain,           u ("Tocar de novo do começo"),                     u ("De novo") },
+        { FA::globalStop,                u ("Parar"),                                       u ("Parar") },
+        { FA::globalReturnToArrangement, u ("Voltar a tocar o arranjo"),                    u ("Arranjo") },
+        { FA::currentGroupNext,          u ("Próximo do grupo"),                            u ("Próx. do grupo") },
+        { FA::currentGroupRoundRobin,    u ("Em ciclo dentro do grupo"),                    u ("Ciclo no grupo") },
+        { FA::currentGroupOther,         u ("Outro do grupo (sorteado)"),                   u ("Outro do grupo") },
+        { FA::nextGroupFirst,            u ("Primeiro do próximo grupo"),                   u ("Próximo grupo") },
+        { FA::previousGroupFirst,        u ("Primeiro do grupo anterior"),                  u ("Grupo anterior") },
+        { FA::otherGroupAny,             u ("Qualquer clipe de outro grupo"),               u ("Outro grupo") },
+    };
+    return choices;
+}
+
+juce::String getFollowName (te::FollowAction a)
+{
+    for (auto& c : getFollowChoices())
+        if (c.action == a) return c.shortName;
+    return te::toString (a);
+}
+
+static double beatsPerBar (te::Edit& edit)
+{
+    auto& sig = edit.tempoSequence.getTimeSigAt (te::TimePosition());
+    return sig.numerator.get() * 4.0 / std::max (1, sig.denominator.get());
+}
+
+Follow getFollow (te::Clip& clip)
+{
+    Follow f;
+    if (! clip.state.getChildWithName (te::IDs::FOLLOWACTIONS).isValid())
+        return f;
+    auto fa = clip.getFollowActions();
+    if (fa == nullptr || fa->getActions().empty())
+        return f;
+
+    f.inLoops = clip.followActionDurationType.get() == te::Clip::FollowActionDurationType::loops;
+    if (f.inLoops)
+        f.amount = clip.followActionNumLoops.get();
+    else
+    {
+        const double beats = clip.followActionBeats.get().inBeats();
+        if (beats <= 0.0 && clip.isLooping())
+            return {};   // no duration: a looping clip never gets there
+        f.amount = beats / beatsPerBar (clip.edit);
+    }
+
+    auto actions = fa->getActions();
+    f.action = actions[0]->action.get();
+    if (actions.size() > 1)
+    {
+        f.other = actions[1]->action.get();
+        const double w0 = actions[0]->weight.get(), w1 = actions[1]->weight.get();
+        f.chance = w0 + w1 > 0.0 ? w0 / (w0 + w1) : 1.0;
+    }
+    return f;
+}
+
+void setFollow (te::Clip& clip, const Follow& f)
+{
+    using DT = te::Clip::FollowActionDurationType;
+    if (! f.isOn())
+    {
+        clip.followActionDurationType = DT::beats;
+        clip.followActionBeats = te::BeatDuration();
+        // Empty the list but keep it: the clip holds on to its FOLLOWACTIONS tree
+        if (clip.state.getChildWithName (te::IDs::FOLLOWACTIONS).isValid())
+            if (auto fa = clip.getFollowActions())
+                while (! fa->getActions().empty())
+                    fa->removeAction (*fa->getActions().back());
+        clip.edit.restartPlayback();
+        return;
+    }
+
+    if (f.inLoops)
+    {
+        clip.followActionDurationType = DT::loops;
+        clip.followActionNumLoops = std::max (0.25, f.amount);
+    }
+    else
+    {
+        clip.followActionDurationType = DT::beats;
+        clip.followActionBeats = te::BeatDuration::fromBeats (std::max (0.25, f.amount) * beatsPerBar (clip.edit));
+    }
+
+    if (auto fa = clip.getFollowActions())
+    {
+        while (! fa->getActions().empty())
+            fa->removeAction (*fa->getActions().back());
+        const bool two = f.other != te::FollowAction::none && f.chance < 0.999;
+        auto& a = fa->addAction();
+        a.action = f.action;
+        a.weight = two ? juce::jlimit (0.0, 1.0, f.chance) : 1.0;
+        if (two)
+        {
+            auto& b = fa->addAction();
+            b.action = f.other;
+            b.weight = 1.0 - juce::jlimit (0.0, 1.0, f.chance);
+        }
+    }
+    clip.edit.restartPlayback();
+}
+
+juce::String describeFollow (te::Clip& clip)
+{
+    const auto f = getFollow (clip);
+    if (! f.isOn()) return {};
+    juce::String s = getFollowName (f.action);
+    if (f.other != te::FollowAction::none && f.chance < 0.999)
+        s << " " << juce::roundToInt (f.chance * 100.0) << "% / " << getFollowName (f.other);
+    return s;
+}
+
+static juce::Array<te::Clip*> columnClips (te::AudioTrack& track)
+{
+    juce::Array<te::Clip*> clips;
+    for (auto slot : track.getClipSlotList().getClipSlots())
+        if (auto c = slot->getClip()) clips.add (c);
+    return clips;
+}
+
+void playColumnInOrder (te::AudioTrack& track, double loops)
+{
+    for (auto c : columnClips (track))
+        setFollow (*c, { te::FollowAction::trackRoundRobin, te::FollowAction::none, 1.0, true, loops });
+}
+
+void playColumnShuffled (te::AudioTrack& track, double loops)
+{
+    for (auto c : columnClips (track))
+        setFollow (*c, { te::FollowAction::trackOther, te::FollowAction::none, 1.0, true, loops });
+}
+
+void clearColumnFollow (te::AudioTrack& track)
+{
+    for (auto c : columnClips (track))
+        setFollow (*c, {});
+}
+}

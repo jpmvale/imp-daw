@@ -21,6 +21,9 @@ namespace imp
         /** Nearest note of the scale (key 0 = C) to a fractional MIDI pitch. */
         int nearestInScale (double midi, int key, int scale);
 
+        /** The pitch classes of a scale, from its root (0 = the root). */
+        const std::vector<int>& getScaleSteps (int scale);
+
         struct Note { double start, length; int pitch; float velocity; };
 
         /** Melody: frames of pitch grouped into notes (monophonic audio: voice, bass, whistle...). */

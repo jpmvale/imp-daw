@@ -6,6 +6,14 @@
 - **Ableton Link**: botão Link na barra. Andamento, batida e play/stop junto com outros apps e aparelhos na rede (Live, Bitwig, apps de celular, outro Imp).
 - **Launchpad e Push**: Launchpad X, Mini MK3 e Pro MK3 e Push 2 e 3 viram lançadores de clipes da Session View, com os pads na cor da faixa, cenas, setas e o quadro do controlador desenhado na tela.
 
+### Session View
+- **Ações seguintes**: cada clipe pode dizer o que vem depois de tocar (botão direito no slot > Depois de tocar). Próximo, anterior, primeiro, último, qualquer um ou outro da coluna, tocar de novo, parar, voltar ao arranjo ou pular entre grupos de clipes, depois de 1, 2, 4 ou 8 loops ou compassos. Uma segunda ação pode ser sorteada às vezes (75%, 50% ou 25%). No cabeçalho da faixa, "Tocar os clipes em sequência" ou "em ordem aleatória" monta a coluna de uma vez. O slot mostra a ação que vem depois.
+
+### Piano roll
+- **Escala da música**: botão Escala no piano roll, com 12 escalas (maior, menor, pentatônicas, blues, modos e menores harmônica e melódica) em qualquer tom. As notas fora da escala ficam escuras, notas novas e arrastadas caem nela e as setas andam pelos graus. Pode mostrar só as notas da escala, descobrir o tom pelas notas do clipe e mover para a escala as notas que estão fora. Fica salva no projeto.
+- **Notas de outras faixas**: botão Outras faixas mostra, apagadas e na cor de cada faixa, as notas que tocam junto com o clipe (todas as faixas ou só as escolhidas). Na Session View, as da mesma cena.
+- **MPE**: cada nota com o próprio pitch, pressão e timbre. Desenhe na faixa de baixo (Pitch, Pressão ou Timbre da nota) e o MPE do clipe liga sozinho; o botão MPE ainda faz glide até a próxima nota e vibrato. Gravar de um teclado MPE (Seaboard, LinnStrument, Osmose...) guarda a expressão de cada nota, e arquivos MIDI MPE também abrem assim. Tocam MPE: 4OSC, Wavetable, Granular, os instrumentos do Imp e plugins MPE.
+
 ### Sons
 - **Wavetable**: sintetizador de tabelas de onda com dois osciladores, 8 tabelas do Imp (ou qualquer WAV de wavetable), uníssono de até 7 vozes, filtro com envelope, LFO na posição da tabela e 9 presets. Sem aliasing nas notas agudas.
 - **Granular**: sintetizador de grãos que toca qualquer som (ou um instrumento do Imp) como uma nuvem: posição, espalhar, tamanho, densidade, andar pelo som ou congelar, variação de tom e grãos ao contrário. 6 presets.

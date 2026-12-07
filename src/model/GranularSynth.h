@@ -98,7 +98,7 @@ namespace imp
 
         void loadFromState();
         std::shared_ptr<Sound> readSound (const juce::File&) const;
-        void spawnGrain (VoiceState&, double pitchRatio, const Sound&);
+        void spawnGrain (VoiceState&, double pitchRatio, const Sound&, double positionOffset);
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GranularSynth)
     };

@@ -2,6 +2,8 @@
 #include <JuceHeader.h>
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
+#include "model/Scales.h"
+#include "model/NoteExpression.h"
 
 namespace imp
 {
@@ -24,12 +26,19 @@ namespace imp
 
     private:
         PianoRoll& roll;
-        enum class Mode { none, move, resize, velocity, controller, eraseController } mode = Mode::none;
+        enum class Mode { none, move, resize, velocity, controller, eraseController, expression, eraseExpression } mode = Mode::none;
         te::MidiNote* dragNote = nullptr;
+        te::MidiNote* exprNote = nullptr;     // the note whose MPE expression is being drawn
+        float lastExprValue = 0.0f;
         double lastCtrlBeat = 0;
         int lastCtrlValue = 0;
         int hoverValue = -1;
         void paintControllerLane (juce::Graphics&, te::MidiClip&, juce::Rectangle<float> lane, juce::Colour);
+        void paintExpressionLane (juce::Graphics&, te::MidiClip&, juce::Rectangle<float> lane, juce::Colour);
+        void paintGhostNotes (juce::Graphics&, te::MidiClip&, float gridH);
+        te::MidiNote* expressionNoteAt (te::MidiClip&, double beat) const;
+        float laneYToExpression (float y) const;
+        float expressionToLaneY (float v) const;
         double dragStartBeat = 0, dragStartLen = 0;
         int dragStartPitch = 0, dragStartVel = 0;
 
@@ -69,7 +78,15 @@ namespace imp
 
         // Geometry
         static constexpr int keysWidth = 60, velocityHeight = 84;
-        int laneType = -1;   ///< MidiEdit::velocityLane or a controller type
+        int laneType = -1;   ///< MidiEdit::velocityLane, a controller type, or an MPE lane
+        static constexpr int mpePitchLane = -10, mpePressureLane = -11, mpeTimbreLane = -12;
+        static bool isExpressionLane (int t)            { return t <= mpePitchLane && t >= mpeTimbreLane; }
+        static NoteExpression::Type expressionType (int t)
+        {
+            return t == mpePressureLane ? NoteExpression::Type::pressure
+                 : t == mpeTimbreLane   ? NoteExpression::Type::timbre : NoteExpression::Type::pitch;
+        }
+        static constexpr float pitchLaneRange = 12.0f;   ///< the pitch lane shows +-12 semitones
         double pixelsPerBeat = 80.0;
         float rowHeight = 14.0f;
         double scrollBeats = 0.0;
@@ -80,8 +97,27 @@ namespace imp
 
         float beatToX (double b) const     { return (float) ((b - scrollBeats) * pixelsPerBeat); }
         double xToBeat (float x) const     { return scrollBeats + x / pixelsPerBeat; }
-        float pitchToY (int p) const       { return (127 - p) * rowHeight - scrollY; }
-        int yToPitch (float y) const       { return juce::jlimit (0, 127, 127 - (int) std::floor ((y + scrollY) / rowHeight)); }
+        // Rows: every pitch, or only the song scale's when folded. Pitches off a folded
+        // scale sit on the row of the nearest scale note.
+        std::vector<int> rows;
+        int rowOfPitch[128] {};
+        Scales::Scale scale;
+        bool foldToScale = false;
+        void updateRows();
+        float contentHeight() const        { return (float) rows.size() * rowHeight; }
+        float pitchToY (int p) const       { return (float) rowOfPitch[juce::jlimit (0, 127, p)] * rowHeight - scrollY; }
+        int yToPitch (float y) const
+        {
+            const int i = juce::jlimit (0, (int) rows.size() - 1, (int) std::floor ((y + scrollY) / rowHeight));
+            return rows[(size_t) i];
+        }
+        /** Where a dragged or new note lands: on the scale when there is one. */
+        int fitPitch (int p) const         { return Scales::snap (scale, p); }
+
+        // Ghost notes of other tracks
+        enum class Ghosts { off, all, chosen };
+        Ghosts ghosts = Ghosts::off;
+        juce::Array<te::EditItemID> ghostTracks;
         double snap (double beat) const    { return gridBeats > 0 ? std::floor (beat / gridBeats + 1e-6) * gridBeats : beat; }
         double clipLengthBeats() const;
         double playheadBeat() const;
@@ -94,7 +130,8 @@ namespace imp
         PianoKeys keys { *this };
         juce::ScrollBar hScroll { false }, vScroll { true };
         juce::ComboBox gridBox, laneBox;
-        juce::TextButton quantiseButton { "Quantizar" }, lengthButton { "Tamanho do clipe" }, chordsButton { "Acordes" };
+        juce::TextButton quantiseButton { "Quantizar" }, lengthButton { "Tamanho" }, chordsButton { "Acordes" },
+                         scaleButton { "Escala" }, ghostButton { "Outras faixas" }, mpeButton { "MPE" };
         juce::Label clipLabel, emptyLabel;
         TreeWatcher watcher;
 
@@ -105,6 +142,14 @@ namespace imp
         void showQuantiseMenu();
         void showLengthMenu();
         void showChordsMenu();
+        void showScaleMenu();
+        void showGhostMenu();
+        void showMPEMenu();
+        void updateToolbar();
+        void setFold (bool);
+        void centreOnNotes();
+        bool centreOnNotesPending = false;
         friend class NoteGrid;
+        friend class PianoKeys;
     };
 }

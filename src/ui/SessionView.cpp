@@ -213,6 +213,20 @@ void SessionGrid::paintSlot (juce::Graphics& g, te::AudioTrack& track, int t, in
     g.setColour (triColour);
     g.fillPath (triangle (launch));
 
+    // Follow action, small on the right
+    if (auto follow = Session::describeFollow (*clip); follow.isNotEmpty() && r.getWidth() > 90)
+    {
+        g.setFont (juce::FontOptions (10.0f));
+        const int w = std::min (r.getWidth() / 2, juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), follow) + 16);
+        auto fr = r.removeFromRight (w).reduced (0, 4);
+        g.setColour ((playing ? juce::Colours::black : Colours::text).withAlpha (0.7f));
+        juce::Path arrow;
+        const float ax = (float) fr.getX() + 2.0f, ay = (float) fr.getCentreY();
+        arrow.addArrow ({ ax, ay, ax + 9.0f, ay }, 1.3f, 5.0f, 4.0f);
+        g.fillPath (arrow);
+        g.drawText (follow, fr.withTrimmedLeft (13).withTrimmedRight (3), juce::Justification::centredLeft, true);
+    }
+
     // Name
     g.setColour (playing ? juce::Colours::black : Colours::text);
     g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
@@ -310,7 +324,20 @@ void SessionGrid::mouseDown (const juce::MouseEvent& e)
             if (e.mods.isPopupMenu())
             {
                 juce::PopupMenu m;
-                m.addItem ("Parar os clipes da faixa", [t = ts[h.track]] { Session::stopTrack (*t); });
+                auto t = ts[h.track];
+                m.addItem ("Parar os clipes da faixa", [t] { Session::stopTrack (*t); });
+                m.addSeparator();
+                auto& um = edit.getUndoManager();
+                juce::PopupMenu order, shuffle;
+                for (int loops : { 1, 2, 4 })
+                {
+                    const auto label = juce::String (loops) + (loops == 1 ? " vez cada" : " vezes cada");
+                    order.addItem (label, [t, loops, &um] { um.beginNewTransaction(); Session::playColumnInOrder (*t, loops); });
+                    shuffle.addItem (label, [t, loops, &um] { um.beginNewTransaction(); Session::playColumnShuffled (*t, loops); });
+                }
+                m.addSubMenu ("Tocar os clipes em sequência"_u, order);
+                m.addSubMenu ("Tocar os clipes em ordem aleatória"_u, shuffle);
+                m.addItem ("Tirar as ações seguintes dos clipes"_u, [t, &um] { um.beginNewTransaction(); Session::clearColumnFollow (*t); });
                 m.showMenuAsync ({});
             }
             break;
@@ -532,6 +559,7 @@ void SessionGrid::showSlotMenu (te::AudioTrack& track, int scene)
             if (r == 1) clip->setName (w->getTextEditorContents ("name"));
         }));
     });
+    m.addSubMenu ("Depois de tocar (ação seguinte)"_u, followMenu (*clip));
     m.addSeparator();
     m.addItem ("Apagar", [&st, clip]
     {
@@ -540,6 +568,68 @@ void SessionGrid::showSlotMenu (te::AudioTrack& track, int scene)
         clip->removeFromParent();
     });
     m.showMenuAsync ({});
+}
+
+juce::PopupMenu SessionGrid::followMenu (te::Clip& c)
+{
+    te::Clip::Ptr clip = &c;
+    auto& um = state.edit().getUndoManager();
+    const auto f = Session::getFollow (c);
+    auto apply = [clip, &um] (std::function<void (Session::Follow&)> change)
+    {
+        return [clip, &um, change]
+        {
+            auto nf = Session::getFollow (*clip);
+            change (nf);
+            um.beginNewTransaction();
+            Session::setFollow (*clip, nf);
+        };
+    };
+
+    const auto& choices = Session::getFollowChoices();
+    auto isGroup = [] (te::FollowAction a)
+    {
+        const auto n = te::toString (a);
+        return n.contains ("Group");
+    };
+
+    juce::PopupMenu m, groups;
+    m.addSectionHeader ("O que acontece depois");
+    for (auto& ch : choices)
+    {
+        auto item = apply ([a = ch.action] (Session::Follow& nf)
+        {
+            nf.action = a;
+            if (a == te::FollowAction::none) nf = {};
+        });
+        if (isGroup (ch.action)) groups.addItem (ch.name, true, f.action == ch.action, item);
+        else                     m.addItem (ch.name, true, f.action == ch.action, item);
+    }
+    m.addSubMenu ("Grupos (clipes sem slot vazio entre eles)", groups);
+
+    m.addSeparator();
+    m.addSectionHeader ("Quando");
+    for (int loops : { 1, 2, 4, 8 })
+        m.addItem ("Depois de " + juce::String (loops) + (loops == 1 ? " loop" : " loops"), f.isOn(), f.isOn() && f.inLoops && std::abs (f.amount - loops) < 1.0e-6,
+                   apply ([loops] (Session::Follow& nf) { nf.inLoops = true; nf.amount = loops; }));
+    for (int bars : { 1, 2, 4, 8 })
+        m.addItem ("Depois de " + juce::String (bars) + (bars == 1 ? " compasso" : " compassos"), f.isOn(), f.isOn() && ! f.inLoops && std::abs (f.amount - bars) < 1.0e-6,
+                   apply ([bars] (Session::Follow& nf) { nf.inLoops = false; nf.amount = bars; }));
+
+    m.addSeparator();
+    juce::PopupMenu other, chance;
+    for (auto& ch : choices)
+        if (ch.action != te::FollowAction::none)
+            other.addItem (ch.name, f.isOn(), f.other == ch.action && f.chance < 0.999,
+                           apply ([a = ch.action] (Session::Follow& nf) { nf.other = a; if (nf.chance >= 0.999) nf.chance = 0.5; }));
+    for (int pct : { 75, 50, 25 })
+        chance.addItem (juce::String (pct) + "% a primeira, " + juce::String (100 - pct) + "% a segunda", f.isOn() && f.other != te::FollowAction::none,
+                        f.other != te::FollowAction::none && std::abs (f.chance * 100.0 - pct) < 0.5,
+                        apply ([pct] (Session::Follow& nf) { nf.chance = pct / 100.0; }));
+    m.addSubMenu ("Às vezes outra ação (sorteio)"_u, other, f.isOn());
+    m.addSubMenu ("Chance", chance, f.isOn() && f.other != te::FollowAction::none && f.chance < 0.999);
+    m.addItem ("Sempre a primeira", f.isOn() && f.chance < 0.999, false, apply ([] (Session::Follow& nf) { nf.other = te::FollowAction::none; nf.chance = 1.0; }));
+    return m;
 }
 
 void SessionGrid::showSceneMenu (int scene)

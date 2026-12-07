@@ -48,5 +48,18 @@ namespace imp
 
         /** Moves notes towards the (swung) grid. */
         void quantise (te::MidiClip&, const QuantiseOptions&, juce::UndoManager*);
+
+        //==============================================================================
+        /** Notes of other tracks that sound together with a clip, shown faintly in the
+            piano roll. Beats are content beats of the clip being edited. */
+        struct GhostNote { double start, length; int pitch; juce::Colour colour; te::EditItemID track; };
+
+        /** Arrangement clip: the MIDI clips of the given tracks (all others when empty) that
+            overlap it in time. Session clip: the clips in the same scene, looped to the
+            clip's length. Up to `lengthBeats` of content. */
+        std::vector<GhostNote> getGhostNotes (te::MidiClip&, const juce::Array<te::EditItemID>& tracks, double lengthBeats);
+
+        /** Tracks that have MIDI clips (other than the clip's own track). */
+        juce::Array<te::AudioTrack*> getGhostSourceTracks (te::MidiClip&);
     }
 }

@@ -6,7 +6,9 @@ namespace imp
     namespace te = tracktion;
 
     /** What Imp's own synths share: voices with an amp envelope, the sustain pedal, pitch
-        bend, and a mono mode with glide. A synth only renders its voices. */
+        bend, a mono mode with glide, and MPE (each note on its own channel with its own bend,
+        pressure and timbre; on when the state's "mpe" property is set). A synth only renders
+        its voices. */
     class ImpSynth : public te::Plugin
     {
     public:
@@ -26,10 +28,12 @@ namespace imp
 
         static constexpr int maxVoices = 16;
         static constexpr double bendSemitones = 2.0;
+        static constexpr double mpeBendSemitones = 48.0;   ///< member channels (MPE default)
 
         struct Voice
         {
             int note = -1;
+            int channel = 1;
             float velocity = 0.0f;
             bool held = false;
             bool sustained = false;      // key up while the sustain pedal is down
@@ -43,6 +47,9 @@ namespace imp
 
         /** Number of voices sounding (for tests and meters). */
         int getNumActiveVoices() const;
+
+        /** MPE: notes on channels 2-16 bend (48 semitones), press and slide on their own. */
+        juce::CachedValue<bool> mpe;
 
     protected:
         /** Subclasses lock this while swapping tables or sounds the audio thread reads. */
@@ -66,19 +73,29 @@ namespace imp
         {
             if (v.semis < v.target)      v.semis = std::min (v.target, v.semis + v.glideStep);
             else if (v.semis > v.target) v.semis = std::max (v.target, v.semis - v.glideStep);
-            return v.semis + bend;
+            return v.semis + bend + (mpeOn ? chanBend[v.channel] : 0.0);
         }
+
+        /** MPE pressure (0..1) and timbre (CC74, 0..1, centre 0.5) of a voice's channel;
+            0 and 0.5 when MPE is off. */
+        float getPressure (const Voice& v) const noexcept  { return mpeOn ? chanPressure[v.channel] : 0.0f; }
+        float getTimbre (const Voice& v) const noexcept    { return mpeOn ? chanTimbre[v.channel] : 0.5f; }
+        bool isMPEActive() const noexcept                  { return mpeOn; }
 
     private:
         juce::Array<int> heldNotes;    // mono: keys still down, newest last
         juce::uint32 voiceCounter = 0;
         double bend = 0.0;             // semitones
         bool pedalDown = false;
+        bool mpeOn = false;            // read once per block from mpe
+        double chanBend[17] {};
+        float chanPressure[17] {}, chanTimbre[17] {};
 
         void glideTo (Voice&, int note);
+        void resetChannels();
 
-        void startNote (int note, float velocity);
-        void stopNote (int note);
+        void startNote (int note, float velocity, int channel);
+        void stopNote (int note, int channel);
         void releaseSustained();
         void allNotesOff();
         void render (juce::AudioBuffer<float>&, int start, int num);

@@ -53,6 +53,7 @@ namespace imp
         void paintStopRow (juce::Graphics&);
 
         void showSlotMenu (te::AudioTrack&, int scene);
+        juce::PopupMenu followMenu (te::Clip&);
         void showSceneMenu (int scene);
         void renameScene (int scene);
         void dropFiles (const juce::StringArray&, juce::Point<int>);

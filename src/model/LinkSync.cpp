@@ -26,6 +26,9 @@ void LinkSync::attach()
     link.setTempoConstraint ({ 20.0, 300.0 });   // the same range as the tempo box
     if (enabled)
     {
+        if (tempoToRejoin)
+            link.requestTempoChange (*tempoToRejoin);
+        tempoToRejoin.reset();
         link.setEnabled (true);
         link.enableStartStopSync (startStopSync);
     }
@@ -35,6 +38,8 @@ void LinkSync::detach()
 {
     if (auto link = getLink())
     {
+        if (enabled && link->isConnected())
+            tempoToRejoin = link->getSessionTempo();
         link->removeListener (this);
         link->setEnabled (false);
     }
@@ -42,7 +47,15 @@ void LinkSync::detach()
 }
 
 void LinkSync::editAboutToChange()   { detach(); }
-void LinkSync::editChanged()         { detach(); attach(); if (onChange) onChange(); }
+void LinkSync::editChanged()
+{
+    // Without editAboutToChange the old Edit (and its Link) is already gone: just forget it
+    if (edit != &project.getEdit())
+        edit = nullptr;
+    detach();
+    attach();
+    if (onChange) onChange();
+}
 
 bool LinkSync::isEnabled() const
 {

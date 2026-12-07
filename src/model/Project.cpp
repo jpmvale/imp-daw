@@ -2,6 +2,7 @@
 #include "model/WavetableSynth.h"
 #include "model/GranularSynth.h"
 #include "model/PadController.h"
+#include "model/NoteExpression.h"
 #include "model/Session.h"
 #include "model/AudioClips.h"
 #include "model/Exporter.h"
@@ -83,6 +84,11 @@ struct Project::RecordingListener : public te::TransportControl::Listener
                             const juce::ReferenceCountedArray<te::Clip>& clips) override
     {
         Takes::selectLastTakes (clips);
+        // MPE recordings: the track's synths follow each note's bend, pressure and slide
+        for (auto c : clips)
+            if (auto mc = dynamic_cast<te::MidiClip*> (c); mc != nullptr && mc->getMPEMode())
+                if (auto t = dynamic_cast<te::AudioTrack*> (mc->getTrack()))
+                    NoteExpression::syncTrack (*t);
     }
 };
 
@@ -202,6 +208,7 @@ void Project::prepareEdit()
         midiIn->setMonitorMode (te::InputDevice::MonitorMode::on);
         midiIn->setEnabled (true);
     }
+    NoteExpression::applyRecordingMode (engine);
 
     // The master fader is unity at 0 dB: Tracktion's default pan law would take 3 dB off after
     // the limiter, so the file would never match the loudness meter or the limiter's ceiling
@@ -1004,6 +1011,22 @@ juce::File Project::getAudioFolder() const
 
 te::MidiClip* Project::importMidi (te::AudioTrack& track, const juce::File& f, te::BeatPosition start)
 {
+    // MPE files keep each note's bend, pressure and slide
+    if (auto mpe = NoteExpression::readMPEFile (f))
+    {
+        double last = 0.0;
+        for (auto n : mpe->getNotes())
+            last = std::max (last, n->getEndBeat().inBeats());
+        auto clip = addMidiClip (track, start, te::BeatDuration::fromBeats (std::max (4.0, std::ceil (last / 4.0 - 1.0e-6) * 4.0)));
+        if (clip == nullptr)
+            return nullptr;
+        clip->setName (f.getFileNameWithoutExtension());
+        for (auto n : mpe->getNotes())
+            clip->getSequence().state.addChild (n->state.createCopy(), -1, nullptr);
+        NoteExpression::setClipMPE (*clip, true, nullptr);
+        return clip;
+    }
+
     juce::FileInputStream in (f);
     juce::MidiFile mf;
     if (! in.openedOk() || ! mf.readFrom (in) || mf.getTimeFormat() <= 0)
@@ -1530,6 +1553,7 @@ void Project::refreshMidiInputs()
         midiIn->setMonitorMode (te::InputDevice::MonitorMode::on);
         midiIn->setEnabled (true);
     }
+    NoteExpression::applyRecordingMode (engine);
     applyLoopRecordMode();
     edit->getTransport().ensureContextAllocated();
     routeMidiInputsTo (getMidiTargetTrack());
