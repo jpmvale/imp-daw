@@ -1,5 +1,6 @@
 #include "ui/MainComponent.h"
 #include "model/Surround.h"
+#include "model/AtmosExport.h"
 #include "ui/PitchEditorView.h"
 #include "ui/MasterView.h"
 #include "ui/NotationView.h"
@@ -536,6 +537,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         m.addSeparator();
         item ("Exportar (áudio, stems ou MIDI)..."_u, shortcuts.describe ("export"), [this] { exportAudio (false); });
         item ("Exportar só o trecho do loop..."_u, {}, [this] { exportAudio (true); });
+        item ("Exportar master Dolby Atmos (ADM BWF)...", {}, [this] { exportAtmos(); }, Surround::isOn (project.getEdit()));
         item ("Importar áudio ou MIDI..."_u, {}, [this] { importAudio(); });
         item ("Importar partitura (MusicXML)...", {}, [this] { NotationView::chooseScoreToImport (*state, chooser); });
         m.addSeparator();
@@ -873,6 +875,49 @@ void MainComponent::runExport (Export::Settings s)
         auto opts = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::InfoIcon, "Imp", message,
                                                                    "OK", "Mostrar na pasta", this);
         juce::AlertWindow::showAsync (opts, [reveal] (int r2) { if (r2 == 0) reveal.revealToUser(); });
+    });
+}
+
+void MainComponent::exportAtmos()
+{
+    if (! Surround::isOn (project.getEdit()))
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Imp",
+            "O master Dolby Atmos usa a posição de cada faixa na sala. Escolha um formato surround na aba Master primeiro "
+            "(de preferência Imersivo 7.1.4) e posicione as faixas no cartão Surround."_u);
+        return;
+    }
+
+    auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
+    chooser = std::make_shared<juce::FileChooser> ("Exportar master Dolby Atmos (ADM BWF)", dir.getChildFile (project.getName() + " - Atmos.wav"), "*.wav");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this] (const juce::FileChooser& fc)
+    {
+        auto f = fc.getResult();
+        if (f == juce::File()) return;
+        auto dest = f.withFileExtension (".wav");
+
+        Atmos::Report report;
+        auto r = Atmos::exportMaster (project, dest, &report);
+        if (r.failed())
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Imp", r.getErrorMessage());
+            return;
+        }
+
+        auto message = "Master Atmos exportado para "_u + dest.getFullPathName() + "\n\n"
+                     + juce::String (report.numTracks) + (report.numTracks == 1 ? " faixa virou " : " faixas viraram ")
+                     + juce::String (report.numObjects) + (report.numObjects == 1 ? " objeto" : " objetos")
+                     + " com a posição de cada uma na sala (ADM BWF, 48 kHz, 24 bits). Abra no Dolby Atmos Renderer "
+                       "ou envie para uma distribuidora que aceite Atmos."_u;
+        if (report.lfeLeftOut)
+            message << "\n\n" << "O envio para o LFE (subwoofer) não vai para o master: objetos não levam LFE. "
+                                   "O grave continua no som das faixas."_u;
+        if (! report.skipped.isEmpty())
+            message << "\n\n" << "Ficaram de fora (o Atmos aceita até 118 objetos): "_u << report.skipped.joinIntoString (", ");
+        auto opts = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::InfoIcon, "Imp", message,
+                                                                   "OK", "Mostrar na pasta", this);
+        juce::AlertWindow::showAsync (opts, [dest] (int r2) { if (r2 == 0) dest.revealToUser(); });
     });
 }
 

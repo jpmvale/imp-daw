@@ -220,6 +220,28 @@ static juce::Result renderSpec (te::Edit& edit, const te::RenderSpecification& s
     return juce::Result::ok();
 }
 
+/** Muted audio clips are taken out of a render: Tracktion's stretch reader reads ahead
+    before it gets the clip's gain, so a muted clip would still leak its first ~150 ms. */
+struct DisableMuted
+{
+    juce::Array<te::Clip::Ptr> clips;
+    explicit DisableMuted (te::Edit& e)
+    {
+        for (auto t : te::getAudioTracks (e))
+            for (auto c : t->getClips())
+                if (auto a = dynamic_cast<te::AudioClipBase*> (c); a != nullptr && a->isMuted() && ! a->disabled.get())
+                {
+                    a->disabled.setValue (true, nullptr);
+                    clips.add (a);
+                }
+    }
+    ~DisableMuted()
+    {
+        for (auto c : clips)
+            c->disabled.setValue (false, nullptr);
+    }
+};
+
 static juce::String stemFileName (int index, te::Track& t, const juce::String& ext)
 {
     auto name = juce::File::createLegalFileName (t.getName()).trim();
@@ -350,27 +372,7 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
         ~RestoreChanged() { if (! was) e.resetChangedStatus(); }   // stems mute tracks for a moment
     } restoreChanged { edit, wasChanged };
 
-    // Muted audio clips are taken out of the render: Tracktion's stretch reader reads ahead
-    // before it gets the clip's gain, so a muted clip would still leak its first ~150 ms
-    struct DisableMuted
-    {
-        juce::Array<te::Clip::Ptr> clips;
-        explicit DisableMuted (te::Edit& e)
-        {
-            for (auto t : te::getAudioTracks (e))
-                for (auto c : t->getClips())
-                    if (auto a = dynamic_cast<te::AudioClipBase*> (c); a != nullptr && a->isMuted() && ! a->disabled.get())
-                    {
-                        a->disabled.setValue (true, nullptr);
-                        clips.add (a);
-                    }
-        }
-        ~DisableMuted()
-        {
-            for (auto c : clips)
-                c->disabled.setValue (false, nullptr);
-        }
-    } disableMuted { edit };
+    DisableMuted disableMuted { edit };
 
     if (! AudioClips::waitUntilPlayable (edit))
         return juce::Result::fail (tr ("Algum clipe de áudio ainda está sendo preparado. Tente de novo em instantes."));
@@ -553,6 +555,29 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
     }
 
     return juce::Result::ok();
+}
+
+juce::Result renderTrack (Project& project, te::AudioTrack& track, te::TimeRange range, double sampleRate, const juce::File& dest)
+{
+    auto& edit = project.getEdit();
+    edit.getTransport().stop (false, true);
+    DisableMuted disableMuted { edit };
+    if (! AudioClips::waitUntilPlayable (edit))
+        return juce::Result::fail (tr ("Algum clipe de áudio ainda está sendo preparado. Tente de novo em instantes."));
+
+    te::RenderSpecification spec;
+    spec.format = te::RenderFormat::wav;
+    spec.time = range;
+    spec.sampleRate = sampleRate;
+    spec.bitDepth = 32;
+    spec.channelLayout = "stereo";
+    spec.includeTails = false;
+    spec.usePlugins = true;
+    spec.useMasterPlugins = false;
+    spec.tracks = { track.itemID };
+    spec.includeSourceTracks = true;   // a return needs the tracks sending to it
+    spec.destination = dest;
+    return renderSpec (edit, spec, track.getName());
 }
 
 juce::Result renderToBuffer (Project& project, bool loopOnly, bool masterPlugins, juce::AudioBuffer<float>& dest, double& sampleRate)

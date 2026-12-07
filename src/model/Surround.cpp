@@ -431,6 +431,8 @@ int SurroundPanner::getNumOutputChannelsGivenInputs (int numInputChannels)
     if (juce::MessageManager::existsAndIsCurrentThread())
         setFormat (Surround::getFormat (edit));
     const auto f = getFormat();
+    if (bypassedForObjects.load())
+        return numInputChannels;
     return f == Surround::Format::stereo ? numInputChannels : std::max (numInputChannels, Surround::getNumChannels (f));
 }
 
@@ -470,7 +472,7 @@ void SurroundPanner::applyToBuffer (const te::PluginRenderContext& fc)
     auto& buffer = *fc.destBuffer;
     const int n = std::min (buffer.getNumChannels(), Surround::maxChannels);
     const auto f = Surround::formatForChannels (n);
-    if (f == Surround::Format::stereo || fc.bufferNumSamples <= 0)
+    if (f == Surround::Format::stereo || fc.bufferNumSamples <= 0 || bypassedForObjects.load())
         return;
 
     float leftX, rightX;

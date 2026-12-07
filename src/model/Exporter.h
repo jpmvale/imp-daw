@@ -58,6 +58,10 @@ namespace imp
         juce::Result render (Project&, const juce::File& dest, const Settings&, juce::Array<juce::File>* written = nullptr,
                              float* finalLufs = nullptr);
 
+        /** One track (a return with the tracks sending to it) as a 32-bit float stereo WAV, before
+            the master bus, over exactly that time range. */
+        juce::Result renderTrack (Project&, te::AudioTrack&, te::TimeRange, double sampleRate, const juce::File& dest);
+
         /** The full mix (or the loop) as audio, for analysis. */
         juce::Result renderToBuffer (Project&, bool loopOnly, bool masterPlugins, juce::AudioBuffer<float>&, double& sampleRate);
     }

@@ -113,6 +113,9 @@ namespace imp
         void setFormat (Surround::Format f)                 { format.store ((int) f); }
         Surround::Format getFormat() const                  { return (Surround::Format) format.load(); }
 
+        /** While the Atmos master renders the track as objects, the panner steps aside. */
+        void setBypassedForObjects (bool b)                 { bypassedForObjects.store (b); }
+
         /** Where the left and right inputs land, for the room view. */
         void getSourcePositions (float& leftX, float& rightX) const;
 
@@ -121,6 +124,7 @@ namespace imp
 
     private:
         std::atomic<int> format { (int) Surround::Format::stereo };
+        std::atomic<bool> bypassedForObjects { false };
         float lastLeft[Surround::maxChannels] {}, lastRight[Surround::maxChannels] {};
         bool hasLast = false;
         int lastNumChannels = 0;

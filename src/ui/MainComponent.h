@@ -45,6 +45,7 @@ namespace imp
         void saveProject (std::function<void (bool)> done = nullptr);
         void saveProjectAs (std::function<void (bool)> done = nullptr);
         void exportAudio (bool loopOnly);
+        void exportAtmos();
         void runExport (Export::Settings);
         void showAudioSettings();
         void showPluginScanner();

@@ -128,6 +128,7 @@ set(CORE_SOURCES
     src/model/Racks.cpp
     src/model/Modulation.cpp
     src/model/Surround.cpp
+    src/model/AtmosExport.cpp
 )
 
 set(UI_SOURCES

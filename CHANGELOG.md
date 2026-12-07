@@ -32,6 +32,7 @@
 - **Ouvir em fones (binaural), estéreo ou uma saída por caixa**; a sala do Master acende cada caixa com o nível dela.
 - **Loudness, limiter e Masterizar** em todas as caixas.
 - **Exportar** com um canal por caixa (WAV com máscara de canais; FLAC até 7.1), ou em estéreo ou fones. Stems também.
+- **Master Dolby Atmos (ADM BWF)**: cada faixa vira objetos de áudio com a posição (e o movimento automatizado) da sala, num BW64 de 48 kHz/24 bits com metadados ADM e chna, no perfil Atmos Master da Dolby.
 
 ### Sons
 - **Wavetable**: sintetizador de tabelas de onda com dois osciladores, 8 tabelas do Imp (ou qualquer WAV de wavetable), uníssono de até 7 vozes, filtro com envelope, LFO na posição da tabela e 9 presets. Sem aliasing nas notas agudas.

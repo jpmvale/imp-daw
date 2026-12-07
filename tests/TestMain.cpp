@@ -40,6 +40,7 @@
 #include "model/MusicXml.h"
 #include "model/Racks.h"
 #include "model/Surround.h"
+#include "model/AtmosExport.h"
 #include "model/SamplerInstrument.h"
 #include "model/Modulation.h"
 
@@ -5425,6 +5426,198 @@ namespace
         tmp.deleteRecursively();
     }
 
+    /** The Dolby Atmos master: ADM BWF with one object per track side, read back. */
+    void testAtmos (te::Engine& engine)
+    {
+        std::cout << "Master Dolby Atmos (ADM BWF)" << std::endl;
+        namespace S = imp::Surround;
+        namespace A = imp::Atmos;
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-atmos-tests");
+        tmp.deleteRecursively();
+        tmp.createDirectory();
+
+        check (A::formatTime (3725.123456) == "01:02:05.12346" && A::formatTime (0.0) == "00:00:00.00000", "tempo no formato do BS.2076");
+        {
+            const auto chna = A::buildChna (2);
+            const auto* b = static_cast<const unsigned char*> (chna.getData());
+            check (chna.getSize() == 4 + 2 * 40 && b[0] == 2 && b[2] == 2 && b[4] == 1
+                   && juce::String (reinterpret_cast<const char*> (b + 6), 12) == "ATU_00000001"
+                   && juce::String (reinterpret_cast<const char*> (b + 18), 14) == "AT_0003100b_01"
+                   && juce::String (reinterpret_cast<const char*> (b + 32), 11) == "AP_0003100b"
+                   && b[44] == 2, "chunk chna: 40 bytes por faixa");
+        }
+
+        imp::Project p (engine);
+        p.createNew (false);
+        p.setBpm (120.0);
+        // A: an A4 in the first 2 s; B: an E5 from 2 s to 4 s
+        auto a = p.addWavetableTrack (0, "Lead");
+        auto b = p.addWavetableTrack (0, "Pad");
+        if (a == nullptr || b == nullptr) { check (false, "faixas"); return; }
+        for (auto t : { a, b })
+            if (auto w = t->pluginList.findFirstPluginOfType<imp::WavetableSynth>()) { w->applyPreset (0); w->set ("posA", 0.0f); }
+        if (auto c = p.addMidiClip (*a, te::BeatPosition(), te::BeatDuration::fromBeats (4.0)))
+            c->getSequence().addNote (69, te::BeatPosition(), te::BeatDuration::fromBeats (4.0), 100, 0, nullptr);
+        if (auto c = p.addMidiClip (*b, te::BeatPosition::fromBeats (4.0), te::BeatDuration::fromBeats (4.0)))
+            c->getSequence().addNote (76, te::BeatPosition(), te::BeatDuration::fromBeats (4.0), 100, 0, nullptr);
+
+        auto masterFile = tmp.getChildFile ("master.wav");
+        check (A::exportMaster (p, masterFile).failed(), "em estereo o master Atmos pede um formato surround");
+
+        // The stereo mix as reference, at the master's 48 kHz
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        auto readAll = [&fm] (const juce::File& f, juce::AudioBuffer<float>& buf, double& rate)
+        {
+            std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
+            if (r == nullptr) return false;
+            rate = r->sampleRate;
+            buf.setSize ((int) r->numChannels, (int) r->lengthInSamples);
+            r->read (&buf, 0, buf.getNumSamples(), 0, true, true);
+            return true;
+        };
+        auto rmsDb = [] (const juce::AudioBuffer<float>& buf, int ch, double rate, double from, double to)
+        {
+            const int s0 = juce::jlimit (0, buf.getNumSamples(), (int) (from * rate)), s1 = juce::jlimit (0, buf.getNumSamples(), (int) (to * rate));
+            return ch < buf.getNumChannels() && s1 > s0 ? juce::Decibels::gainToDecibels (buf.getRMSLevel (ch, s0, s1 - s0), -200.0f) : -200.0f;
+        };
+        juce::AudioBuffer<float> ref, out;
+        double rate = 0.0;
+        imp::Export::Settings wav;
+        wav.sampleRate = 48000.0;
+        const bool refOk = imp::Export::render (p, tmp.getChildFile ("ref.wav"), wav).wasOk() && readAll (tmp.getChildFile ("ref.wav"), ref, rate);
+        check (refOk, "referencia estereo");
+        const float refA = rmsDb (ref, 0, rate, 0.3, 1.7), refB = rmsDb (ref, 0, rate, 2.3, 3.7);
+
+        // In 7.1.4: A narrowed to a point up front left on the ceiling; B half width, sweeping
+        // from left to right over the first 2 s, with some size and a send to the LFE
+        S::setFormat (p, S::Format::s7_1_4);
+        auto pa = S::getPanner (*a), pb = S::getPanner (*b);
+        if (pa == nullptr || pb == nullptr) { check (false, "panners"); return; }
+        pa->widthParam->setParameter (0.0f, juce::sendNotification);
+        pa->xParam->setParameter (-1.0f, juce::sendNotification);
+        pa->zParam->setParameter (1.0f, juce::sendNotification);
+        pb->widthParam->setParameter (0.25f, juce::sendNotification);
+        pb->sizeParam->setParameter (0.3f, juce::sendNotification);
+        imp::Automation::addPoint (*pb->xParam, 0.0, -0.5f, nullptr);
+        imp::Automation::addPoint (*pb->xParam, 4.0, 0.5f, nullptr);
+        auto file = tmp.getChildFile ("atmos.impdaw");
+        check (p.saveAs (file).wasOk(), "salvar");
+
+        A::Report report;
+        auto result = A::exportMaster (p, masterFile, &report);
+        check (result.wasOk() && report.numObjects == 3 && report.numTracks == 2 && ! report.lfeLeftOut && report.skipped.isEmpty(),
+               "master Atmos: 2 faixas viram 3 objetos " + result.getErrorMessage());
+        check (! p.getEdit().hasChangedSinceSaved() && pa->getNumOutputChannelsGivenInputs (2) == 12, "exportar nao muda o projeto e o panner volta");
+
+        A::Contents c;
+        check (A::read (masterFile, c).wasOk() && ! c.isBw64 && c.numChannels == 3 && c.sampleRate == 48000.0 && c.bitsPerSample == 24,
+               "BWF de 48 kHz, 24 bits, um canal por objeto");
+        const double length = (double) c.numFrames / 48000.0;
+        check (length > 4.0 && length < 14.5, "dura a musica e a cauda (" + juce::String (length, 2) + " s)");
+        check (c.chna.size() == 3 && c.chna[0].track == 1 && c.chna[0].uid == "ATU_00000001" && c.chna[0].trackFormat == "AT_0003100b_01"
+               && c.chna[0].packFormat == "AP_0003100b" && c.chna[2].track == 3 && c.chna[2].packFormat == "AP_0003100d",
+               "chna liga cada canal ao seu objeto");
+
+        // The XML: every reference points to something that exists
+        auto xml = juce::XmlDocument::parse (c.axml);
+        check (xml != nullptr && xml->hasTagName ("ebuCoreMain"), "axml e XML valido");
+        if (xml != nullptr)
+        {
+            juce::StringArray ids, refs;
+            std::map<juce::String, int> count;
+            std::function<void (const juce::XmlElement&)> walk = [&] (const juce::XmlElement& e)
+            {
+                ++count[e.getTagName()];
+                for (int i = 0; i < e.getNumAttributes(); ++i)
+                    if (e.getAttributeName (i).endsWith ("ID") || e.getAttributeName (i) == "UID")
+                        ids.add (e.getAttributeValue (i));
+                if (e.getTagName().endsWith ("IDRef"))
+                    refs.add (e.getAllSubText().trim());
+                for (auto* child : e.getChildIterator())
+                    walk (*child);
+            };
+            walk (*xml);
+            bool resolved = ! refs.isEmpty();
+            for (auto& r : refs)
+                resolved = resolved && ids.contains (r);
+            check (resolved, "todas as " + juce::String (refs.size()) + " referencias do ADM existem");
+            check (count["audioProgramme"] == 1 && count["audioContent"] == 2 && count["audioObject"] == 3 && count["audioPackFormat"] == 3
+                   && count["audioChannelFormat"] == 3 && count["audioTrackUID"] == 3, "1 programa, 2 conteudos, 3 objetos");
+            for (auto& uid : { "ATU_00000001", "ATU_00000003" })
+                check (ids.contains (uid), juce::String ("UID ") + uid + " do chna esta no XML");
+
+            auto channelFormat = [&] (int i)
+            {
+                for (auto* e : xml->getChildByName ("coreMetadata")->getChildByName ("format")->getChildByName ("audioFormatExtended")->getChildIterator())
+                    if (e->hasTagName ("audioChannelFormat") && i-- == 0)
+                        return e;
+                return (juce::XmlElement*) nullptr;
+            };
+            auto position = [] (juce::XmlElement* block, const juce::String& axis)
+            {
+                for (auto* e : block->getChildWithTagNameIterator ("position"))
+                    if (e->getStringAttribute ("coordinate") == axis)
+                        return (float) e->getAllSubText().getDoubleValue();
+                return -100.0f;
+            };
+            auto blocks = [] (juce::XmlElement* cf)
+            {
+                juce::Array<juce::XmlElement*> list;
+                if (cf != nullptr)
+                    for (auto* e : cf->getChildWithTagNameIterator ("audioBlockFormat"))
+                        list.add (e);
+                return list;
+            };
+            auto lead = blocks (channelFormat (0)), padLeft = blocks (channelFormat (1)), padRight = blocks (channelFormat (2));
+            check (lead.size() == 1 && position (lead[0], "X") == -1.0f && position (lead[0], "Y") == 1.0f && position (lead[0], "Z") == 1.0f
+                   && lead[0]->getChildByName ("width") == nullptr && lead[0]->getChildByName ("cartesian")->getAllSubText() == "1",
+                   "faixa parada e estreita: 1 objeto, 1 bloco, no teto a frente esquerda");
+            auto seconds = [] (juce::XmlElement* e, const char* attr)
+            {
+                auto t = juce::StringArray::fromTokens (e->getStringAttribute (attr), ":", {});
+                return t.size() == 3 ? t[0].getDoubleValue() * 3600.0 + t[1].getDoubleValue() * 60.0 + t[2].getDoubleValue() : -1.0;
+            };
+            bool contiguous = ! padLeft.isEmpty();
+            double at = 0.0;
+            for (auto* e : padLeft)
+            {
+                contiguous = contiguous && std::abs (seconds (e, "rtime") - at) < 2.0e-5;
+                at = seconds (e, "rtime") + seconds (e, "duration");
+            }
+            check (contiguous && std::abs (at - length) < 2.0e-4, "blocos em sequencia, cobrindo o arquivo todo");
+            check (padLeft.size() > 150 && padLeft.size() < 230 && seconds (padLeft[1], "rtime") < 0.0201,
+                   "posicao a cada 10 ms enquanto se move (" + juce::String (padLeft.size()) + " blocos)");
+            check (std::abs (position (padLeft[0], "X") + 0.75f) < 0.01f && std::abs (position (padRight[0], "X") + 0.25f) < 0.01f
+                   && std::abs (position (padLeft.getLast(), "X") - 0.25f) < 0.01f && std::abs (position (padRight.getLast(), "X") - 0.75f) < 0.01f,
+                   "esquerdo e direito da faixa seguem a automacao");
+            check (std::abs (padLeft[0]->getChildByName ("width")->getAllSubText().getFloatValue() - 0.3f) < 0.001f
+                   && padLeft[0]->getChildByName ("depth") != nullptr && padLeft[0]->getChildByName ("height") != nullptr,
+                   "tamanho vira width, depth e height iguais");
+            check (padLeft[0]->getChildByName ("jumpPosition")->getStringAttribute ("interpolationLength") == "0"
+                   && padLeft[1]->getChildByName ("jumpPosition")->getDoubleAttribute ("interpolationLength") > 0.005,
+                   "jumpPosition: comeca no lugar, depois desliza 250 amostras");
+        }
+
+        // The audio: JUCE (like any WAV reader) opens it; each object carries its track
+        check (readAll (masterFile, out, rate) && out.getNumChannels() == 3 && rate == 48000.0, "o arquivo abre como WAV comum");
+        const float leadIn = rmsDb (out, 0, rate, 0.3, 1.7), leadOut = rmsDb (out, 0, rate, 2.3, 3.7);
+        const float padIn = rmsDb (out, 1, rate, 2.3, 3.7), padOut = rmsDb (out, 1, rate, 0.3, 1.7);
+        check (std::abs (leadIn - (refA + 3.0f)) < 0.5f && leadOut < -80.0f,
+               "objeto do lead: a faixa somada em mono (" + juce::String (leadIn - refA, 2) + " dB sobre um lado)");
+        check (std::abs (padIn - refB) < 0.5f && std::abs (rmsDb (out, 2, rate, 2.3, 3.7) - refB) < 0.5f && padOut < -80.0f,
+               "objetos do pad: esquerdo e direito como no estereo (" + juce::String (padIn - refB, 2) + " dB)");
+
+        // A send to the LFE can't go in objects: the report says so
+        pb->lfeParam->setParameter (0.5f, juce::sendNotification);
+        check (A::exportMaster (p, tmp.getChildFile ("lfe"), &report).wasOk()
+               && report.lfeLeftOut && tmp.getChildFile ("lfe.wav").existsAsFile(), "avisa quando o LFE fica de fora");
+
+        pa = nullptr;
+        pb = nullptr;
+        tmp.deleteRecursively();
+    }
+
 }
 
 int main()
@@ -5475,6 +5668,8 @@ int main()
             testRacks (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "surround")
             testSurround (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "atmos")
+            testAtmos (engine);
         else
         {
             runTests (engine);
@@ -5487,6 +5682,7 @@ int main()
             testNotation (engine);
             testRacks (engine);
             testSurround (engine);
+            testAtmos (engine);
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;
