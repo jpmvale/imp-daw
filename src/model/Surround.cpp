@@ -277,12 +277,22 @@ void setMonitor (te::Edit& e, Monitor m)
         mon->setMode (m);
 }
 
+/** Last of the plugins: right after the last PLUGIN sibling. A track also holds clips, output
+    devices and LFOs, which Tracktion keeps after the plugins (it re-sorts them, undoably, so
+    moving past them would mark a freshly opened project as changed). */
 static void moveToEnd (te::Plugin& p, juce::UndoManager* um)
 {
     auto parent = p.state.getParent();
     const int index = parent.indexOf (p.state);
-    if (index >= 0 && index != parent.getNumChildren() - 1)
-        parent.moveChild (index, parent.getNumChildren() - 1, um);
+    int lastPlugin = -1;
+    for (int i = parent.getNumChildren(); --i >= 0;)
+        if (parent.getChild (i).hasType (te::IDs::PLUGIN))
+        {
+            lastPlugin = i;
+            break;
+        }
+    if (index >= 0 && lastPlugin >= 0 && index != lastPlugin)
+        parent.moveChild (index, lastPlugin, um);
 }
 
 void prepare (Project& project)
