@@ -79,7 +79,16 @@ jobs:
             sleep 2
             IMP_TEST_AUDIO=JACK ./build/ImpTests_artefacts/Release/ImpTests
           else
-            ./build/ImpTests_artefacts/Release/ImpTests
+            # On a crash, print macOS's crash report (with the stack of every thread)
+            ./build/ImpTests_artefacts/Release/ImpTests || {
+              code=$?
+              if [ $code -ge 128 ]; then
+                sleep 15
+                report=$(ls -t ~/Library/Logs/DiagnosticReports/ImpTests* /Library/Logs/DiagnosticReports/ImpTests* 2>/dev/null | head -1)
+                if [ -n "$report" ]; then echo "Crash report: $report"; head -c 200000 "$report"; else echo "No crash report found"; fi
+              fi
+              exit $code
+            }
           fi
 
       - name: Package (macOS)
