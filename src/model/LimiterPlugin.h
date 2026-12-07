@@ -28,7 +28,7 @@ namespace imp
         void deinitialise() override {}
         void reset() override;
         double getLatencySeconds() override                 { return lookaheadSeconds; }
-        int getNumOutputChannelsGivenInputs (int numInputChannels) override  { return juce::jmin (numInputChannels, 2); }
+        int getNumOutputChannelsGivenInputs (int numInputChannels) override  { return numInputChannels; }   // linked over every channel (surround too)
         BusLayout getBusses() const override                { return BusLayout::singleStereoInOut(); }
         void applyToBuffer (const te::PluginRenderContext&) override;
         void restorePluginStateFromValueTree (const juce::ValueTree&) override;
@@ -43,7 +43,8 @@ namespace imp
 
     private:
         int lookahead = 1;
-        std::vector<float> delay[2];
+        static constexpr int maxChannels = 16;
+        std::vector<float> delay[maxChannels];
         std::vector<float> wanted;      // gain each recent sample needs, 2 x lookahead long
         std::vector<double> smoothing;  // last lookahead gains, for the moving average
         int delayPos = 0, wantedPos = 0, smoothPos = 0;

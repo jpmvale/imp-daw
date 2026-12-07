@@ -7,6 +7,7 @@
 #include "model/Loudness.h"
 #include "model/WavetableSynth.h"
 #include "model/GranularSynth.h"
+#include "model/Surround.h"
 
 namespace imp
 {
@@ -78,11 +79,9 @@ void LimiterPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 
     SCOPED_REALTIME_CHECK
 
-    const int numChans = std::min (2, fc.destBuffer->getNumChannels());
+    const int numChans = std::min (maxChannels, fc.destBuffer->getNumChannels());
     if (numChans == 0)
         return;
-
-    te::clearChannels (*fc.destBuffer, 2, -1, fc.bufferStartSample, fc.bufferNumSamples);
 
     const float inGain = juce::Decibels::decibelsToGain (gainParam->getCurrentValue());
     const float ceiling = juce::Decibels::decibelsToGain (ceilingParam->getCurrentValue());
@@ -90,15 +89,18 @@ void LimiterPlugin::applyToBuffer (const te::PluginRenderContext& fc)
     const int windowSize = (int) wanted.size();
     const int smoothSize = (int) smoothing.size();
 
-    float* chans[2] = { fc.destBuffer->getWritePointer (0, fc.bufferStartSample),
-                        fc.destBuffer->getWritePointer (numChans > 1 ? 1 : 0, fc.bufferStartSample) };
+    float* chans[maxChannels];
+    for (int c = 0; c < numChans; ++c)
+        chans[c] = fc.destBuffer->getWritePointer (c, fc.bufferStartSample);
 
     float lowestGain = 1.0f;
 
     for (int i = 0; i < fc.bufferNumSamples; ++i)
     {
-        float in[2] = { chans[0][i] * inGain, numChans > 1 ? chans[1][i] * inGain : 0.0f };
-        const float peak = std::max (std::abs (in[0]), std::abs (in[1]));
+        // One gain for all the channels, from the loudest of them
+        float peak = 0.0f;
+        for (int c = 0; c < numChans; ++c)
+            peak = std::max (peak, std::abs (chans[c][i] * inGain));
 
         // The gain this sample needs, and the lowest any sample in the hold window needs
         wanted[(size_t) wantedPos] = peak > ceiling ? ceiling / peak : 1.0f;
@@ -118,8 +120,9 @@ void LimiterPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 
         for (int c = 0; c < numChans; ++c)
         {
+            const float in = chans[c][i] * inGain;
             const float delayed = delay[c][(size_t) delayPos];
-            delay[c][(size_t) delayPos] = in[c];
+            delay[c][(size_t) delayPos] = in;
             chans[c][i] = juce::jlimit (-ceiling, ceiling, delayed * gain);
         }
         delayPos = (delayPos + 1) % lookahead;
@@ -150,5 +153,7 @@ void registerImpPlugins (te::Engine& engine)
     engine.getPluginManager().createBuiltInType<LoudnessMeterPlugin>();
     engine.getPluginManager().createBuiltInType<WavetableSynth>();
     engine.getPluginManager().createBuiltInType<GranularSynth>();
+    engine.getPluginManager().createBuiltInType<SurroundPanner>();
+    engine.getPluginManager().createBuiltInType<SurroundMonitor>();
 }
 }

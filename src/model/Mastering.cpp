@@ -2,10 +2,11 @@
 #include "model/Project.h"
 #include "model/Exporter.h"
 #include "model/LimiterPlugin.h"
+#include "model/Surround.h"
 
 namespace imp::Mastering
 {
-static const juce::Identifier masteringID ("impMastering");
+static const juce::Identifier masteringID ("impMastering"), masteredLimiterID ("impMasteredLimiter");
 
 bool isMasteringPlugin (te::Plugin& p)
 {
@@ -15,7 +16,7 @@ bool isMasteringPlugin (te::Plugin& p)
 bool isMastered (Project& project)
 {
     for (auto p : project.getEdit().getMasterPluginList().getPlugins())
-        if (isMasteringPlugin (*p)) return true;
+        if (isMasteringPlugin (*p) || p->state.hasProperty (masteredLimiterID)) return true;
     return false;
 }
 
@@ -25,7 +26,10 @@ void remove (Project& project)
         if (isMasteringPlugin (*p))
             p->deleteFromParent();
     if (auto limiter = dynamic_cast<LimiterPlugin*> (project.getMasterLimiter()))
+    {
         limiter->gainParam->setParameter (0.0f, juce::sendNotification);
+        limiter->state.removeProperty (masteredLimiterID, nullptr);
+    }
 }
 
 void measureBalance (const juce::AudioBuffer<float>& b, double sr, float& lowDb, float& highDb)
@@ -82,11 +86,14 @@ juce::Result master (Project& project, const Loudness::Target& target, Report* r
     if (info.mixLufs <= -70.0f)
         return juce::Result::fail (juce::String::fromUTF8 ("A música está em silêncio: não há o que masterizar."));
 
-    // 2. Tonal balance: nudge the lows and highs towards a typical finished mix (gently, at most 3 dB)
+    // 2. Tonal balance: nudge the lows and highs towards a typical finished mix (gently, at most 3 dB).
+    // In surround only the limiter (linked over every speaker) goes on: the EQ and the
+    // compressor work in stereo only
+    const bool surround = Surround::isOn (edit);
     float lowDb = 0.0f, highDb = 0.0f;
     measureBalance (mix, sr, lowDb, highDb);
-    info.lowShelfDb = juce::jlimit (-3.0f, 3.0f, (-1.0f - lowDb) * 0.4f);
-    info.highShelfDb = juce::jlimit (-3.0f, 3.0f, (-12.0f - highDb) * 0.4f);
+    info.lowShelfDb = surround ? 0.0f : juce::jlimit (-3.0f, 3.0f, (-1.0f - lowDb) * 0.4f);
+    info.highShelfDb = surround ? 0.0f : juce::jlimit (-3.0f, 3.0f, (-12.0f - highDb) * 0.4f);
 
     auto& list = edit.getMasterPluginList();
     auto insertBeforeLimiter = [&] (const juce::String& type) -> te::Plugin*
@@ -97,14 +104,14 @@ juce::Result master (Project& project, const Loudness::Target& target, Report* r
         list.insertPlugin (p, list.indexOf (limiter), nullptr);
         return p.get();
     };
-    if (auto eq = dynamic_cast<te::EqualiserPlugin*> (insertBeforeLimiter (te::EqualiserPlugin::xmlTypeName)))
+    if (auto eq = surround ? nullptr : dynamic_cast<te::EqualiserPlugin*> (insertBeforeLimiter (te::EqualiserPlugin::xmlTypeName)))
     {
         eq->setLowFreq (90.0f);     eq->setLowGain (info.lowShelfDb);
         eq->setMidFreq1 (400.0f);   eq->setMidGain1 (0.0f);
         eq->setMidFreq2 (2500.0f);  eq->setMidGain2 (0.0f);
         eq->setHighFreq (11000.0f); eq->setHighGain (info.highShelfDb);
     }
-    auto comp = dynamic_cast<te::CompressorPlugin*> (insertBeforeLimiter (te::CompressorPlugin::xmlTypeName));
+    auto comp = surround ? nullptr : dynamic_cast<te::CompressorPlugin*> (insertBeforeLimiter (te::CompressorPlugin::xmlTypeName));
     if (comp != nullptr)
     {
         // Glue: only the loudest moments, 2:1, slow enough to keep the punch
@@ -139,6 +146,8 @@ juce::Result master (Project& project, const Loudness::Target& target, Report* r
         push = next;
     }
     info.limiterGainDb = limiter->gainParam->getCurrentValue();
+    if (surround)
+        limiter->state.setProperty (masteredLimiterID, true, nullptr);   // nothing else marks it as mastered
 
     if (report != nullptr)
         *report = info;

@@ -11,6 +11,7 @@ namespace imp
     class GranularSynth;
     class RackPanel;
     class LfoCard;
+    class SurroundCard;
     /** A knob bound to one automatable parameter of a plugin. */
     class ParamKnob : public juce::Component
     {
@@ -82,6 +83,7 @@ namespace imp
         te::Track::Ptr track;
         juce::OwnedArray<PluginCard> cards;
         juce::OwnedArray<LfoCard> lfoCards;
+        std::unique_ptr<SurroundCard> surroundCard;   // surround projects: the panner, last
         juce::Viewport viewport;
         juce::Component content;
         juce::TextButton addButton { "+ Efeito" }, addLfoButton { "+ LFO" };
@@ -90,6 +92,7 @@ namespace imp
 
         void showAddMenu();
         void syncLfoCards();
+        void syncSurroundCard();
         void changeListenerCallback (juce::ChangeBroadcaster*) override;
         void timerCallback() override;
     };

@@ -8,6 +8,7 @@
 #include "model/AudioClips.h"
 #include "model/Exporter.h"
 #include "model/LimiterPlugin.h"
+#include "model/Surround.h"
 #include "model/MidiEffects.h"
 #include "model/VocalTuner.h"
 #include "model/ImpEffects.h"
@@ -228,6 +229,7 @@ void Project::prepareEdit()
     applyLoopRecordMode();
     Session::ensureSlots (*edit);
     ensureSends();
+    Surround::prepare (*this);
     edit->getTransport().ensureContextAllocated();
 
     // Play the first instrument/drum track from the keyboard by default
@@ -548,6 +550,7 @@ te::AudioTrack* Project::insertTrack (const juce::String& name, TrackKind kind)
     track->setColour (palette[(getTracks().size() - 1) % juce::numElementsInArray (palette)]);
     Session::ensureSlots (*edit, 0);
     ensureSends();
+    Surround::prepare (*this);   // a surround project: the new track gets its panner
     return track.get();
 }
 
@@ -1215,7 +1218,11 @@ void Project::ensureSends()
                 if (auto send = dynamic_cast<te::AuxSendPlugin*> (edit->getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
                 {
                     send->busNumber = b;
-                    t->pluginList.insertPlugin (*send, -1, nullptr);   // after the fader: post-fader send
+                    // After the fader (post-fader send), before the surround panner (sends stay stereo)
+                    int index = -1;
+                    if (auto panner = Surround::getPanner (*t))
+                        index = t->pluginList.indexOf (panner);
+                    t->pluginList.insertPlugin (*send, index, nullptr);
                     send->setGainDb (sendOffDb);
                 }
     }
@@ -1349,7 +1356,7 @@ juce::Array<te::Plugin*> Project::getUserPlugins (te::Track& track) const
         if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr
             && dynamic_cast<te::VCAPlugin*> (p) == nullptr
             && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr
-            && dynamic_cast<LoudnessMeterPlugin*> (p) == nullptr)
+            && dynamic_cast<LoudnessMeterPlugin*> (p) == nullptr && dynamic_cast<SurroundPanner*> (p) == nullptr)
             result.add (p);
     return result;
 }

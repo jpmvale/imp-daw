@@ -2,6 +2,7 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Mastering.h"
+#include "ui/SurroundUI.h"
 
 namespace imp
 {
@@ -69,6 +70,9 @@ MasterView::MasterView (AppState& s) : state (s)
                          juce::dontSendNotification);
     addAndMakeVisible (resultLabel);
 
+    surroundPanel = std::make_unique<SurroundMasterPanel> (state);
+    addAndMakeVisible (*surroundPanel);
+
     updateButtons();
     startTimerHz (30);
 }
@@ -102,8 +106,10 @@ void MasterView::runMastering()
     else
         resultLabel.setText ("Mixagem: "_u + num (r.mixLufs) + " LUFS. Agora: " + num (r.finalLufs) + " LUFS, pico "
                                + num (r.finalPeakDb) + " dB.\n"
-                             + "Graves " + signedDb (r.lowShelfDb) + ", agudos " + signedDb (r.highShelfDb)
-                               + ", limiter " + signedDb (r.limiterGainDb) + ".\n"
+                             + (Surround::isOn (state.edit())
+                                    ? "Em surround entra só o limiter (o EQ e o compressor do master são estéreo): "_u + signedDb (r.limiterGainDb) + ".\n"
+                                    : "Graves " + signedDb (r.lowShelfDb) + ", agudos " + signedDb (r.highShelfDb)
+                                        + ", limiter " + signedDb (r.limiterGainDb) + ".\n")
                              + "Mudou a mixagem? Masterize de novo para acertar a meta."_u,
                              juce::dontSendNotification);
     updateButtons();
@@ -184,10 +190,17 @@ juce::Rectangle<int> MasterView::readoutArea() const
     return getLocalBounds().reduced (12).withTrimmedTop (40).withWidth (240);
 }
 
-juce::Rectangle<int> MasterView::spectrumArea() const
+juce::Rectangle<int> MasterView::surroundArea() const
 {
     auto r = getLocalBounds().reduced (12).withTrimmedTop (40);
     r.removeFromLeft (252);
+    return r.removeFromLeft (surroundPanel != nullptr ? surroundPanel->getPreferredWidth() : 220);
+}
+
+juce::Rectangle<int> MasterView::spectrumArea() const
+{
+    auto r = getLocalBounds().reduced (12).withTrimmedTop (40);
+    r.removeFromLeft (252 + surroundArea().getWidth() + 12);
     r.removeFromRight (312);
     return r;
 }
@@ -198,6 +211,7 @@ void MasterView::resized()
     auto top = r.removeFromTop (30);
     titleLabel.setBounds (top.removeFromLeft (200));
     resetButton.setBounds (readoutArea().withTrimmedTop (196).removeFromTop (26).withWidth (140));
+    surroundPanel->setBounds (surroundArea());
 
     auto side = r.withTrimmedTop (28).removeFromRight (300);
     targetLabel.setBounds (side.removeFromTop (22));

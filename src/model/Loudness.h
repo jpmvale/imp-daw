@@ -17,8 +17,13 @@ namespace imp
             void prepare (double sampleRate);
             void reset();
 
+            static constexpr int maxChannels = 16;
+
             /** right may be null for mono. */
             void process (const float* left, const float* right, int numSamples);
+
+            /** Any number of channels (surround), each with its BS.1770 weight (null = all 1). */
+            void process (const float* const* channels, int numChannels, int numSamples, const float* weights);
 
             float getMomentary() const     { return momentary; }    // LUFS, -inf as -100
             float getShortTerm() const     { return shortTerm; }
@@ -29,7 +34,7 @@ namespace imp
         private:
             struct Biquad
             {
-                double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
+                double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[maxChannels] {}, z2[maxChannels] {};
                 float process (int ch, float x)
                 {
                     const double y = b0 * x + z1[ch];
@@ -53,7 +58,8 @@ namespace imp
             void updateIntegrated();
         };
 
-        /** Integrated loudness of a whole buffer (LUFS, -100 when silent). */
+        /** Integrated loudness of a whole buffer (LUFS, -100 when silent). Six, eight or twelve
+            channels are taken as 5.1, 7.1 and 7.1.4 (LFE left out, side surrounds weighted). */
         float measureIntegrated (const juce::AudioBuffer<float>&, double sampleRate);
         float measurePeakDb (const juce::AudioBuffer<float>&);
 
@@ -81,7 +87,7 @@ namespace imp
         void initialise (const te::PluginInitialisationInfo&) override;
         void deinitialise() override {}
         void reset() override {}
-        int getNumOutputChannelsGivenInputs (int numInputChannels) override  { return juce::jmin (numInputChannels, 2); }
+        int getNumOutputChannelsGivenInputs (int numInputChannels) override  { return numInputChannels; }
         BusLayout getBusses() const override                { return BusLayout::singleStereoInOut(); }
         void applyToBuffer (const te::PluginRenderContext&) override;
 
@@ -100,7 +106,8 @@ namespace imp
 
     private:
         Loudness::Meter meter;
-        double sampleRate = 44100.0;
+        float weights[Loudness::Meter::maxChannels] {};
+        int weightsFor = 0;
         bool wasPlaying = false;
         std::atomic<bool> resetRequested { false };
         std::atomic<float> momentary { -100.0f }, shortTerm { -100.0f }, integrated { -100.0f }, peakDb { -100.0f };

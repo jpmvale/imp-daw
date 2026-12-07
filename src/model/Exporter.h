@@ -10,6 +10,9 @@ namespace imp
     {
         enum class Format { wav, flac, ogg, mp3, midi };
 
+        /** In a surround project: one channel per speaker, or folded to two channels. */
+        enum class Speakers { asProject, stereoDownmix, headphones };
+
         struct Settings
         {
             Format format = Format::wav;
@@ -25,7 +28,15 @@ namespace imp
                 are kept under loudnessCeilingDb, which may leave the file a little quieter. */
             float loudnessTarget = 0.0f;
             float loudnessCeilingDb = -1.0f;
+
+            /** Surround projects only (stereo projects always export stereo). Stems are always
+                one channel per speaker. */
+            Speakers speakers = Speakers::asProject;
         };
+
+        /** Whether this format can hold the channels of that speaker layout (WAV all, FLAC up to 7.1). */
+        bool canHoldSpeakers (Format, int numChannels);
+        juce::StringArray getSpeakersNames (te::Edit&);
 
         /** The formats this build can write (MP3 only if an encoder is available). */
         juce::Array<Format> getAvailableFormats (te::Engine&);

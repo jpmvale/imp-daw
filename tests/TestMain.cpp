@@ -39,6 +39,7 @@
 #include "model/ScoreLayout.h"
 #include "model/MusicXml.h"
 #include "model/Racks.h"
+#include "model/Surround.h"
 #include "model/SamplerInstrument.h"
 #include "model/Modulation.h"
 
@@ -5070,6 +5071,360 @@ namespace
         tmp.deleteRecursively();
     }
 
+
+    /** The channel mask a WAVE_FORMAT_EXTENSIBLE file declares (0 when it has none). */
+    static juce::uint32 readWavChannelMask (const juce::File& f)
+    {
+        juce::MemoryBlock data;
+        if (! f.loadFileAsData (data) || data.getSize() < 64)
+            return 0;
+        auto* b = static_cast<const juce::uint8*> (data.getData());
+        auto u32 = [b] (size_t at) { return (juce::uint32) b[at] | ((juce::uint32) b[at + 1] << 8) | ((juce::uint32) b[at + 2] << 16) | ((juce::uint32) b[at + 3] << 24); };
+        for (size_t pos = 12; pos + 8 <= data.getSize();)
+        {
+            const auto size = u32 (pos + 4);
+            if (std::memcmp (b + pos, "fmt ", 4) == 0)
+                return (b[pos + 8] == 0xfe && b[pos + 9] == 0xff && size >= 24) ? u32 (pos + 8 + 20) : 0;
+            pos += 8 + size + (size & 1);
+        }
+        return 0;
+    }
+
+    void testSurround (te::Engine& engine)
+    {
+        std::cout << "Surround e Atmos" << std::endl;
+        namespace S = imp::Surround;
+        using F = S::Format;
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-surround-tests");
+        tmp.deleteRecursively();
+        tmp.createDirectory();
+
+        // The panning law: a point lands on its speaker, the power always adds up to 1
+        {
+            float g[S::maxChannels];
+            auto power = [&g] (F f) { float e = 0; for (int c = 0; c < S::getNumChannels (f); ++c) e += g[c] * g[c]; return e; };
+            S::computeGains (F::s5_1, -1.0f, 1.0f, 0.0f, 0.0f, g);
+            check (std::abs (g[0] - 1.0f) < 1.0e-4f, "5.1: frente esquerda so no L");
+            S::computeGains (F::s5_1, 0.0f, 1.0f, 0.0f, 0.0f, g);
+            check (std::abs (g[2] - 1.0f) < 1.0e-4f, "5.1: frente ao meio no centro");
+            S::computeGains (F::s5_1, 1.0f, -1.0f, 0.0f, 0.0f, g);
+            check (std::abs (g[5] - 1.0f) < 1.0e-4f, "5.1: atras a direita no Rs");
+            S::computeGains (F::s7_1, 0.0f, 0.0f, 0.0f, 0.0f, g);
+            check (std::abs (g[6] - 0.7071f) < 1.0e-3f && std::abs (g[7] - 0.7071f) < 1.0e-3f, "7.1: no meio da sala, entre as laterais");
+            S::computeGains (F::s7_1_4, -1.0f, 1.0f, 1.0f, 0.0f, g);
+            check (std::abs (g[8] - 1.0f) < 1.0e-4f, "7.1.4: no alto a frente esquerda, no Ltf");
+            S::computeGains (F::s7_1_4, 0.0f, 0.0f, 0.0f, 1.0f, g);
+            bool even = true;
+            for (int c = 0; c < 12; ++c)
+                even = even && (c == 3 ? g[c] == 0.0f : std::abs (g[c] - std::sqrt (1.0f / 11.0f)) < 1.0e-4f);
+            check (even, "tamanho 100%: todas as caixas iguais, LFE fora");
+
+            juce::Random rnd (7);
+            float worst = 0.0f;
+            bool lfeClean = true;
+            for (auto f : { F::s5_1, F::s7_1, F::s7_1_4 })
+                for (int i = 0; i < 300; ++i)
+                {
+                    S::computeGains (f, rnd.nextFloat() * 2.0f - 1.0f, rnd.nextFloat() * 2.0f - 1.0f, rnd.nextFloat(), rnd.nextFloat(), g);
+                    worst = std::max (worst, std::abs (power (f) - 1.0f));
+                    lfeClean = lfeClean && g[3] == 0.0f;
+                }
+            check (worst < 1.0e-4f && lfeClean, "potencia constante em qualquer posicao (erro " + juce::String (worst, 6) + ")");
+
+            auto mask = [] (F f) { juce::uint32 m = 0; for (auto t : S::getChannelSet (f).getChannelTypes()) m |= 1u << ((int) t - 1); return m; };
+            check (mask (F::s5_1) == 0x60F && mask (F::s7_1) == 0x63F && mask (F::s7_1_4) == 0x2D63F, "mascaras de canais do WAV");
+            check (S::getLoudnessWeights (6) == std::vector<float> { 1, 1, 1, 0, 1.41f, 1.41f }
+                   && S::getLoudnessWeights (8) == std::vector<float> { 1, 1, 1, 0, 1, 1, 1.41f, 1.41f }
+                   && S::getLoudnessWeights (12)[8] == 1.0f, "pesos do BS.1770 (LFE fora, laterais +1,5 dB)");
+
+            // Loudness of the same tone in L, in a side surround and in the LFE
+            auto tone = [] (int channel)
+            {
+                juce::AudioBuffer<float> b (6, 44100 * 4);
+                b.clear();
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                    b.setSample (channel, i, 0.1f * std::sin (2.0f * juce::MathConstants<float>::pi * 1000.0f * (float) i / 44100.0f));
+                return imp::Loudness::measureIntegrated (b, 44100.0);
+            };
+            const float front = tone (0), side = tone (4), sub = tone (3);
+            check (std::abs (side - front - 1.49f) < 0.05f && sub <= -99.0f,
+                   "loudness: lateral pesa +1,5 dB, LFE nao conta (" + juce::String (side - front, 2) + " dB)");
+        }
+
+        imp::Project p (engine);
+        auto exportFile = [&] (const juce::String& name, imp::Export::Settings s, juce::AudioBuffer<float>& b, double& rate, float* lufs = nullptr)
+        {
+            auto f = tmp.getChildFile (name);
+            auto r = imp::Export::render (p, f, s, nullptr, lufs);
+            if (r.failed())
+                return r;
+            f = f.withFileExtension (imp::Export::getFileExtension (s.format));
+            juce::AudioFormatManager fm;
+            fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (f));
+            if (reader == nullptr)
+                return juce::Result::fail ("sem leitor");
+            rate = reader->sampleRate;
+            b.setSize ((int) reader->numChannels, (int) reader->lengthInSamples);
+            reader->read (&b, 0, b.getNumSamples(), 0, true, true);
+            return juce::Result::ok();
+        };
+        auto rmsDb = [] (const juce::AudioBuffer<float>& b, int ch, double rate, double from, double to)
+        {
+            if (ch >= b.getNumChannels()) return -200.0f;
+            const int a = juce::jlimit (0, b.getNumSamples(), (int) (from * rate)), z = juce::jlimit (0, b.getNumSamples(), (int) (to * rate));
+            return z > a ? juce::Decibels::gainToDecibels (b.getRMSLevel (ch, a, z - a), -200.0f) : -200.0f;
+        };
+        auto loudest = [&] (const juce::AudioBuffer<float>& b, double rate, double from, double to, float& level)
+        {
+            int best = -1; level = -200.0f; float second = -200.0f;
+            for (int c = 0; c < b.getNumChannels(); ++c)
+            {
+                const float l = rmsDb (b, c, rate, from, to);
+                if (l > level) { second = level; level = l; best = c; }
+                else second = std::max (second, l);
+            }
+            level -= second;   // how far ahead of the next channel
+            return best;
+        };
+
+        // A sine A4 for 2 s, then an A1 (55 Hz) for 1 s
+        p.createNew (false);
+        p.setBpm (120.0);
+        auto track = p.addWavetableTrack (0);
+        if (track == nullptr) { check (false, "faixa"); return; }
+        if (auto w = track->pluginList.findFirstPluginOfType<imp::WavetableSynth>()) { w->applyPreset (0); w->set ("posA", 0.0f); }
+        if (auto c = p.addMidiClip (*track, te::BeatPosition(), te::BeatDuration::fromBeats (8.0)))
+        {
+            c->getSequence().addNote (69, te::BeatPosition::fromBeats (0.0), te::BeatDuration::fromBeats (4.0), 100, 0, nullptr);
+            c->getSequence().addNote (33, te::BeatPosition::fromBeats (4.0), te::BeatDuration::fromBeats (2.0), 100, 0, nullptr);
+        }
+        imp::Export::Settings wav;
+        juce::AudioBuffer<float> ref, out;
+        double rate = 44100.0;
+        check (exportFile ("ref.wav", wav, ref, rate).wasOk() && ref.getNumChannels() == 2, "projeto estereo exporta 2 canais");
+        const float refL = rmsDb (ref, 0, rate, 0.3, 1.7), refLow = rmsDb (ref, 0, rate, 2.2, 2.8);
+
+        // Into 5.1: the track gets its panner, last; the master its monitor, last
+        S::setFormat (p, F::s5_1);
+        auto panner = S::getPanner (*track);
+        check (S::getFormat (p.getEdit()) == F::s5_1 && panner != nullptr && panner->isEnabled()
+               && track->pluginList.getPlugins().getLast() == panner, "5.1: panner no fim da faixa");
+        auto monitor = S::getMonitorPlugin (p.getEdit());
+        check (monitor != nullptr && monitor->isEnabled() && p.getEdit().getMasterPluginList().getPlugins().getLast() == monitor,
+               "monitor no fim do master");
+        check (! p.getUserPlugins (*track).contains (panner), "o panner nao aparece entre os efeitos");
+        if (panner == nullptr || monitor == nullptr) return;
+
+        // As placed by default (front, full width) it sounds like the stereo mix, in L and R
+        check (exportFile ("front.wav", wav, out, rate).wasOk() && out.getNumChannels() == 6, "export 5.1 com 6 canais");
+        check (readWavChannelMask (tmp.getChildFile ("front.wav")) == 0x60F, "WAV com mascara 5.1 (0x60F)");
+        check (std::abs (rmsDb (out, 0, rate, 0.3, 1.7) - refL) < 0.3f && std::abs (rmsDb (out, 1, rate, 0.3, 1.7) - refL) < 0.3f
+               && rmsDb (out, 2, rate, 0.3, 1.7) < -90.0f && rmsDb (out, 4, rate, 0.3, 1.7) < -90.0f && rmsDb (out, 3, rate, 0.3, 2.8) < -90.0f,
+               "na posicao inicial so L e R, como no estereo (" + juce::String (rmsDb (out, 0, rate, 0.3, 1.7) - refL, 2) + " dB)");
+
+        // Narrow and to the back right: all in Rs, as loud as both sides were together
+        panner->widthParam->setParameter (0.0f, juce::sendNotification);
+        panner->xParam->setParameter (1.0f, juce::sendNotification);
+        panner->yParam->setParameter (-1.0f, juce::sendNotification);
+        exportFile ("rear.wav", wav, out, rate);
+        {
+            float ahead = 0.0f;
+            const int ch = loudest (out, rate, 0.3, 1.7, ahead);
+            check (ch == 5 && ahead > 60.0f && std::abs (rmsDb (out, 5, rate, 0.3, 1.7) - (refL + 3.0f)) < 0.4f,
+                   "atras a direita: tudo no Rs (" + juce::String (rmsDb (out, 5, rate, 0.3, 1.7) - refL, 2) + " dB sobre um lado)");
+        }
+
+        // LFE: the A1 goes to the sub, the A4 doesn't
+        panner->lfeParam->setParameter (1.0f, juce::sendNotification);
+        exportFile ("lfe.wav", wav, out, rate);
+        {
+            const float lowInSub = rmsDb (out, 3, rate, 2.2, 2.8), highInSub = rmsDb (out, 3, rate, 0.3, 1.7);
+            check (std::abs (lowInSub - refLow) < 1.0f && highInSub < refL - 35.0f,
+                   "LFE leva o grave (" + juce::String (lowInSub - refLow, 1) + " dB) e corta o A4 (" + juce::String (highInSub - refL, 1) + " dB)");
+        }
+        panner->lfeParam->setParameter (0.0f, juce::sendNotification);
+
+        // Folded to two channels: the downmix, and headphones (right ear first and louder)
+        {
+            auto s = wav;
+            s.speakers = imp::Export::Speakers::stereoDownmix;
+            check (exportFile ("downmix.wav", s, out, rate).wasOk() && out.getNumChannels() == 2, "downmix estereo: 2 canais");
+            check (std::abs (rmsDb (out, 1, rate, 0.3, 1.7) - (refL + 3.0f - 3.01f)) < 0.4f && rmsDb (out, 0, rate, 0.3, 1.7) < -90.0f,
+                   "Rs entra no direito a -3 dB (" + juce::String (rmsDb (out, 1, rate, 0.3, 1.7) - refL, 2) + ")");
+            s.speakers = imp::Export::Speakers::headphones;
+            check (exportFile ("fones.wav", s, out, rate).wasOk() && out.getNumChannels() == 2, "fones: 2 canais");
+            const float left = rmsDb (out, 0, rate, 0.3, 1.7), right = rmsDb (out, 1, rate, 0.3, 1.7);
+            // Delay between the ears: the lag (within 1 ms) where left best matches right
+            int bestLag = 0;
+            double best = -1.0e9;
+            const int from = (int) (0.5 * rate), len = (int) (0.5 * rate);
+            for (int lag = -(int) (0.001 * rate); lag <= (int) (0.001 * rate); ++lag)
+            {
+                double sum = 0.0;
+                for (int i = 0; i < len; ++i)
+                    sum += out.getSample (1, from + i) * out.getSample (0, from + i + lag);
+                if (sum > best) { best = sum; bestLag = lag; }
+            }
+            const double lagMs = 1000.0 * bestLag / rate;
+            check (right > left + 1.0f && left > -60.0f && lagMs > 0.25 && lagMs < 0.8,
+                   "fones: ouvido direito mais forte (" + juce::String (right - left, 1) + " dB) e antes (" + juce::String (lagMs, 2) + " ms)");
+            check (monitor->getMode() == S::getMonitor (p.getEdit()), "o monitor volta ao modo de antes");
+        }
+
+        // 7.1.4: up on the ceiling, front left; 12 channels with their mask
+        S::setFormat (p, F::s7_1_4);
+        panner->xParam->setParameter (-1.0f, juce::sendNotification);
+        panner->yParam->setParameter (1.0f, juce::sendNotification);
+        panner->zParam->setParameter (1.0f, juce::sendNotification);
+        check (exportFile ("atmos.wav", wav, out, rate).wasOk() && out.getNumChannels() == 12
+               && readWavChannelMask (tmp.getChildFile ("atmos.wav")) == 0x2D63F, "7.1.4: 12 canais, mascara 0x2D63F");
+        {
+            float ahead = 0.0f;
+            check (loudest (out, rate, 0.3, 1.7, ahead) == 8 && ahead > 60.0f, "no teto a frente esquerda: so no Ltf");
+        }
+        {
+            auto s = wav;
+            s.format = imp::Export::Format::flac;
+            check (imp::Export::render (p, tmp.getChildFile ("x.flac"), s).failed(), "FLAC nao guarda 12 canais: avisa");
+            s.speakers = imp::Export::Speakers::stereoDownmix;
+            check (imp::Export::render (p, tmp.getChildFile ("x.flac"), s).wasOk(), "FLAC em estereo funciona");
+        }
+
+        // Loudness target with the limiter, linked over the 12 channels
+        {
+            p.setMasterLimiterEnabled (true);
+            panner->sizeParam->setParameter (0.4f, juce::sendNotification);
+            auto s = wav;
+            s.loudnessTarget = -16.0f;
+            s.loudnessCeilingDb = -1.0f;
+            float lufs = -100.0f;
+            check (exportFile ("loud.wav", s, out, rate, &lufs).wasOk(), "export com meta de loudness");
+            const float measured = imp::Loudness::measureIntegrated (out, rate), peak = imp::Loudness::measurePeakDb (out);
+            check (std::abs (measured + 16.0f) < 1.0f && std::abs (lufs - measured) < 0.05f && peak <= -0.9f,
+                   "7.1.4 em -16 LUFS (" + juce::String (measured, 1) + ") com picos sob o teto (" + juce::String (peak, 2) + " dB)");
+
+            // Masterizar: only the limiter in surround, and it counts as mastered
+            imp::Mastering::Report rep;
+            const auto& target = imp::Loudness::getTargets()[0];
+            const bool mastered = imp::Mastering::master (p, target, &rep).wasOk();
+            check (mastered && imp::Mastering::isMastered (p)
+                   && p.getEdit().getMasterPluginList().findFirstPluginOfType<te::EqualiserPlugin>() == nullptr
+                   && std::abs (rep.finalLufs - target.lufs) < 1.0f,
+                   "masterizar em surround: so o limiter, " + juce::String (rep.finalLufs, 1) + " LUFS");
+            imp::Mastering::remove (p);
+            check (! imp::Mastering::isMastered (p), "tirar a masterizacao");
+            panner->sizeParam->setParameter (0.0f, juce::sendNotification);
+        }
+
+        // Sends stay stereo (before the panner); a return fills the room
+        auto ret = p.addReturnTrack (imp::ImpReverbPlugin::xmlTypeName, "Reverb");
+        {
+            auto send = p.getSend (*track, ret != nullptr ? p.getReturnBus (*ret) : 0);
+            auto retPanner = ret != nullptr ? S::getPanner (*ret) : nullptr;
+            check (send != nullptr && track->pluginList.indexOf (send) < track->pluginList.indexOf (panner)
+                   && track->pluginList.getPlugins().getLast() == panner, "envio antes do panner");
+            check (retPanner != nullptr && retPanner->sizeParam->getCurrentValue() > 0.4f && retPanner->isEnabled(),
+                   "retorno com panner que enche a sala");
+        }
+
+        // Stems: one channel per speaker
+        {
+            auto s = wav;
+            s.stems = true;
+            juce::Array<juce::File> files;
+            auto dir = tmp.getChildFile ("stems");
+            check (imp::Export::render (p, dir, s, &files).wasOk() && ! files.isEmpty(), "stems em surround");
+            juce::AudioFormatManager fm;
+            fm.registerBasicFormats();
+            bool all12 = ! files.isEmpty();
+            for (auto& f : files)
+            {
+                std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (f));
+                all12 = all12 && reader != nullptr && reader->numChannels == 12;
+            }
+            check (all12, "cada stem com 12 canais");
+        }
+
+        // Freezing keeps the panner live after the frozen part
+        check (p.setFrozen (*track, true).wasOk() && panner->isEnabled(), "congelar em surround");
+        exportFile ("frozen.wav", wav, out, rate);
+        {
+            float ahead = 0.0f;
+            check (loudest (out, rate, 0.3, 1.7, ahead) == 8, "congelada continua no Ltf");
+        }
+        p.setFrozen (*track, false);
+
+        // Live playback (with an audio device): the graph carries 12 channels to the monitor
+        if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_AUDIO", {}).isNotEmpty())
+        {
+            auto& transport = p.getEdit().getTransport();
+            transport.setPosition (te::TimePosition());
+            for (int c = 0; c < 12; ++c) monitor->takePeak (c);
+            transport.play (false);
+            const auto until = juce::Time::getMillisecondCounter() + 1200;
+            while (juce::Time::getMillisecondCounter() < until)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            transport.stop (false, true);
+            const float ltf = monitor->takePeak (8), l = monitor->takePeak (0);
+            check (ltf > 0.05f && l < ltf * 0.01f, "tocando: o som chega no Ltf (" + juce::String (ltf, 3) + ")");
+        }
+
+        // Saved and opened again: format, positions and how you listen
+        S::setMonitor (p.getEdit(), S::Monitor::stereo);
+        auto file = tmp.getChildFile ("surround.impdaw");
+        check (p.saveAs (file).wasOk(), "salvar projeto surround");
+        if (auto demo = juce::SystemStats::getEnvironmentVariable ("IMP_SURROUND_DEMO", {}); demo.isNotEmpty())
+            file.copyFileTo (juce::File (demo));
+        {
+            imp::Project q (engine);
+            check (q.load (file).wasOk(), "abrir projeto surround");
+            {
+                const auto until = juce::Time::getMillisecondCounter() + 1500;
+                while (juce::Time::getMillisecondCounter() < until)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+                check (! q.getEdit().hasChangedSinceSaved(), "abrir nao marca o projeto como mudado");
+            }
+            auto qt = q.getTracks().isEmpty() ? nullptr : q.getTracks().getFirst();
+            auto qp = qt != nullptr ? S::getPanner (*qt) : nullptr;
+            auto qm = S::getMonitorPlugin (q.getEdit());
+            check (S::getFormat (q.getEdit()) == F::s7_1_4 && qp != nullptr && qp->isEnabled() && qp->getFormat() == F::s7_1_4
+                   && std::abs (qp->zParam->getCurrentValue() - 1.0f) < 1.0e-4f && std::abs (qp->xParam->getCurrentValue() + 1.0f) < 1.0e-4f,
+                   "posicao e formato voltam");
+            check (qm != nullptr && qm->getMode() == S::Monitor::stereo, "modo de escuta volta");
+        }
+
+        // Back to stereo: panners off (positions kept), stereo-only master effects come back
+        imp::Mastering::applySettings (p, true, 1.0f, 1.0f, -20.0f, 0.0f, -1.0f);
+        auto eq = p.getEdit().getMasterPluginList().findFirstPluginOfType<te::EqualiserPlugin>();
+        S::setFormat (p, F::s5_1);
+        check (eq != nullptr && ! eq->isEnabled() && S::isBypassedBySurround (*eq), "EQ do master (so estereo) fica desligado no surround");
+        S::setFormat (p, F::stereo);
+        check (eq != nullptr && eq->isEnabled() && ! S::isBypassedBySurround (*eq), "e volta ao voltar para estereo");
+        check (! panner->isEnabled() && ! monitor->isEnabled() && std::abs (panner->zParam->getCurrentValue() - 1.0f) < 1.0e-4f,
+               "estereo: panner desligado, posicao guardada");
+        imp::Mastering::remove (p);
+        const bool backOk = exportFile ("back.wav", wav, out, rate).wasOk();
+        check (backOk && out.getNumChannels() == 2
+               && std::abs (rmsDb (out, 0, rate, 0.3, 1.7) - refL) < 0.5f,
+               "estereo de novo: 2 canais, mesmo som (" + juce::String (rmsDb (out, 0, rate, 0.3, 1.7) - refL, 2) + " dB)");
+
+        // A track added in surround gets its panner straight away
+        S::setFormat (p, F::s7_1);
+        auto added = p.addAudioTrack();
+        check (added != nullptr && S::getPanner (*added) != nullptr && S::getPanner (*added)->isEnabled(), "faixa nova ja vem com panner");
+
+        // Undo puts the format back, and the graph follows it
+        p.getEdit().getUndoManager().beginNewTransaction();
+        S::setFormat (p, F::s5_1);
+        p.getEdit().getUndoManager().undo();
+        check (S::getFormat (p.getEdit()) == F::s7_1 && panner->getNumOutputChannelsGivenInputs (2) == 8, "desfazer volta o formato");
+
+        panner = nullptr;
+        monitor = nullptr;
+        tmp.deleteRecursively();
+    }
+
 }
 
 int main()
@@ -5118,6 +5473,8 @@ int main()
             testNotation (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "racks")
             testRacks (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "surround")
+            testSurround (engine);
         else
         {
             runTests (engine);
@@ -5129,6 +5486,7 @@ int main()
             testFollowActions (engine);
             testNotation (engine);
             testRacks (engine);
+            testSurround (engine);
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;

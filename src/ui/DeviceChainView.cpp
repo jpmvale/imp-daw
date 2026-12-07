@@ -1,4 +1,5 @@
 #include "ui/DeviceChainView.h"
+#include "ui/SurroundUI.h"
 #include "ui/ModulationUI.h"
 #include "ui/RackPanel.h"
 #include "ui/LfoCard.h"
@@ -1316,6 +1317,7 @@ void DeviceChainView::rebuild()
     {
         cards.clear();
         lfoCards.clear();
+        surroundCard.reset();
         watcher.watch ({});
         title.setText ({}, juce::dontSendNotification);
         return;
@@ -1337,6 +1339,23 @@ void DeviceChainView::rebuild()
             content.addAndMakeVisible (cards.add (new PluginCard (state, *p)));
     }
     syncLfoCards();
+    syncSurroundCard();
+    resized();
+}
+
+void DeviceChainView::syncSurroundCard()
+{
+    auto panner = track != nullptr ? Surround::getPanner (*track) : nullptr;
+    if (panner != nullptr && ! panner->isEnabled())
+        panner = nullptr;
+    if (surroundCard != nullptr && surroundCard->plugin.get() == panner)
+        return;
+    surroundCard.reset();
+    if (panner != nullptr)
+    {
+        surroundCard = std::make_unique<SurroundCard> (state, *panner);
+        content.addAndMakeVisible (*surroundCard);
+    }
     resized();
 }
 
@@ -1515,6 +1534,8 @@ void DeviceChainView::timerCallback()
     for (auto c : cards) c->update();
     syncLfoCards();
     for (auto c : lfoCards) c->update();
+    syncSurroundCard();
+    if (surroundCard != nullptr) surroundCard->update();
 }
 
 void DeviceChainView::paint (juce::Graphics& g)
@@ -1541,6 +1562,13 @@ void DeviceChainView::resized()
         c->setBounds (x, 0, 300, h);   // first pass to know rows
         const int w = c->getPreferredWidth();
         c->setBounds (x, 0, w, h);
+        x += w + 6;
+    }
+    if (surroundCard != nullptr)
+    {
+        surroundCard->setBounds (x, 0, 400, h);   // first pass to know the knobs
+        const int w = surroundCard->getPreferredWidth();
+        surroundCard->setBounds (x, 0, w, h);
         x += w + 6;
     }
     for (auto c : lfoCards)

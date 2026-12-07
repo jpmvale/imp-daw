@@ -2,6 +2,7 @@
 #include "model/Loudness.h"
 #include "model/LimiterPlugin.h"
 #include "model/AudioClips.h"
+#include "model/Surround.h"
 
 namespace imp::Export
 {
@@ -169,9 +170,32 @@ juce::Array<te::AudioTrack*> getStemTracks (Project& project)
     return result;
 }
 
+bool canHoldSpeakers (Format f, int numChannels)
+{
+    switch (f)
+    {
+        case Format::wav:   return true;
+        case Format::flac:  return numChannels <= 8;
+        case Format::ogg:
+        case Format::mp3:
+        case Format::midi:  break;
+    }
+    return numChannels <= 2;
+}
+
+juce::StringArray getSpeakersNames (te::Edit& edit)
+{
+    const auto f = Surround::getFormat (edit);
+    return { Surround::getShortName (f) + " (" + juce::String (Surround::getNumChannels (f)) + tr (" canais, um por caixa)"),
+             tr ("Estéreo (downmix)"),
+             tr ("Fones de ouvido (binaural)") };
+}
+
 //==============================================================================
-/** Validates, renders and checks one specification, muting what the job asks for. */
-static juce::Result renderSpec (te::Edit& edit, const te::RenderSpecification& spec, const juce::String& what)
+/** Validates, renders and checks one specification, muting what the job asks for.
+    channels, when given, replaces the spec's layout (surround: one channel per speaker). */
+static juce::Result renderSpec (te::Edit& edit, const te::RenderSpecification& spec, const juce::String& what,
+                                const te::ChannelConfiguration& channels = {})
 {
     auto valid = te::validateRenderSpecification (edit, spec);
     if (valid.failed())
@@ -180,6 +204,8 @@ static juce::Result renderSpec (te::Edit& edit, const te::RenderSpecification& s
     auto job = te::createRenderJob (edit, spec);
     if (! job)
         return juce::Result::fail (tr ("Não foi possível preparar a exportação de ") + what + ".");
+    if (! channels.isEmpty())
+        job->params.channelConfig = channels;
 
     spec.destination.deleteFile();
 
@@ -303,7 +329,7 @@ static bool readWav (te::Engine& engine, const juce::File& f, juce::AudioBuffer<
     std::unique_ptr<juce::AudioFormatReader> r (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f));
     if (r == nullptr) return false;
     sampleRate = r->sampleRate;
-    dest.setSize ((int) std::max (1u, std::min (2u, r->numChannels)), (int) r->lengthInSamples);
+    dest.setSize ((int) std::max (1u, std::min ((unsigned int) Surround::maxChannels, r->numChannels)), (int) r->lengthInSamples);
     r->read (&dest, 0, dest.getNumSamples(), 0, true, dest.getNumChannels() > 1);
     return true;
 }
@@ -371,6 +397,38 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
     base.usePlugins = true;
     base.useMasterPlugins = ! s.stems && s.masterPlugins;   // stems are taken before the master bus
 
+    // Surround: one channel per speaker (the monitor passes them through), or the monitor
+    // folds them to stereo or headphones and the file gets its two channels
+    te::ChannelConfiguration channels;
+    struct RestoreMonitor
+    {
+        SurroundMonitor* m = nullptr; Surround::Monitor mode = Surround::Monitor::headphones;
+        ~RestoreMonitor() { if (m != nullptr) m->setMode (mode); }
+    } restoreMonitor;
+    if (const auto surround = Surround::getFormat (edit); surround != Surround::Format::stereo)
+    {
+        auto monitor = Surround::getMonitorPlugin (edit);
+        const bool fold = s.speakers != Speakers::asProject && base.useMasterPlugins && monitor != nullptr && monitor->isEnabled();
+        if (monitor != nullptr)
+            restoreMonitor = { monitor, monitor->getMode() };
+
+        if (fold)
+        {
+            monitor->setMode (s.speakers == Speakers::headphones ? Surround::Monitor::headphones : Surround::Monitor::stereo);
+        }
+        else
+        {
+            const int n = Surround::getNumChannels (surround);
+            if (! canHoldSpeakers (s.format, n))
+                return juce::Result::fail (getFormatName (s.format) + tr (" não guarda ") + juce::String (n)
+                                           + tr (" canais. Exporte em WAV") + (n <= 8 ? tr (" ou FLAC") : juce::String())
+                                           + tr (", ou escolha estéreo ou fones."));
+            if (monitor != nullptr)
+                monitor->setMode (Surround::Monitor::speakers);
+            channels = te::ChannelConfiguration::fromChannelSet (Surround::getChannelSet (surround));
+        }
+    }
+
     const auto ext = getFileExtension (s.format);
 
     if (! s.stems)
@@ -435,7 +493,7 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
             for (int pass = 0; pass < 5; ++pass)
             {
                 applyExtra (extra);
-                auto r = renderSpec (edit, measureSpec, project.getName());
+                auto r = renderSpec (edit, measureSpec, project.getName(), channels);
                 juce::AudioBuffer<float> mix;
                 double sr = 44100.0;
                 if (r.failed() || ! readWav (edit.engine, temp, mix, sr))
@@ -459,7 +517,7 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
         }
 
         base.destination = dest.withFileExtension (ext);
-        auto r = renderSpec (edit, base, project.getName());
+        auto r = renderSpec (edit, base, project.getName(), channels);
         if (r.wasOk() && written != nullptr)
             written->add (base.destination);
         if (r.wasOk() && finalLufs != nullptr)
@@ -486,7 +544,7 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
         spec.includeSourceTracks = true;   // a return's stem needs the tracks sending to it
         spec.destination = dest.getChildFile (stemFileName (index++, *t, ext));
 
-        auto r = renderSpec (edit, spec, t->getName());
+        auto r = renderSpec (edit, spec, t->getName(), channels);
         if (r.failed())
             return r;
 

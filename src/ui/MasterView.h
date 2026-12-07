@@ -5,6 +5,8 @@
 
 namespace imp
 {
+    class SurroundMasterPanel;
+
     /** "Master" tab: what comes out of the master bus. Loudness readouts (momentary,
         short-term, integrated, peak) next to the target, a spectrum analyzer, and the
         one-click "Masterizar" that gets the song to the chosen loudness. */
@@ -40,6 +42,7 @@ namespace imp
         juce::Label titleLabel, targetLabel, resultLabel;
         juce::ComboBox targetBox;
         juce::TextButton masterButton { "Masterizar" }, removeButton, resetButton;
+        std::unique_ptr<SurroundMasterPanel> surroundPanel;   // speaker format and how you listen
 
         void timerCallback() override;
         void updateSpectrum (int numNew);
@@ -48,6 +51,7 @@ namespace imp
 
         juce::Rectangle<int> readoutArea() const;
         juce::Rectangle<int> spectrumArea() const;
+        juce::Rectangle<int> surroundArea() const;
         void paintReadouts (juce::Graphics&, juce::Rectangle<int>);
         void paintSpectrum (juce::Graphics&, juce::Rectangle<int>);
 

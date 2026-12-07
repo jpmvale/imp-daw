@@ -127,6 +127,7 @@ set(CORE_SOURCES
     src/model/MusicXml.cpp
     src/model/Racks.cpp
     src/model/Modulation.cpp
+    src/model/Surround.cpp
 )
 
 set(UI_SOURCES
@@ -151,6 +152,7 @@ set(UI_SOURCES
     src/ui/ModulationUI.cpp
     src/ui/RackPanel.cpp
     src/ui/LfoCard.cpp
+    src/ui/SurroundUI.cpp
 )
 
 juce_add_gui_app(Imp

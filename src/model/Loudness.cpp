@@ -1,4 +1,5 @@
 #include "model/Loudness.h"
+#include "model/Surround.h"
 
 namespace imp
 {
@@ -40,7 +41,7 @@ void Meter::prepare (double sr)
 void Meter::reset()
 {
     for (auto* f : { &shelf, &highPass })
-        for (int c = 0; c < 2; ++c) f->z1[c] = f->z2[c] = 0.0;
+        for (int c = 0; c < maxChannels; ++c) f->z1[c] = f->z2[c] = 0.0;
     inStep = 0;
     stepEnergy = 0.0;
     recent.fill (0.0);
@@ -54,15 +55,24 @@ void Meter::reset()
 
 void Meter::process (const float* left, const float* right, int n)
 {
-    const int chans = right != nullptr ? 2 : 1;
+    const float* chans[2] = { left, right };
+    process (chans, right != nullptr ? 2 : 1, n, nullptr);
+}
+
+void Meter::process (const float* const* channels, int numChannels, int n, const float* weights)
+{
+    numChannels = std::min (numChannels, maxChannels);
     for (int i = 0; i < n; ++i)
     {
-        for (int c = 0; c < chans; ++c)
+        for (int c = 0; c < numChannels; ++c)
         {
-            const float x = c == 0 ? left[i] : right[i];
+            const float x = channels[c][i];
             peak = std::max (peak, std::abs (x));
+            const float w = weights != nullptr ? weights[c] : 1.0f;
+            if (w <= 0.0f)
+                continue;   // the LFE counts for the peak only
             const float k = highPass.process (c, shelf.process (c, x));
-            stepEnergy += (double) k * k;
+            stepEnergy += (double) w * k * k;
         }
         if (++inStep >= stepLength)
             endOfStep();
@@ -71,7 +81,7 @@ void Meter::process (const float* left, const float* right, int n)
 
 void Meter::endOfStep()
 {
-    recent[(size_t) recentPos] = stepEnergy / stepLength;   // channels summed (weight 1 for left and right)
+    recent[(size_t) recentPos] = stepEnergy / stepLength;   // channels summed, each with its weight
     recentPos = (recentPos + 1) % (int) recent.size();
     stepEnergy = 0.0;
     inStep = 0;
@@ -122,8 +132,11 @@ float measureIntegrated (const juce::AudioBuffer<float>& b, double sr)
 {
     Meter m;
     m.prepare (sr);
-    if (b.getNumChannels() == 0) return -100.0f;
-    m.process (b.getReadPointer (0), b.getNumChannels() > 1 ? b.getReadPointer (1) : nullptr, b.getNumSamples());
+    const int n = std::min (b.getNumChannels(), Meter::maxChannels);
+    if (n == 0) return -100.0f;
+    float weights[Meter::maxChannels];
+    Surround::fillLoudnessWeights (n, weights);
+    m.process (b.getArrayOfReadPointers(), n, b.getNumSamples(), weights);
     return m.getIntegrated();
 }
 
@@ -175,20 +188,38 @@ void LoudnessMeterPlugin::applyToBuffer (const te::PluginRenderContext& fc)
     if (! fc.isPlaying)
         return;
 
-    const auto* l = fc.destBuffer->getReadPointer (0, fc.bufferStartSample);
-    const auto* r = fc.destBuffer->getNumChannels() > 1 ? fc.destBuffer->getReadPointer (1, fc.bufferStartSample) : nullptr;
-    meter.process (l, r, fc.bufferNumSamples);
+    const int n = std::min (fc.destBuffer->getNumChannels(), Loudness::Meter::maxChannels);
+    if (n != weightsFor)
+    {
+        Surround::fillLoudnessWeights (n, weights);
+        weightsFor = n;
+    }
+    const float* chans[Loudness::Meter::maxChannels];
+    for (int c = 0; c < n; ++c)
+        chans[c] = fc.destBuffer->getReadPointer (c, fc.bufferStartSample);
+    meter.process (chans, n, fc.bufferNumSamples, weights);
     momentary.store (meter.getMomentary());
     shortTerm.store (meter.getShortTerm());
     integrated.store (meter.getIntegrated());
     peakDb.store (meter.getPeakDb());
     seconds.store (meter.getSecondsMeasured());
 
-    // Mono copy for the spectrum
+    // Mono copy for the spectrum (the speakers averaged, without the LFE)
+    int used = 0;
+    for (int c = 0; c < n; ++c)
+        if (weights[c] > 0.0f) ++used;
+    const float scale = 1.0f / (float) std::max (1, used);
+    auto mono = [&] (int i)
+    {
+        float sum = 0.0f;
+        for (int c = 0; c < n; ++c)
+            if (weights[c] > 0.0f) sum += chans[c][i];
+        return sum * scale;
+    };
     int start1, size1, start2, size2;
     fifo.prepareToWrite (fc.bufferNumSamples, start1, size1, start2, size2);
-    for (int i = 0; i < size1; ++i) fifoData[(size_t) (start1 + i)] = r != nullptr ? 0.5f * (l[i] + r[i]) : l[i];
-    for (int i = 0; i < size2; ++i) fifoData[(size_t) (start2 + i)] = r != nullptr ? 0.5f * (l[size1 + i] + r[size1 + i]) : l[size1 + i];
+    for (int i = 0; i < size1; ++i) fifoData[(size_t) (start1 + i)] = mono (i);
+    for (int i = 0; i < size2; ++i) fifoData[(size_t) (start2 + i)] = mono (size1 + i);
     fifo.finishedWrite (size1 + size2);
 }
 

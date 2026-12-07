@@ -1,4 +1,5 @@
 #include "ui/MainComponent.h"
+#include "model/Surround.h"
 #include "ui/PitchEditorView.h"
 #include "ui/MasterView.h"
 #include "ui/NotationView.h"
@@ -781,12 +782,25 @@ void MainComponent::exportAudio (bool loopOnly)
     levelBox->setTooltip ("Com uma meta, o Imp mede a música e ajusta o volume do master até ela chegar no loudness "
                           "que o serviço usa. Com o limiter ligado, os picos ficam abaixo do teto."_u);
 
+    // Surround: one channel per speaker, or folded to two
+    juce::ComboBox* speakersBox = nullptr;
+    if (Surround::isOn (project.getEdit()))
+    {
+        w->addComboBox ("speakers", Export::getSpeakersNames (project.getEdit()), "Canais");
+        speakersBox = w->getComboBoxComponent ("speakers");
+        speakersBox->setSelectedItemIndex ((int) lastExport.speakers);
+        speakersBox->setTooltip ("Um canal por caixa vai para o estúdio, o cinema ou a entrega Dolby Atmos (WAV; FLAC até 7.1). "
+                                 "Estéreo e fones dobram as caixas em dois canais. Stems saem sempre com um canal por caixa."_u);
+    }
+
     // MIDI is always one file of notes: the other options don't apply
-    auto updateEnabled = [formatBox, filesBox, levelBox, formats]
+    auto updateEnabled = [formatBox, filesBox, levelBox, speakersBox, formats]
     {
         const bool midi = formats[formatBox->getSelectedItemIndex()] == Export::Format::midi;
         filesBox->setEnabled (! midi);
         levelBox->setEnabled (! midi && filesBox->getSelectedItemIndex() == 0);
+        if (speakersBox != nullptr)
+            speakersBox->setEnabled (! midi && filesBox->getSelectedItemIndex() == 0);
     };
     formatBox->onChange = updateEnabled;
     filesBox->onChange = updateEnabled;
@@ -804,6 +818,8 @@ void MainComponent::exportAudio (bool loopOnly)
         s.loopOnly = w->getComboBoxComponent ("what")->getSelectedItemIndex() == 1;
         s.format = formats[juce::jmax (0, w->getComboBoxComponent ("format")->getSelectedItemIndex())];
         s.stems = s.format != Export::Format::midi && w->getComboBoxComponent ("files")->getSelectedItemIndex() == 1;
+        if (auto box = w->getComboBoxComponent ("speakers"))
+            s.speakers = (Export::Speakers) juce::jmax (0, box->getSelectedItemIndex());
         const int level = w->getComboBoxComponent ("level")->getSelectedItemIndex();
         s.normalise = level == 1;
         if (level >= 2 && ! s.stems)

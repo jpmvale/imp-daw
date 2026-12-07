@@ -26,6 +26,13 @@
 - **LFO livre**: botão + LFO. Move qualquer knob da faixa (volume, pan, filtro, macros...), com 11 formas, ritmo da música ou Hz, e quanto move cada destino. Os knobs modulados mostram um anel roxo com o valor de agora.
 - **Faixa de notas** também existe sozinha, em Efeitos MIDI: deixa passar só um trecho do teclado ou de velocity.
 
+### Surround e Atmos
+- **Formato do projeto** na aba Master: estéreo, 5.1, 7.1 ou imersivo 7.1.4 (Atmos). Trocar de formato a qualquer momento, com desfazer.
+- **Card Surround** no fim de cada faixa: a sala vista de cima para arrastar o som, mais largura, tamanho, altura e envio para o LFE. Automatizável.
+- **Ouvir em fones (binaural), estéreo ou uma saída por caixa**; a sala do Master acende cada caixa com o nível dela.
+- **Loudness, limiter e Masterizar** em todas as caixas.
+- **Exportar** com um canal por caixa (WAV com máscara de canais; FLAC até 7.1), ou em estéreo ou fones. Stems também.
+
 ### Sons
 - **Wavetable**: sintetizador de tabelas de onda com dois osciladores, 8 tabelas do Imp (ou qualquer WAV de wavetable), uníssono de até 7 vozes, filtro com envelope, LFO na posição da tabela e 9 presets. Sem aliasing nas notas agudas.
 - **Granular**: sintetizador de grãos que toca qualquer som (ou um instrumento do Imp) como uma nuvem: posição, espalhar, tamanho, densidade, andar pelo som ou congelar, variação de tom e grãos ao contrário. 6 presets.
