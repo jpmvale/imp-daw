@@ -38,6 +38,9 @@
 #include "model/Notation.h"
 #include "model/ScoreLayout.h"
 #include "model/MusicXml.h"
+#include "model/Racks.h"
+#include "model/SamplerInstrument.h"
+#include "model/Modulation.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -49,7 +52,9 @@ namespace
     void check (bool ok, const juce::String& what)
     {
         ++checks;
+        static const bool verbose = juce::SystemStats::getEnvironmentVariable ("IMP_VERBOSE", {}).isNotEmpty();
         if (! ok) { ++failures; std::cout << "  FALHOU: " << what << std::endl; }
+        else if (verbose) std::cout << "  ok: " << what << std::endl;
     }
 
     struct AudioStats { double seconds = 0; float rms = 0; float peak = 0; };
@@ -4803,6 +4808,268 @@ namespace
 
         tmp.deleteRecursively();
     }
+
+    void testRacks (te::Engine& engine)
+    {
+        std::cout << "Racks, macros e LFO" << std::endl;
+        namespace R = imp::Racks;
+        namespace M = imp::Modulation;
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-rack-tests");
+        tmp.deleteRecursively();
+        tmp.createDirectory();
+
+        imp::Project p (engine);
+        double sr = 44100.0;
+        auto render = [&] (juce::AudioBuffer<float>& b) { p.getEdit().getTransport().stop (false, true); imp::Export::renderToBuffer (p, false, false, b, sr); };
+        auto rmsDb = [&] (const juce::AudioBuffer<float>& b, double from, double to)
+        {
+            const int a = juce::jlimit (0, b.getNumSamples(), (int) (from * sr)), z = juce::jlimit (0, b.getNumSamples(), (int) (to * sr));
+            return z > a ? juce::Decibels::gainToDecibels (b.getRMSLevel (0, a, z - a), -120.0f) : -120.0f;
+        };
+        auto sine = [] (te::Plugin* plugin)
+        {
+            if (auto w = dynamic_cast<imp::WavetableSynth*> (plugin)) { w->applyPreset (0); w->set ("posA", 0.0f); }
+        };
+
+        // A sine A4 (beats 0-2) and A2 (beats 4-6) at 120 bpm
+        p.createNew (false);
+        p.setBpm (120.0);
+        auto track = p.addWavetableTrack (0);
+        te::Plugin::Ptr synth = track != nullptr ? track->pluginList.findFirstPluginOfType<imp::WavetableSynth>() : nullptr;
+        check (synth != nullptr, "faixa com sintetizador");
+        if (synth == nullptr) return;
+        sine (synth.get());
+        if (auto c = p.addMidiClip (*track, te::BeatPosition(), te::BeatDuration::fromBeats (8.0)))
+        {
+            c->getSequence().addNote (69, te::BeatPosition::fromBeats (0.0), te::BeatDuration::fromBeats (2.0), 100, 0, nullptr);
+            c->getSequence().addNote (45, te::BeatPosition::fromBeats (4.0), te::BeatDuration::fromBeats (2.0), 100, 0, nullptr);
+        }
+        juce::AudioBuffer<float> ref, out;
+        render (ref);
+        const float high0 = rmsDb (ref, 0.2, 0.9), low0 = rmsDb (ref, 2.2, 2.9);
+        check (high0 > -40.0f && low0 > -40.0f, "referencia soa (" + juce::String (high0, 1) + " / " + juce::String (low0, 1) + " dB)");
+
+        // Wrapping the synth keeps its place and its sound
+        const int slot = track->pluginList.indexOf (synth.get());
+        auto rack = R::wrap (p, *synth);
+        check (rack != nullptr && track->pluginList.indexOf (rack) == slot, "o rack fica no lugar do instrumento");
+        if (rack == nullptr) return;
+        te::RackType::Ptr type = rack->type;
+        check (R::getKind (*type) == R::Kind::instrument && synth->isInRack(), "rack de instrumento com o synth dentro");
+        auto chains = R::getChains (*type);
+        check (chains.size() == 1 && chains[0].plugins.size() == 1 && chains[0].plugins[0] == synth.get() && chains[0].fader != nullptr,
+               "uma cadeia: synth + volume");
+        check (R::getMacros (*type).size() == R::numMacros && R::getMacros (*type)[0]->getCurrentValue() == 0.0f, "8 macros, em zero");
+        render (out);
+        check (std::abs (rmsDb (out, 0.2, 0.9) - high0) < 0.5f && std::abs (pitchAt (out, sr, 0.4) - 440.0f) < 3.0f,
+               "dentro do rack soa igual (" + juce::String (rmsDb (out, 0.2, 0.9), 1) + " dB)");
+
+        // A second chain plays along: layers add up
+        const int layer = R::addChain (*type, "Camada");
+        auto second = R::addPlugin (*type, layer, imp::WavetableSynth::xmlTypeName);
+        sine (second);
+        check (layer == 1 && second != nullptr && R::getChainOf (*second) == 1, "segunda cadeia com outro synth");
+        render (out);
+        const float layered = rmsDb (out, 0.2, 0.9) - high0;
+        check (layered > 2.5f && layered < 6.5f, "duas camadas somam (+" + juce::String (layered, 1) + " dB)");
+
+        R::setMuted (*type, 1, true);
+        render (out);
+        check (std::abs (rmsDb (out, 0.2, 0.9) - high0) < 0.5f, "cadeia muda sai da soma");
+        R::setMuted (*type, 1, false);
+        R::setSoloed (*type, 1, true);
+        render (out);
+        check (std::abs (rmsDb (out, 0.2, 0.9) - high0) < 0.5f && R::getChains (*type)[1].soloed, "solo deixa so uma cadeia");
+        R::setSoloed (*type, 1, false);
+
+        // Keyboard split: chain 1 from C4 up, chain 2 below it and 12 dB down
+        R::setKeyRange (*type, 0, 60, 127);
+        auto range = R::setKeyRange (*type, 1, 0, 59);
+        chains = R::getChains (*type);
+        check (range != nullptr && chains[1].getRange() == range && chains[1].plugins.size() == 2 && chains[0].getRange() != nullptr,
+               "faixa de notas no comeco de cada cadeia");
+        check (range != nullptr && range->passes (59, 100) && ! range->passes (60, 100), "C4 vai para a mao direita");
+        chains[1].fader->setVolumeDb (-12.0f);
+        render (out);
+        {
+            const float high = rmsDb (out, 0.2, 0.9), low = rmsDb (out, 2.2, 2.9);
+            check (std::abs (high - high0) < 0.5f, "A4 so na cadeia de cima (" + juce::String (high - high0, 1) + " dB)");
+            check (std::abs (low - (low0 - 12.0f)) < 1.0f, "A2 so na cadeia de baixo, 12 dB abaixo (" + juce::String (low - low0, 1) + " dB)");
+            check (std::abs (pitchAt (out, sr, 2.4) - 110.0f) < 2.0f, "o A2 continua afinado");
+        }
+        if (range != nullptr)
+        {
+            range->transposeParam->setParameter (12.0f, juce::sendNotification);
+            render (out);
+            check (std::abs (pitchAt (out, sr, 2.4) - 220.0f) < 3.0f, "transpor a cadeia sobe uma oitava");
+            range->transposeParam->setParameter (0.0f, juce::sendNotification);
+            range->lowVelocityParam->setParameter (110.0f, juce::sendNotification);   // the notes have velocity 100
+            render (out);
+            check (rmsDb (out, 2.2, 2.9) < -70.0f, "camada de velocity: notas fracas nao passam");
+            range->lowVelocityParam->setParameter (1.0f, juce::sendNotification);
+        }
+
+        // Macros: macro 1 raises chain 2 from silence to 0 dB
+        auto macros = R::getMacros (*type);
+        chains = R::getChains (*type);
+        chains[1].fader->volParam->setParameter (0.0f, juce::sendNotification);
+        const float unity = te::decibelsToVolumeFaderPosition (0.0f);
+        check (M::link (*chains[1].fader->volParam, *macros[0], unity), "macro ligado ao volume da cadeia");
+        check (M::getLinks (p.getEdit(), *macros[0]).size() == 1 && std::abs (M::getAmount (*chains[1].fader->volParam, *macros[0]) - unity) < 1.0e-4f,
+               "o macro sabe o que move");
+        macros[0]->setParameter (0.0f, juce::sendNotification);
+        render (out);
+        check (rmsDb (out, 2.2, 2.9) < -70.0f, "macro em zero: cadeia calada");
+        macros[0]->setParameter (1.0f, juce::sendNotification);
+        render (out);
+        check (std::abs (rmsDb (out, 2.2, 2.9) - low0) < 1.0f, "macro no maximo: cadeia a 0 dB (" + juce::String (rmsDb (out, 2.2, 2.9) - low0, 1) + " dB)");
+        check (M::describeParameter (*chains[1].fader->volParam).startsWith (chains[1].name), "nome do destino diz a cadeia");
+
+        // Free LFO on the track volume: a square wave, 1/4, swings the level every eighth note
+        auto volume = imp::Project::getVolumePlugin (*track);
+        auto lfo = M::addLfo (*track);
+        check (lfo != nullptr && M::getLfos (*track).size() == 1 && M::getLfoName (*track, *lfo) == "LFO 1", "LFO 1 na faixa");
+        if (lfo != nullptr && volume != nullptr)
+        {
+            lfo->waveParam->setParameter ((float) te::LFOModifier::waveSquare, juce::sendNotification);
+            lfo->rateTypeParam->setParameter ((float) te::ModifierCommon::quarter, juce::sendNotification);
+            check (M::link (*volume->volParam, *lfo, 0.25f) && M::isLinked (*volume->volParam, *lfo), "LFO ligado ao volume");
+            check (! M::link (*lfo->rateParam, *lfo, 0.5f), "o LFO nao modula a si mesmo");
+            render (out);
+            // quarter = 0.5 s at 120 bpm: high for 0.25 s, low for 0.25 s
+            float minDb = 0.0f, maxDb = -200.0f;
+            for (int i = 0; i < 4; ++i)   // the A4 lasts 1 s
+            {
+                const double t0 = i * 0.25 + 0.05;
+                const float db = rmsDb (out, t0, t0 + 0.15);
+                minDb = std::min (minDb, db);
+                maxDb = std::max (maxDb, db);
+            }
+            check (maxDb - minDb > 6.0f, "o LFO faz o volume subir e descer (" + juce::String (maxDb - minDb, 1) + " dB)");
+            const float swing = maxDb - minDb;
+
+            // An LFO can reach inside a rack too
+            M::unlink (*volume->volParam, *lfo);
+            check (! M::isLinked (*volume->volParam, *lfo), "desligar o LFO");
+            check (M::getParameters (*track).contains (chains[0].fader->volParam.get()) && M::getParameters (*track).contains (macros[0].get()),
+                   "parametros dentro do rack aparecem como destino");
+            check (! M::getParameters (*track).contains (rack->wetGain.get()), "ganhos internos do rack ficam de fora");
+            M::link (*chains[0].fader->volParam, *lfo, 0.25f);
+            render (out);
+            float lo = 0.0f, hi = -200.0f;
+            for (int i = 0; i < 3; ++i)
+            {
+                const double t0 = i * 0.25 + 0.05;
+                lo = std::min (lo, rmsDb (out, t0, t0 + 0.15));
+                hi = std::max (hi, rmsDb (out, t0, t0 + 0.15));
+            }
+            check (hi - lo > 6.0f, "LFO no volume de uma cadeia (" + juce::String (hi - lo, 1) + " dB)");
+            juce::ignoreUnused (swing);
+
+            // Save with the LFO running: the knob comes back where the user left it
+            const float base = chains[0].fader->volParam->getCurrentExplicitValue();
+            auto f = tmp.getChildFile ("rack.impdaw");
+            check (p.saveAs (f).wasOk(), "salvar com rack e LFO");
+            if (auto demo = juce::SystemStats::getEnvironmentVariable ("IMP_RACK_DEMO", {}); demo.isNotEmpty())
+                f.copyFileTo (juce::File (demo));   // to look at in the app
+            imp::Project q (engine);
+            check (q.load (f).wasOk(), "abrir com rack e LFO");
+            auto qt = q.getTracks()[0];
+            auto qr = qt != nullptr ? qt->pluginList.findFirstPluginOfType<te::RackInstance>() : nullptr;
+            check (qr != nullptr, "o rack volta");
+            if (qr != nullptr)
+            {
+                auto qc = R::getChains (*qr->type);
+                check (qc.size() == 2 && qc[0].name == chains[0].name && qc[1].name == "Camada" && qc[1].getRange() != nullptr
+                       && juce::roundToInt (qc[1].getRange()->highParam->getCurrentValue()) == 59, "cadeias, nomes e faixas voltam");
+                auto qm = R::getMacros (*qr->type);
+                check (qm.size() == R::numMacros && qm[0]->getCurrentValue() == 1.0f
+                       && std::abs (M::getAmount (*qc[1].fader->volParam, *qm[0]) - unity) < 1.0e-4f, "macros e ligacoes voltam");
+                auto ql = M::getLfos (*qt);
+                check (ql.size() == 1 && std::abs (M::getAmount (*qc[0].fader->volParam, *ql[0]) - 0.25f) < 1.0e-4f
+                       && juce::roundToInt (ql[0]->waveParam->getCurrentValue()) == te::LFOModifier::waveSquare, "LFO e destino voltam");
+                check (std::abs (qc[0].fader->volParam->getCurrentExplicitValue() - base) < 1.0e-3f,
+                       "volume base volta igual, nao o valor modulado (" + juce::String (qc[0].fader->volParam->getCurrentExplicitValue(), 3) + " vs " + juce::String (base, 3) + ")");
+                juce::AudioBuffer<float> again;
+                q.getEdit().getTransport().stop (false, true);
+                double sr2 = 0;
+                imp::Export::renderToBuffer (q, false, false, again, sr2);
+                check (std::abs (rmsDb (again, 2.2, 2.9) - rmsDb (out, 2.2, 2.9)) < 1.0f, "o projeto aberto soa igual");
+            }
+
+            M::removeLfo (*lfo);
+            check (M::getLfos (*track).isEmpty() && chains[0].fader->volParam->getAssignments().isEmpty(), "apagar o LFO desfaz as ligacoes");
+        }
+
+        // Chains: removing renumbers, the rack goes away with its type
+        R::removeChain (*type, 0);
+        chains = R::getChains (*type);
+        check (chains.size() == 1 && chains[0].name == "Camada" && chains[0].plugins.contains (second), "apagar a cadeia 1 deixa a outra");
+        {
+            auto movable = R::addPlugin (*type, 0, imp::SaturatorPlugin::xmlTypeName);
+            chains = R::getChains (*type);
+            check (chains[0].plugins.getLast() == movable, "efeito entra depois do instrumento");
+            R::movePlugin (*movable, -1);
+            chains = R::getChains (*type);
+            check (chains[0].plugins.indexOf (movable) == 1, "mover o efeito na cadeia");
+            R::removePlugin (*movable);
+            check (R::getChains (*type)[0].plugins.size() == 2, "tirar o efeito da cadeia");
+        }
+        const int racksBefore = p.getEdit().getRackList().size();
+        R::remove (*rack);
+        check (track->pluginList.findFirstPluginOfType<te::RackInstance>() == nullptr && p.getEdit().getRackList().size() == racksBefore - 1,
+               "apagar o rack apaga o tipo");
+
+        // Objects of the old Edit must go before it does
+        lfo = nullptr;
+        type = nullptr;
+        synth = nullptr;
+        macros.clear();
+        chains.clear();
+
+        // Presets
+        {
+            p.createNew (false);
+            auto t = p.addWavetableTrack (0);
+            auto par = R::createPreset (p, *t, R::Preset::parallelCompression);
+            check (par != nullptr && R::getKind (*par->type) == R::Kind::effect, "compressao paralela e um rack de efeitos");
+            if (par != nullptr)
+            {
+                auto c = R::getChains (*par->type);
+                check (c.size() == 2 && c[0].plugins.isEmpty() && c[1].plugins.size() == 1
+                       && dynamic_cast<te::CompressorPlugin*> (c[1].plugins[0]) != nullptr, "seco + comprimido");
+                auto m = R::getMacros (*par->type);
+                check (m[0]->macroName.get() == "Comprimido" && M::isLinked (*c[1].fader->volParam, *m[0]), "macro Comprimido");
+                check (t->pluginList.indexOf (par) == t->pluginList.indexOf (imp::Project::getVolumePlugin (*t)) - 1, "rack de efeitos antes do volume");
+            }
+
+            p.createNew (false);
+            auto keys = p.addLibraryInstrumentTrack ("piano");
+            auto split = keys != nullptr ? R::createPreset (p, *keys, R::Preset::keyboardSplit) : nullptr;
+            check (split != nullptr, "divisao de teclado");
+            if (split != nullptr)
+            {
+                auto c = R::getChains (*split->type);
+                check (c.size() == 2 && c[0].getRange() != nullptr && c[1].getRange() != nullptr
+                       && dynamic_cast<imp::SamplerInstrument*> (c[1].plugins.getLast()) != nullptr, "mao direita e mao esquerda com baixo");
+                check (keys->pluginList.indexOf (split) == 0, "rack de instrumento no lugar do instrumento");
+            }
+            auto layers = p.addInstrumentTrack();
+            auto lay = layers != nullptr ? R::createPreset (p, *layers, R::Preset::instrumentLayers) : nullptr;
+            check (lay != nullptr && R::getChains (*lay->type).size() == 2, "camadas de instrumento");
+
+            // Undo takes a new rack back out
+            auto undoTrack = p.addInstrumentTrack();
+            p.getEdit().getUndoManager().beginNewTransaction();
+            R::createPreset (p, *undoTrack, R::Preset::emptyEffects);
+            check (undoTrack->pluginList.findFirstPluginOfType<te::RackInstance>() != nullptr, "rack vazio");
+            p.getEdit().getUndoManager().undo();
+            check (undoTrack->pluginList.findFirstPluginOfType<te::RackInstance>() == nullptr, "desfazer tira o rack");
+        }
+
+        tmp.deleteRecursively();
+    }
+
 }
 
 int main()
@@ -4849,6 +5116,8 @@ int main()
             testFollowActions (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "notation")
             testNotation (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "racks")
+            testRacks (engine);
         else
         {
             runTests (engine);
@@ -4859,6 +5128,7 @@ int main()
             testPianoRollTools (engine);
             testFollowActions (engine);
             testNotation (engine);
+            testRacks (engine);
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;

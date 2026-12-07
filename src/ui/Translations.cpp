@@ -46,6 +46,7 @@ void installTranslations()
         { "Semitones", "Semitons" },
         { "Depth", "Profundidade" },
         { "Rate", "Velocidade" },
+        { "Phase", "Fase" },
         { "Speed", "Velocidade" },
         { "Spread", "Abertura" },
         { "Level", "Nível" },

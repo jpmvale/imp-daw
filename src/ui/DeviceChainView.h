@@ -9,6 +9,8 @@ namespace imp
     class VocalTunerPlugin;
     class WavetableSynth;
     class GranularSynth;
+    class RackPanel;
+    class LfoCard;
     /** A knob bound to one automatable parameter of a plugin. */
     class ParamKnob : public juce::Component
     {
@@ -24,6 +26,7 @@ namespace imp
         juce::Label name, value;
         MidiLearnUI::Status learnStatus = MidiLearnUI::Status::none;
         juce::String learnText { "?" };
+        float lastModulated = 0.0f;
     };
 
     /** One plugin in the chain: title bar + its parameters. */
@@ -31,7 +34,9 @@ namespace imp
     {
     public:
         PluginCard (AppState&, te::Plugin&);
+        ~PluginCard() override;
         void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
         void resized() override;
         void update();
         int getPreferredWidth() const;
@@ -57,6 +62,7 @@ namespace imp
         void addGranularControls (GranularSynth&);
         void addTunerControls (VocalTunerPlugin&);
         std::unique_ptr<juce::Component> eqGraph;           // equaliser: the response curve
+        std::unique_ptr<RackPanel> rackPanel;               // racks: macros, chains, plugins
         static constexpr int knobW = 66, knobH = 78, eqGraphW = 300;
         int rows = 2;
     };
@@ -75,13 +81,15 @@ namespace imp
         AppState& state;
         te::Track::Ptr track;
         juce::OwnedArray<PluginCard> cards;
+        juce::OwnedArray<LfoCard> lfoCards;
         juce::Viewport viewport;
         juce::Component content;
-        juce::TextButton addButton { "+ Efeito" };
+        juce::TextButton addButton { "+ Efeito" }, addLfoButton { "+ LFO" };
         juce::Label title, emptyLabel;
         TreeWatcher watcher;
 
         void showAddMenu();
+        void syncLfoCards();
         void changeListenerCallback (juce::ChangeBroadcaster*) override;
         void timerCallback() override;
     };

@@ -1,4 +1,9 @@
 #include "ui/DeviceChainView.h"
+#include "ui/ModulationUI.h"
+#include "ui/RackPanel.h"
+#include "ui/LfoCard.h"
+#include "model/Racks.h"
+#include "model/Modulation.h"
 #include "model/VocalEffects.h"
 #include "model/MidiEffects.h"
 #include "model/VocalTuner.h"
@@ -15,7 +20,7 @@ namespace imp
 {
 ParamKnob::ParamKnob (te::AutomatableParameter& p, MidiLearn& ml) : param (&p), midiLearn (ml)
 {
-    slider.onPopupMenu = [this] { MidiLearnUI::showMenu (midiLearn, *param, this); };
+    slider.onPopupMenu = [this] { ModulationUI::showMenu (*param, midiLearn, this); };
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     auto range = p.getValueRange();
@@ -47,9 +52,23 @@ ParamKnob::ParamKnob (te::AutomatableParameter& p, MidiLearn& ml) : param (&p), 
 
 void ParamKnob::update()
 {
-    if (! slider.isMouseButtonDown() && std::abs (slider.getValue() - param->getCurrentValue()) > 1e-6)
-        slider.setValue (param->getCurrentValue(), juce::dontSendNotification);
-    value.setText (param->getCurrentValueAsString(), juce::dontSendNotification);
+    // The knob shows the value the user set; modulation is drawn as a ring around it
+    const auto base = param->getCurrentBaseValue();
+    if (! slider.isMouseButtonDown() && std::abs (slider.getValue() - base) > 1e-6)
+        slider.setValue (base, juce::dontSendNotification);
+    if (dynamic_cast<te::MacroParameter*> (param.get()) != nullptr)   // macros go from 0 to 100%
+        value.setText (juce::String (juce::roundToInt (param->getCurrentValue() * 100.0f)) + "%", juce::dontSendNotification);
+    else
+        value.setText (param->getCurrentValueAsString(), juce::dontSendNotification);
+    if (name.getText() != param->getParameterName())   // macros can be renamed
+        name.setText (param->getParameterName(), juce::dontSendNotification);
+
+    const float modulated = param->hasActiveModifierAssignments() ? param->getCurrentValue() : std::numeric_limits<float>::lowest();
+    if (! juce::exactlyEqual (modulated, lastModulated))
+    {
+        lastModulated = modulated;
+        repaint();
+    }
 
     juce::String text;
     const auto status = MidiLearnUI::getStatus (midiLearn, *param, text);
@@ -65,6 +84,7 @@ void ParamKnob::update()
 
 void ParamKnob::paintOverChildren (juce::Graphics& g)
 {
+    ModulationUI::drawIndicator (g, slider, *param);
     MidiLearnUI::drawBadge (g, value.getBounds(), learnStatus, learnText);
 }
 
@@ -88,13 +108,24 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     removeButton.onClick = [this]
     {
         state.edit().getUndoManager().beginNewTransaction();
-        plugin->deleteFromParent();
+        if (auto rack = dynamic_cast<te::RackInstance*> (plugin.get()))
+            Racks::remove (*rack);
+        else if (plugin->isInRack())
+            Racks::removePlugin (*plugin);
+        else
+            plugin->deleteFromParent();
     };
     editorButton.setTooltip ("Abrir a interface do plugin");
     editorButton.onClick = [this] { plugin->showWindowExplicitly(); };
 
     auto move = [this] (int delta)
     {
+        if (plugin->isInRack())
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            Racks::movePlugin (*plugin, delta);
+            return;
+        }
         auto list = plugin->getOwnerList();
         if (list == nullptr) return;
         auto track = plugin->getOwnerTrack();
@@ -144,6 +175,15 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     if (tuner != nullptr)
         addTunerControls (*tuner);
 
+    // A rack shows its macros, chains and the plugins of one chain instead of knobs
+    if (auto rack = dynamic_cast<te::RackInstance*> (&p))
+    {
+        rackPanel = std::make_unique<RackPanel> (state, *rack);
+        addAndMakeVisible (*rackPanel);
+        rows = 3;
+        return;
+    }
+
     // Built-in plugins get knobs for their parameters; external plugins show their own UI
     auto params = p.getAutomatableParameters();
     const int maxKnobs = dynamic_cast<te::ExternalPlugin*> (&p) != nullptr ? 16 : 200;
@@ -155,8 +195,39 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     }
 }
 
+PluginCard::~PluginCard() = default;
+
+void PluginCard::mouseDown (const juce::MouseEvent& e)
+{
+    if (! e.mods.isPopupMenu() || e.y > 30)
+        return;
+
+    // Right-click on the title: put the plugin in a rack, or rename a rack
+    juce::PopupMenu m;
+    if (auto rack = dynamic_cast<te::RackInstance*> (plugin.get()))
+    {
+        te::RackType::Ptr type = rack->type;
+        m.addItem ("Renomear rack", [type]
+        {
+            ModulationUI::askForName ("Renomear rack", type->rackName.get(), [type] (juce::String n) { if (n.isNotEmpty()) type->rackName = n; });
+        });
+    }
+    else if (! plugin->isInRack() && plugin->getOwnerTrack() != nullptr && te::RackType::isPluginAllowed (plugin))
+    {
+        m.addItem (juce::String::fromUTF8 ("Colocar num rack (para somar outras cadeias em paralelo)"), [this]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            Racks::wrap (state.project, *plugin);
+        });
+    }
+    if (m.getNumItems() > 0)
+        m.showMenuAsync ({});
+}
+
 int PluginCard::getPreferredWidth() const
 {
+    if (rackPanel != nullptr)
+        return rackPanel->getPreferredWidth() + 16;
     const int cols = (knobs.size() + rows - 1) / std::max (1, rows);
     const int extra = dynamic_cast<VocalTunerPlugin*> (plugin.get()) != nullptr ? 190
                     : waveform != nullptr ? 110 + 280 : 0;
@@ -1086,7 +1157,7 @@ void PluginCard::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
     g.drawText (plugin->getName(), getLocalBounds().removeFromTop (30).reduced (10, 0).withTrimmedRight (150), juce::Justification::centredLeft);
 
-    if (knobs.isEmpty())
+    if (knobs.isEmpty() && rackPanel == nullptr)
     {
         g.setColour (Colours::textDim);
         g.setFont (juce::FontOptions (12.0f));
@@ -1110,6 +1181,12 @@ void PluginCard::resized()
         editorButton.setBounds (top.removeFromRight (50));
     }
     r.removeFromTop (6);
+
+    if (rackPanel != nullptr)
+    {
+        rackPanel->setBounds (r);
+        return;
+    }
 
     if (! combos.isEmpty())
     {
@@ -1145,6 +1222,7 @@ void PluginCard::resized()
 void PluginCard::update()
 {
     for (auto k : knobs) k->update();
+    if (rackPanel != nullptr) rackPanel->update();
     refreshSidechainBox();
     if (waveform != nullptr) waveform->repaint();
     if (eqGraph != nullptr) eqGraph->repaint();
@@ -1191,6 +1269,15 @@ DeviceChainView::DeviceChainView (AppState& s) : state (s)
 
     addButton.onClick = [this] { showAddMenu(); };
     addAndMakeVisible (addButton);
+    addLfoButton.setTooltip (juce::String::fromUTF8 ("Um LFO livre: move qualquer knob desta faixa (volume, filtro, macros…) em ciclos"));
+    addLfoButton.onClick = [this]
+    {
+        if (track == nullptr) return;
+        state.edit().getUndoManager().beginNewTransaction();
+        Modulation::addLfo (*track);
+        syncLfoCards();
+    };
+    addAndMakeVisible (addLfoButton);
 
     title.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     addAndMakeVisible (title);
@@ -1223,9 +1310,12 @@ void DeviceChainView::rebuild()
     emptyLabel.setVisible (track == nullptr);
     addButton.setEnabled (track != nullptr);
 
+    addLfoButton.setEnabled (track != nullptr && track->getModifierList() != nullptr);
+
     if (track == nullptr)
     {
         cards.clear();
+        lfoCards.clear();
         watcher.watch ({});
         title.setText ({}, juce::dontSendNotification);
         return;
@@ -1246,6 +1336,24 @@ void DeviceChainView::rebuild()
         for (auto p : plugins)
             content.addAndMakeVisible (cards.add (new PluginCard (state, *p)));
     }
+    syncLfoCards();
+    resized();
+}
+
+void DeviceChainView::syncLfoCards()
+{
+    juce::ReferenceCountedArray<te::LFOModifier> lfos;
+    if (track != nullptr)
+        lfos = Modulation::getLfos (*track);
+    bool same = lfos.size() == lfoCards.size();
+    for (int i = 0; same && i < lfos.size(); ++i)
+        same = lfoCards[i]->lfo.get() == lfos[i];
+    if (same)
+        return;
+
+    lfoCards.clear();
+    for (auto lfo : lfos)
+        content.addAndMakeVisible (lfoCards.add (new LfoCard (state, *track, *lfo)));
     resized();
 }
 
@@ -1303,6 +1411,24 @@ void DeviceChainView::showAddMenu()
         sidechain.addItem ("Crie outra faixa primeiro (ex.: a bateria)", false, false, nullptr);
     m.addSubMenu ("Compressor com sidechain", sidechain);
 
+    // Racks: chains side by side, with macros
+    {
+        juce::PopupMenu racks;
+        for (int i = 0; i < (int) Racks::Preset::numPresets; ++i)
+        {
+            const auto preset = (Racks::Preset) i;
+            if (Racks::presetNeedsInstrumentTrack (preset) && ! isAudioTrack)
+                continue;
+            racks.addItem (Racks::getPresetName (preset) + juce::String::fromUTF8 (" \xe2\x80\x94 ") + Racks::getPresetDescription (preset),
+                           [this, t, preset]
+                           {
+                               state.edit().getUndoManager().beginNewTransaction();
+                               Racks::createPreset (state.project, *t, preset);
+                           });
+        }
+        m.addSubMenu ("Rack (cadeias em paralelo, macros)", racks);
+    }
+
     juce::PopupMenu instruments;
     instruments.addItem ("Sintetizador 4OSC", [this, t]
     {
@@ -1344,6 +1470,11 @@ void DeviceChainView::showAddMenu()
             state.edit().getUndoManager().beginNewTransaction();
             state.project.addEffect (*t, ChordPlugin::xmlTypeName);
         });
+        midiFx.addItem (juce::String::fromUTF8 ("Faixa de notas (só deixa passar um trecho do teclado)"), [this, t]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            state.project.addEffect (*t, NoteRangePlugin::xmlTypeName);
+        });
         m.addSeparator();
         m.addSubMenu ("Efeitos MIDI", midiFx);
         m.addSubMenu ("Instrumentos internos", instruments);
@@ -1382,6 +1513,8 @@ void DeviceChainView::showAddMenu()
 void DeviceChainView::timerCallback()
 {
     for (auto c : cards) c->update();
+    syncLfoCards();
+    for (auto c : lfoCards) c->update();
 }
 
 void DeviceChainView::paint (juce::Graphics& g)
@@ -1395,6 +1528,8 @@ void DeviceChainView::resized()
     auto top = r.removeFromTop (28);
     title.setBounds (top.removeFromLeft (200));
     addButton.setBounds (top.removeFromLeft (90).reduced (0, 2));
+    top.removeFromLeft (6);
+    addLfoButton.setBounds (top.removeFromLeft (70).reduced (0, 2));
     r.removeFromTop (4);
     emptyLabel.setBounds (r);
     viewport.setBounds (r);
@@ -1407,6 +1542,11 @@ void DeviceChainView::resized()
         const int w = c->getPreferredWidth();
         c->setBounds (x, 0, w, h);
         x += w + 6;
+    }
+    for (auto c : lfoCards)
+    {
+        c->setBounds (x, 0, LfoCard::preferredWidth, h);
+        x += LfoCard::preferredWidth + 6;
     }
     content.setSize (std::max (x, r.getWidth()), h);
 }

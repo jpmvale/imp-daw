@@ -19,6 +19,13 @@
 - **PDF e MusicXML**: salva a partitura em PDF (A4, várias páginas) e exporta MusicXML do clipe ou da música inteira, para abrir no MuseScore, Sibelius, Finale ou Dorico.
 - **Importar partitura**: Arquivo > Importar partitura abre MusicXML e .mxl. Cada parte vira uma faixa com o instrumento do Imp que combina com o nome (violino, flauta, baixo...), e uma música nova pega o andamento, o compasso e o tom da partitura.
 
+### Racks e modulação
+- **Racks**: várias cadeias de plugins em paralelo num lugar só da faixa (+ Efeito > Rack, ou botão direito no título de um plugin > Colocar num rack). Cada cadeia tem nome, volume, mute e solo; nos racks de instrumento, uma faixa de notas para dividir o teclado, separar camadas por velocity ou transpor.
+- **8 macros por rack**: cada macro move os knobs que você escolher dentro do rack, cada um com a sua quantidade.
+- **Prontos**: compressão paralela, camadas de instrumento e divisão de teclado.
+- **LFO livre**: botão + LFO. Move qualquer knob da faixa (volume, pan, filtro, macros...), com 11 formas, ritmo da música ou Hz, e quanto move cada destino. Os knobs modulados mostram um anel roxo com o valor de agora.
+- **Faixa de notas** também existe sozinha, em Efeitos MIDI: deixa passar só um trecho do teclado ou de velocity.
+
 ### Sons
 - **Wavetable**: sintetizador de tabelas de onda com dois osciladores, 8 tabelas do Imp (ou qualquer WAV de wavetable), uníssono de até 7 vozes, filtro com envelope, LFO na posição da tabela e 9 presets. Sem aliasing nas notas agudas.
 - **Granular**: sintetizador de grãos que toca qualquer som (ou um instrumento do Imp) como uma nuvem: posição, espalhar, tamanho, densidade, andar pelo som ou congelar, variação de tom e grãos ao contrário. 6 presets.

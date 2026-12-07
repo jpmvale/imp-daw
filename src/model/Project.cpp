@@ -1,4 +1,5 @@
 #include "model/Project.h"
+#include "model/Modulation.h"
 #include "model/WavetableSynth.h"
 #include "model/GranularSynth.h"
 #include "model/PadController.h"
@@ -223,6 +224,7 @@ void Project::prepareEdit()
             edit->getMasterPluginList().insertPlugin (lufs, -1, nullptr);
 
     completeTracks();
+    Modulation::restoreBaseValues (*edit);
     applyLoopRecordMode();
     Session::ensureSlots (*edit);
     ensureSends();
@@ -359,6 +361,7 @@ juce::Result Project::save()
 juce::Result Project::saveAs (const juce::File& f)
 {
     auto target = f.hasFileExtension (fileExtension) ? f : f.withFileExtension (fileExtension);
+    Modulation::storeBaseValues (*edit);
     edit->flushState();
 
     if (! te::EditFileOperations (*edit).writeToFile (target, false))
@@ -403,6 +406,7 @@ bool Project::writeRecoveryCopy()
     if (! edit->hasChangedSinceSaved())
         return false;
 
+    Modulation::storeBaseValues (*edit);
     edit->flushState();
     auto copy = edit->state.createCopy();
 
@@ -1334,7 +1338,8 @@ te::Plugin* Project::addEffect (te::Track& track, const juce::String& xmlTypeNam
 
 bool Project::isMidiEffect (te::Plugin& p)
 {
-    return dynamic_cast<ArpeggiatorPlugin*> (&p) != nullptr || dynamic_cast<ChordPlugin*> (&p) != nullptr;
+    return dynamic_cast<ArpeggiatorPlugin*> (&p) != nullptr || dynamic_cast<ChordPlugin*> (&p) != nullptr
+        || dynamic_cast<NoteRangePlugin*> (&p) != nullptr;
 }
 
 juce::Array<te::Plugin*> Project::getUserPlugins (te::Track& track) const

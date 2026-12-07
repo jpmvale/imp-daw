@@ -125,6 +125,8 @@ set(CORE_SOURCES
     src/model/Notation.cpp
     src/model/ScoreLayout.cpp
     src/model/MusicXml.cpp
+    src/model/Racks.cpp
+    src/model/Modulation.cpp
 )
 
 set(UI_SOURCES
@@ -146,6 +148,9 @@ set(UI_SOURCES
     src/ui/MainComponent.cpp
     src/ui/ShortcutEditor.cpp
     src/ui/NotationView.cpp
+    src/ui/ModulationUI.cpp
+    src/ui/RackPanel.cpp
+    src/ui/LfoCard.cpp
 )
 
 juce_add_gui_app(Imp

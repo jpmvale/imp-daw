@@ -33,7 +33,10 @@ juce::String MidiLearn::getOwnerID (te::AutomatableParameter& p)
 {
     if (auto plugin = p.getPlugin())
         return plugin->itemID.toString();
-    return {};
+    // LFOs and rack macros: the modifier or the macro list they belong to
+    if (dynamic_cast<te::MacroParameter*> (&p) != nullptr)
+        return {};    // a macro's own id is already unique
+    return p.getOwnerID().toString();
 }
 
 te::AutomatableParameter* MidiLearn::findParameter (const juce::ValueTree& m) const

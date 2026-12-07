@@ -472,4 +472,126 @@ void ChordPlugin::applyToBuffer (const te::PluginRenderContext& fc)
     scheduler.flush (midi, blockSeconds, fc.midiBufferOffset);
     midi.sortByTimestamp();
 }
+//==============================================================================
+const char* NoteRangePlugin::xmlTypeName = "impNoteRange";
+
+NoteRangePlugin::NoteRangePlugin (te::PluginCreationInfo info) : te::Plugin (info)
+{
+    auto um = getUndoManager();
+    lowValue.referTo (state, "low", um, 0.0f);
+    highValue.referTo (state, "high", um, 127.0f);
+    lowVelocityValue.referTo (state, "lowVelocity", um, 1.0f);
+    highVelocityValue.referTo (state, "highVelocity", um, 127.0f);
+    transposeValue.referTo (state, "transpose", um, 0.0f);
+
+    auto noteName = [] (float v) { return juce::MidiMessage::getMidiNoteName (juce::roundToInt (v), true, true, 4); };
+    auto noteFromName = [] (const juce::String& s)
+    {
+        for (int n = 0; n < 128; ++n)
+            if (juce::MidiMessage::getMidiNoteName (n, true, true, 4).equalsIgnoreCase (s.trim()))
+                return (float) n;
+        return s.getFloatValue();
+    };
+    auto number = [] (float v) { return juce::String (juce::roundToInt (v)); };
+    auto fromNumber = [] (const juce::String& s) { return s.getFloatValue(); };
+
+    lowParam = addParam ("low", "Nota mais grave", { 0.0f, 127.0f, 1.0f }, noteName, noteFromName);
+    highParam = addParam ("high", "Nota mais aguda", { 0.0f, 127.0f, 1.0f }, noteName, noteFromName);
+    lowVelocityParam = addParam ("lowVelocity", juce::String::fromUTF8 ("Velocity mínima"), { 1.0f, 127.0f, 1.0f }, number, fromNumber);
+    highVelocityParam = addParam ("highVelocity", juce::String::fromUTF8 ("Velocity máxima"), { 1.0f, 127.0f, 1.0f }, number, fromNumber);
+    transposeParam = addParam ("transpose", "Transpor", { -48.0f, 48.0f, 1.0f },
+                               [] (float v) { auto i = juce::roundToInt (v); return (i > 0 ? "+" : "") + juce::String (i) + " st"; },
+                               fromNumber);
+
+    lowParam->attachToCurrentValue (lowValue);
+    highParam->attachToCurrentValue (highValue);
+    lowVelocityParam->attachToCurrentValue (lowVelocityValue);
+    highVelocityParam->attachToCurrentValue (highVelocityValue);
+    transposeParam->attachToCurrentValue (transposeValue);
+}
+
+NoteRangePlugin::~NoteRangePlugin()
+{
+    notifyListenersOfDeletion();
+    for (auto p : getAutomatableParameters())
+        p->detachFromCurrentValue();
+}
+
+void NoteRangePlugin::initialise (const te::PluginInitialisationInfo&)  { reset(); }
+
+void NoteRangePlugin::reset()
+{
+    for (auto& channel : sent) channel.fill (0);
+}
+
+void NoteRangePlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
+{
+    te::copyPropertiesToCachedValues (v, lowValue, highValue, lowVelocityValue, highVelocityValue, transposeValue);
+    for (auto p : getAutomatableParameters())
+        p->updateFromAttachedValue();
+}
+
+bool NoteRangePlugin::passes (int note, int velocity) const
+{
+    const int low = juce::roundToInt (lowParam->getCurrentValue()), high = juce::roundToInt (highParam->getCurrentValue());
+    const int lowVel = juce::roundToInt (lowVelocityParam->getCurrentValue()), highVel = juce::roundToInt (highVelocityParam->getCurrentValue());
+    return note >= std::min (low, high) && note <= std::max (low, high)
+        && velocity >= std::min (lowVel, highVel) && velocity <= std::max (lowVel, highVel);
+}
+
+void NoteRangePlugin::setRange (int lowNote, int highNote)
+{
+    lowParam->setParameter ((float) juce::jlimit (0, 127, lowNote), juce::sendNotification);
+    highParam->setParameter ((float) juce::jlimit (0, 127, highNote), juce::sendNotification);
+}
+
+void NoteRangePlugin::applyToBuffer (const te::PluginRenderContext& fc)
+{
+    if (fc.bufferForMidiMessages == nullptr)
+        return;
+
+    auto& midi = *fc.bufferForMidiMessages;
+    if (midi.isAllNotesOff)
+        reset();
+
+    const int transpose = juce::roundToInt (transposeParam->getCurrentValue());
+
+    // Notes outside the range go; a note-off always follows its note-on, even if the range
+    // changed while the key was held, so nothing hangs
+    for (int i = 0; i < midi.size();)
+    {
+        auto& m = midi[i];
+        bool keep = true;
+
+        if (m.isNoteOnOrOff())
+        {
+            const int channel = juce::jlimit (1, 16, m.getChannel()) - 1;
+            const int note = m.getNoteNumber();
+            auto& held = sent[(size_t) channel][(size_t) note];
+
+            if (m.isNoteOn())
+            {
+                const int target = note + transpose;
+                keep = passes (note, m.getVelocity()) && juce::isPositiveAndBelow (target, 128);
+                if (keep)
+                {
+                    held = (juce::uint8) (target + 1);
+                    m.setNoteNumber (target);
+                }
+            }
+            else
+            {
+                keep = held > 0;
+                if (keep)
+                {
+                    m.setNoteNumber (held - 1);
+                    held = 0;
+                }
+            }
+        }
+
+        if (keep) ++i;
+        else midi.remove (i);
+    }
+}
 }

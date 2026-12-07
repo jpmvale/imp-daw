@@ -129,4 +129,44 @@ namespace imp
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChordPlugin)
     };
+    /** Note range: lets through only the notes (and velocities) inside a range, optionally
+        transposed. Used for keyboard splits and velocity layers inside racks. */
+    class NoteRangePlugin : public te::Plugin
+    {
+    public:
+        NoteRangePlugin (te::PluginCreationInfo);
+        ~NoteRangePlugin() override;
+
+        static const char* getPluginName()                  { return "Faixa de notas"; }
+        static const char* xmlTypeName;
+
+        juce::String getName() const override               { return "Faixa de notas"; }
+        juce::String getPluginType() override               { return xmlTypeName; }
+        juce::String getShortName (int) override            { return "Faixa"; }
+        juce::String getSelectableDescription() override    { return "Faixa de notas"; }
+        bool takesMidiInput() override                      { return true; }
+        bool takesAudioInput() override                     { return false; }
+        bool producesAudioWhenNoAudioInput() override       { return false; }
+        bool canBeAddedToClip() override                    { return false; }
+        int getNumOutputChannelsGivenInputs (int) override  { return 0; }
+        BusLayout getBusses() const override                { return {}; }
+
+        void initialise (const te::PluginInitialisationInfo&) override;
+        void deinitialise() override {}
+        void reset() override;
+        void applyToBuffer (const te::PluginRenderContext&) override;
+        void restorePluginStateFromValueTree (const juce::ValueTree&) override;
+
+        /** Does a note-on with this note and velocity (1-127) pass? */
+        bool passes (int note, int velocity) const;
+        void setRange (int lowNote, int highNote);
+
+        juce::CachedValue<float> lowValue, highValue, lowVelocityValue, highVelocityValue, transposeValue;
+        te::AutomatableParameter::Ptr lowParam, highParam, lowVelocityParam, highVelocityParam, transposeParam;
+
+    private:
+        std::array<std::array<juce::uint8, 128>, 16> sent {};   // note sent for each (channel, note) held, +1; 0 = none
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NoteRangePlugin)
+    };
 }

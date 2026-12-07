@@ -141,6 +141,7 @@ void registerImpPlugins (te::Engine& engine)
     engine.getPluginManager().createBuiltInType<SamplerInstrument>();
     engine.getPluginManager().createBuiltInType<ArpeggiatorPlugin>();
     engine.getPluginManager().createBuiltInType<ChordPlugin>();
+    engine.getPluginManager().createBuiltInType<NoteRangePlugin>();
     engine.getPluginManager().createBuiltInType<VocalTunerPlugin>();
     engine.getPluginManager().createBuiltInType<SaturatorPlugin>();
     engine.getPluginManager().createBuiltInType<ImpReverbPlugin>();

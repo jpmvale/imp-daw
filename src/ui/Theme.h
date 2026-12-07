@@ -19,6 +19,7 @@ namespace imp
         const juce::Colour playhead     { 0xffffffff };
         const juce::Colour mute         { 0xffffca28 };
         const juce::Colour solo         { 0xff4fc3f7 };
+        const juce::Colour modulation   { 0xffb388ff };   // LFOs and macros
     }
 
     class Theme : public juce::LookAndFeel_V4
