@@ -238,4 +238,63 @@ juce::Array<te::AudioTrack*> getGhostSourceTracks (te::MidiClip& clip)
     }
     return result;
 }
+
+//==============================================================================
+NoteClipboard copyNotes (const juce::Array<te::MidiNote*>& notes)
+{
+    NoteClipboard cb;
+    if (notes.isEmpty())
+        return cb;
+    double first = std::numeric_limits<double>::max(), last = 0.0;
+    for (auto n : notes)
+    {
+        first = std::min (first, n->getStartBeat().inBeats());
+        last = std::max (last, n->getEndBeat().inBeats());
+    }
+    for (auto n : notes)
+        cb.notes.push_back (te::MidiNote::createNote (*n, te::BeatPosition::fromBeats (n->getStartBeat().inBeats() - first),
+                                                      n->getLengthBeats()));
+    cb.lengthBeats = last - first;
+    return cb;
+}
+
+juce::Array<te::MidiNote*> pasteNotes (te::MidiClip& clip, const NoteClipboard& cb, double beat, juce::UndoManager* um)
+{
+    juce::Array<te::MidiNote*> added;
+    beat = std::max (0.0, beat);
+    for (auto& v : cb.notes)
+    {
+        te::MidiNote source (v);
+        auto copy = te::MidiNote::createNote (source, te::BeatPosition::fromBeats (beat + (double) v[te::IDs::b]),
+                                              source.getLengthBeats());
+        if (auto n = clip.getSequence().addNote (te::MidiNote (copy), um))
+            added.add (n);
+    }
+    return added;
+}
+
+juce::Array<te::MidiNote*> duplicateNotes (te::MidiClip& clip, const juce::Array<te::MidiNote*>& notes, juce::UndoManager* um)
+{
+    if (notes.isEmpty())
+        return {};
+    double first = std::numeric_limits<double>::max(), last = 0.0;
+    for (auto n : notes)
+    {
+        first = std::min (first, n->getStartBeat().inBeats());
+        last = std::max (last, n->getEndBeat().inBeats());
+    }
+    return pasteNotes (clip, copyNotes (notes), first + (last - first), um);
+}
+
+juce::Array<te::MidiNote*> notesInArea (te::MidiClip& clip, double fromBeat, double toBeat, int lowPitch, int highPitch)
+{
+    if (fromBeat > toBeat) std::swap (fromBeat, toBeat);
+    if (lowPitch > highPitch) std::swap (lowPitch, highPitch);
+    juce::Array<te::MidiNote*> out;
+    for (auto n : clip.getSequence().getNotes())
+        if (n->getNoteNumber() >= lowPitch && n->getNoteNumber() <= highPitch
+            && n->getStartBeat().inBeats() < toBeat && n->getEndBeat().inBeats() > fromBeat)
+            out.add (n);
+    return out;
+}
 }

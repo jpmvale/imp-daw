@@ -3,6 +3,7 @@
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
 #include "ui/MidiLearnUI.h"
+#include "model/ClipOps.h"
 
 namespace imp
 {
@@ -66,6 +67,13 @@ namespace imp
         float yToValue (te::AutomatableParameter&, float y, juce::Rectangle<int> lane) const;
         void drawAutomation (juce::Graphics&, te::AudioTrack&, juce::Rectangle<int> lane);
         te::Clip::Ptr dragClip;
+        std::vector<ClipOps::Origin> dragOrigins;   // every selected clip, when several move together
+
+        // Lasso: dragging on empty space selects the clips it touches
+        bool lassoActive = false, lassoPending = false;
+        juce::Point<int> lassoStart, lassoEnd;
+        juce::Array<te::Clip*> lassoBase;            // kept when Shift is held
+        void updateLasso();
         te::ClipPosition dragStartPos;
         double dragStartBeat = 0.0, dragStartLenBeats = 0.0;
         int dragStartTrack = -1;
@@ -146,6 +154,9 @@ namespace imp
 
         void setZoom (double pixelsPerBeat, float anchorX);
         void scrollToShowPlayhead();
+
+        /** Zooms and scrolls so the selected clips fill the view (or the whole song with none). */
+        void zoomToFit();
 
         std::function<void()> onAddTrackRequested;
 

@@ -43,6 +43,7 @@
 #include "model/AtmosExport.h"
 #include "model/SamplerInstrument.h"
 #include "model/Modulation.h"
+#include "model/ClipOps.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -1537,6 +1538,153 @@ namespace
         const double sumDb = 10.0 * std::log10 (std::max (1.0e-12, sumErr / ref));
         std::cout << "  soma dos stems vs musica: " << juce::String (sumDb, 1) << " dB de diferenca" << std::endl;
         check (sumDb < -15.0, "os stems somados voltam a musica");
+    }
+
+    void testEditing (te::Engine& engine)
+    {
+        std::cout << "Edicao: varios clipes e notas, copiar, colar, renderizar" << std::endl;
+        namespace CO = imp::ClipOps;
+        imp::Project p (engine);
+        p.createNew (false);
+        p.setBpm (120.0);
+        auto& edit = p.getEdit();
+        auto& ts = edit.tempoSequence;
+        auto beatOf = [&] (te::Clip* c) { return ts.toBeats (c->getPosition().getStart()).inBeats(); };
+        auto lenOf = [&] (te::Clip* c) { return ts.toBeats (c->getPosition().getEnd()).inBeats() - beatOf (c); };
+        auto near = [] (double a, double b) { return std::abs (a - b) < 1.0e-3; };
+
+        auto synth = p.addInstrumentTrack ("Synth");
+        auto drums = p.addDrumTrack ("Bateria");
+        auto voice = p.addAudioTrack ("Voz");
+        auto synth2 = p.addInstrumentTrack ("Synth 2");
+        auto tracks = p.getTracks();
+        const int iSynth = tracks.indexOf (synth), iVoice = tracks.indexOf (voice), iSynth2 = tracks.indexOf (synth2);
+
+        for (auto c : CO::allClips (tracks)) c->removeFromParent();
+        auto a = p.addMidiClip (*synth, te::BeatPosition::fromBeats (0.0), te::BeatDuration::fromBeats (4.0));
+        auto b = p.addMidiClip (*synth, te::BeatPosition::fromBeats (8.0), te::BeatDuration::fromBeats (4.0));
+        a->getSequence().addNote (60, te::BeatPosition(), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+        auto wavFile = juce::File::createTempFile (".wav");
+        writeWav (wavFile, 2.0, [] (double t) { return (float) (0.4 * std::sin (juce::MathConstants<double>::twoPi * 220.0 * t)); });
+        auto w = p.importAudio (*voice, wavFile, ts.toTime (te::BeatPosition::fromBeats (4.0)));
+        check (a != nullptr && b != nullptr && w != nullptr, "dois clipes MIDI e um de audio");
+        if (a == nullptr || b == nullptr || w == nullptr) return;
+        w->setAutoTempo (false);
+
+        // Span and lasso
+        auto span = CO::getSpan ({ a, b, w });
+        check (near (span.getStart(), 0.0) && near (span.getEnd(), 12.0), "extensao da selecao: 0 a 12 tempos");
+        check (near (CO::getSpan ({ a }).getLength(), 4.0), "extensao de um clipe de 4 tempos");
+        auto inArea = CO::clipsInArea (tracks, iSynth, iVoice, 3.0, 5.0);
+        check (inArea.size() == 2 && inArea.contains (a) && inArea.contains (w), "laco pega os clipes que toca (" + juce::String (inArea.size()) + ")");
+        check (CO::clipsInArea (tracks, iSynth, iSynth, 4.0, 8.0).isEmpty(), "laco no vazio entre clipes nao pega nada");
+        check (CO::allClips (tracks).size() == 3, "selecionar tudo: 3 clipes");
+
+        // Copy + paste at another place keeps the layout
+        auto cb = CO::copy ({ a, w }, tracks);
+        check (cb.items.size() == 2 && near (cb.lengthBeats, CO::getSpan ({ a, w }).getLength()) && cb.lengthBeats > 6.0, "copia dois clipes com a extensao deles (" + juce::String (cb.lengthBeats) + ")");
+        check (cb.items[1].trackOffset == iVoice - iSynth && near (cb.items[1].beatOffset, 4.0), "copia guarda distancia de faixas e tempos");
+        auto pasted = CO::paste (cb, edit, tracks, iSynth, 16.0);
+        check (pasted.size() == 2, "colou os dois");
+        if (pasted.size() == 2)
+        {
+            auto pm = dynamic_cast<te::MidiClip*> (pasted[0]);
+            auto pw = dynamic_cast<te::WaveAudioClip*> (pasted[1]);
+            check (pm != nullptr && pm->getTrack() == synth && near (beatOf (pm), 16.0) && near (lenOf (pm), 4.0), "MIDI colado no tempo 16 com 4 tempos");
+            check (pm != nullptr && pm->getSequence().getNumNotes() == 1 && pm->itemID != a->itemID, "clipe colado tem as notas e um id novo");
+            check (pw != nullptr && pw->getTrack() == voice && near (beatOf (pw), 20.0), "audio colado 4 tempos depois, na faixa de audio");
+            check (pw != nullptr && pw->getSourceFileReference().getFile() == wavFile, "audio colado aponta para o mesmo arquivo");
+        }
+
+        // Kinds: an audio clip pasted starting on a MIDI track goes to the next audio track
+        auto cbAudio = CO::copy ({ w }, tracks);
+        auto onMidi = CO::paste (cbAudio, edit, tracks, iSynth, 32.0);
+        check (onMidi.size() == 1 && onMidi[0]->getTrack() == voice, "audio colado numa faixa MIDI vai para a faixa de audio abaixo");
+        auto noPlace = CO::paste (cbAudio, edit, tracks, iSynth2, 32.0);
+        check (noPlace.isEmpty(), "sem faixa de audio abaixo: nao cola");
+        for (auto c : onMidi) c->removeFromParent();
+
+        // Duplicate a group: right after its end
+        auto dups = CO::duplicate ({ a, b }, edit, tracks);
+        check (dups.size() == 2 && near (beatOf (dups[0]), 12.0) && near (beatOf (dups[1]), 20.0), "duplicar o grupo poe a copia depois do fim (12 e 20)");
+
+        // Moving a group together, between tracks of the same kind only
+        auto origins = CO::snapshot ({ a, b }, tracks);
+        CO::move (origins, tracks, 2.0, iSynth2 - iSynth);
+        check (near (beatOf (a), 2.0) && near (beatOf (b), 10.0) && a->getTrack() == synth2 && b->getTrack() == synth2, "mover o grupo: +2 tempos e para outra faixa de instrumento");
+        CO::move (origins, tracks, -5.0, 0);
+        check (near (beatOf (a), 0.0) && near (beatOf (b), 8.0) && a->getTrack() == synth, "mover nao passa do comeco e volta a faixa");
+        auto mixed = CO::snapshot ({ a, w }, tracks);
+        CO::move (mixed, tracks, 0.0, 1);
+        check (a->getTrack() == synth && w->getTrack() == voice, "grupo com audio e MIDI nao muda de faixa se algum nao cabe");
+
+        // Delete
+        const int before = CO::allClips (tracks).size();
+        CO::remove (dups);
+        check (CO::allClips (tracks).size() == before - 2, "apagar varios clipes");
+
+        // Session clips are left out
+        imp::Session::ensureSlots (edit);
+        if (auto sc = imp::Session::createClip (p, *synth, 0))
+            check (CO::arrangementOnly ({ sc, a }).size() == 1, "clipe da Session View fica fora da copia do arranjo");
+
+        // Bounce to audio
+        {
+            juce::String why;
+            auto bounced = CO::renderToAudio (p, { a }, &why);
+            check (bounced != nullptr, "renderizar em audio: " + (bounced != nullptr ? juce::String ("ok") : why));
+            if (bounced != nullptr)
+            {
+                auto t = dynamic_cast<te::AudioTrack*> (bounced->getTrack());
+                auto nowTracks = p.getTracks();
+                check (t != nullptr && imp::getTrackKind (*t) == imp::TrackKind::audio && nowTracks.indexOf (t) == nowTracks.indexOf (synth) + 1,
+                       "faixa de audio nova logo abaixo da original");
+                check (near (beatOf (bounced), 0.0) && bounced->getPosition().getLength().inSeconds() > 0.4, "audio no mesmo lugar do clipe");
+                check (a->isMuted() && ! b->isMuted(), "clipe original fica mudo, os outros nao");
+                juce::AudioBuffer<float> buf; double rate = 0;
+                std::unique_ptr<juce::AudioFormatReader> r (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (bounced->getSourceFileReference().getFile()));
+                float peak = 0.0f;
+                if (r != nullptr)
+                {
+                    buf.setSize ((int) r->numChannels, (int) r->lengthInSamples);
+                    r->read (&buf, 0, (int) r->lengthInSamples, 0, true, true);
+                    peak = buf.getMagnitude (0, buf.getNumSamples());
+                    rate = r->sampleRate;
+                }
+                check (peak > 0.01f && rate > 0, "o audio renderizado tem som (pico " + juce::String (peak, 3) + ")");
+            }
+            check (CO::renderToAudio (p, { a, w }, &why) == nullptr, "clipes de faixas diferentes: avisa");
+        }
+
+        // Notes
+        namespace ME = imp::MidiEdit;
+        auto m = p.addMidiClip (*synth2, te::BeatPosition::fromBeats (40.0), te::BeatDuration::fromBeats (8.0));
+        auto& seq = m->getSequence();
+        auto n1 = seq.addNote (60, te::BeatPosition::fromBeats (1.0), te::BeatDuration::fromBeats (1.0), 90, 0, nullptr);
+        auto n2 = seq.addNote (64, te::BeatPosition::fromBeats (2.0), te::BeatDuration::fromBeats (0.5), 70, 0, nullptr);
+        seq.addNote (72, te::BeatPosition::fromBeats (6.0), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+        imp::NoteExpression::drawLine (*m, *n2, imp::NoteExpression::Type::pitch, 0.0, 0.0, 0.5, 1.0, 0.125, nullptr);
+
+        auto area = ME::notesInArea (*m, 0.5, 3.0, 59, 65);
+        check (area.size() == 2 && area.contains (n1) && area.contains (n2), "laco no piano roll pega as notas da area");
+        check (ME::notesInArea (*m, 0.5, 3.0, 61, 63).isEmpty(), "laco fora das alturas nao pega nada");
+
+        auto ncb = ME::copyNotes ({ n1, n2 });
+        check (ncb.notes.size() == 2 && near (ncb.lengthBeats, 1.5), "copiar notas: 2 notas, 1,5 tempo");
+        auto newNotes = ME::pasteNotes (*m, ncb, 4.0, nullptr);
+        check (newNotes.size() == 2 && seq.getNumNotes() == 5, "colar notas adiciona 2");
+        if (newNotes.size() == 2)
+        {
+            check (near (newNotes[0]->getStartBeat().inBeats(), 4.0) && newNotes[0]->getNoteNumber() == 60 && newNotes[0]->getVelocity() == 90,
+                   "primeira nota colada no tempo 4, mesma altura e velocity");
+            check (near (newNotes[1]->getStartBeat().inBeats(), 5.0) && newNotes[1]->getNoteNumber() == 64 && near (newNotes[1]->getLengthBeats().inBeats(), 0.5),
+                   "segunda nota mantem a distancia e o tamanho");
+            check (imp::NoteExpression::hasExpression (*newNotes[1], imp::NoteExpression::Type::pitch), "nota colada leva o MPE junto");
+        }
+        auto dupNotes = ME::duplicateNotes (*m, { n1, n2 }, nullptr);
+        check (dupNotes.size() == 2 && near (dupNotes[0]->getStartBeat().inBeats(), 2.5), "duplicar notas: logo depois da ultima (2,5)");
+
+        wavFile.deleteFile();
     }
 
     void runTests (te::Engine& engine)
@@ -5801,6 +5949,8 @@ int main()
             testAtmos (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "lite")
             testLiteRoadmap (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "editing")
+            testEditing (engine);
         else
         {
             runTests (engine);
@@ -5815,6 +5965,7 @@ int main()
             testSurround (engine);
             testAtmos (engine);
             testLiteRoadmap (engine);
+            testEditing (engine);
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;

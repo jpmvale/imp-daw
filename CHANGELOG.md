@@ -2,6 +2,13 @@
 
 ## Próxima versão
 
+### Edição do dia a dia
+- **Vários clipes de uma vez**: arraste no vazio da linha do tempo para um laço, Shift ou Cmd/Ctrl + clique para somar ou tirar clipes, Cmd/Ctrl + A para todos. Arrastar um move todos juntos (e muda de faixa quando todos cabem).
+- **Copiar, recortar e colar** (Cmd/Ctrl + C, X, V): os clipes colam na agulha a partir da faixa selecionada, cada um no tipo de faixa certo, e a agulha anda para o fim do que foi colado. Cmd/Ctrl + D duplica a seleção logo depois dela; Delete apaga todos.
+- **Várias notas no piano roll**: Shift + arrastar faz o laço, Shift + clique soma notas, Cmd/Ctrl + A pega todas. Arrastar move ou estica o grupo, as setas movem e transpõem, e copiar, colar, duplicar e apagar valem para todas (com o MPE de cada nota).
+- **Renderizar em áudio** (Cmd/Ctrl + B, ou botão direito no clipe): os clipes viram áudio com o instrumento e os efeitos numa faixa nova logo abaixo, e os originais ficam mudos.
+- **Zoom para caber** (Z, ou Exibir): mostra a seleção ou a música inteira.
+
 ### Tocar com outros
 - **Ableton Link**: botão Link na barra. Andamento, batida e play/stop junto com outros apps e aparelhos na rede (Live, Bitwig, apps de celular, outro Imp).
 - **Launchpad e Push**: Launchpad X, Mini MK3 e Pro MK3 e Push 2 e 3 viram lançadores de clipes da Session View, com os pads na cor da faixa, cenas, setas e o quadro do controlador desenhado na tela.

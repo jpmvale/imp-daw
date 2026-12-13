@@ -4,6 +4,7 @@
 #include "ui/EditWatcher.h"
 #include "model/Scales.h"
 #include "model/NoteExpression.h"
+#include "model/MidiEdit.h"
 
 namespace imp
 {
@@ -41,6 +42,16 @@ namespace imp
         float expressionToLaneY (float v) const;
         double dragStartBeat = 0, dragStartLen = 0;
         int dragStartPitch = 0, dragStartVel = 0;
+
+        // Several notes dragged together: where each was when the drag began
+        struct NoteOrigin { te::MidiNote* note; double start, length; int pitch; };
+        std::vector<NoteOrigin> dragGroup;
+
+        // Lasso (Shift + drag on empty space)
+        bool lassoActive = false;
+        juce::Point<float> lassoStart, lassoEnd;
+        juce::Array<te::MidiNote*> lassoBase;
+        void updateLasso();
 
         te::MidiNote* noteAt (juce::Point<float>, bool* nearEnd = nullptr) const;
         void preview (int pitch, int velocity);
@@ -93,7 +104,21 @@ namespace imp
         float scrollY = 0.0f;
         double gridBeats = 0.25;
         double lastNoteLength = 0.25;
-        te::MidiNote* selectedNote = nullptr;
+        te::MidiNote* selectedNote = nullptr;            ///< the note last clicked (shown in the lanes)
+        juce::Array<te::MidiNote*> selectedNotes;         ///< every selected note, selectedNote included
+
+        /** The selected notes that still exist in the clip. */
+        juce::Array<te::MidiNote*> getSelection() const;
+        bool isSelected (const te::MidiNote* n) const     { return n != nullptr && (n == selectedNote || selectedNotes.contains (const_cast<te::MidiNote*> (n))); }
+        void selectOnly (te::MidiNote* n)                 { selectedNote = n; selectedNotes.clearQuick(); if (n != nullptr) selectedNotes.add (n); }
+        void setSelection (const juce::Array<te::MidiNote*>& notes)
+        {
+            selectedNotes = notes;
+            if (! notes.contains (selectedNote)) selectedNote = notes.isEmpty() ? nullptr : notes.getFirst();
+        }
+        /** Pastes copied notes at the playhead (inside the clip) or after the selection. */
+        void pasteNotes();
+        static MidiEdit::NoteClipboard& noteClipboard()   { static MidiEdit::NoteClipboard cb; return cb; }
 
         float beatToX (double b) const     { return (float) ((b - scrollBeats) * pixelsPerBeat); }
         double xToBeat (float x) const     { return scrollBeats + x / pixelsPerBeat; }

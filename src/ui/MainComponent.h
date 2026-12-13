@@ -7,6 +7,7 @@
 #include "model/Exporter.h"
 #include "ui/TransportBar.h"
 #include "ui/ArrangementView.h"
+#include "model/ClipOps.h"
 #include "ui/SessionView.h"
 #include "ui/PianoRoll.h"
 #include "ui/StepSequencerView.h"
@@ -98,6 +99,11 @@ namespace imp
         void releaseViews();
         void deleteSelection();
         void duplicateSelection();
+        void copySelection (bool cut);
+        void pasteClips();
+        void selectAllClips();
+        void bounceSelection();
+        ClipOps::Clipboard clipClipboard;
         void splitSelection();
         void joinSelection();
         void addMarkerAtPlayhead();

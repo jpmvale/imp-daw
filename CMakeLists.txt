@@ -97,6 +97,7 @@ set(CORE_SOURCES
     src/model/Patterns.cpp
     src/model/ClipEdit.cpp
     src/model/Takes.cpp
+    src/model/ClipOps.cpp
     src/model/MidiEdit.cpp
     src/model/Timeline.cpp
     src/model/Shortcuts.cpp

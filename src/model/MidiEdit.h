@@ -61,5 +61,25 @@ namespace imp
 
         /** Tracks that have MIDI clips (other than the clip's own track). */
         juce::Array<te::AudioTrack*> getGhostSourceTracks (te::MidiClip&);
+
+        //==============================================================================
+        /** Copied notes (with their MPE expression), starts relative to the earliest one. */
+        struct NoteClipboard
+        {
+            std::vector<juce::ValueTree> notes;
+            double lengthBeats = 0.0;    ///< from the earliest start to the latest end
+            bool isEmpty() const         { return notes.empty(); }
+        };
+
+        NoteClipboard copyNotes (const juce::Array<te::MidiNote*>&);
+
+        /** Adds the copied notes with the earliest at beat. Returns the new notes. */
+        juce::Array<te::MidiNote*> pasteNotes (te::MidiClip&, const NoteClipboard&, double beat, juce::UndoManager*);
+
+        /** Copies of the notes right after the latest one ends. */
+        juce::Array<te::MidiNote*> duplicateNotes (te::MidiClip&, const juce::Array<te::MidiNote*>&, juce::UndoManager*);
+
+        /** Notes touching the area (beats from..to, pitches low..high, inclusive). */
+        juce::Array<te::MidiNote*> notesInArea (te::MidiClip&, double fromBeat, double toBeat, int lowPitch, int highPitch);
     }
 }

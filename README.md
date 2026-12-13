@@ -39,6 +39,8 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Marcadores, andamento e fórmula de compasso**: a faixa de cima da régua guarda marcadores de seção (dois cliques ou tecla K cria; arraste para mover; botão direito repete a seção em loop) e, pelo botão direito, mudanças de andamento (de uma vez ou em rampa) e de fórmula de compasso (2/4 a 7/4). PgUp/PgDn pulam entre marcadores.
 - **Congelar faixa**: botão direito no nome da faixa. O instrumento e os efeitos viram áudio e param de gastar CPU; editar um clipe da faixa descongela sozinho.
 - **Atalhos configuráveis**: Ajuda > Atalhos do teclado. Clique no atalho e aperte a tecla nova; se ela já era de outro comando, ele fica sem atalho. Os padrões estão na tabela abaixo.
+- **Seleção de vários clipes e notas**: laço (arraste no vazio da linha do tempo; Shift + arraste no piano roll), Shift ou Cmd/Ctrl + clique, Cmd/Ctrl + A. Mover, copiar, recortar, colar na agulha, duplicar e apagar tudo de uma vez; no piano roll as setas movem e transpõem as notas escolhidas. Colar respeita o tipo de faixa (áudio vai para faixa de áudio). **Zoom para caber** (Z) mostra a seleção ou a música inteira.
+- **Renderizar em áudio** (Cmd/Ctrl + B ou botão direito no clipe): os clipes escolhidos de uma faixa viram um WAV, com o instrumento e os efeitos, numa faixa de áudio nova logo abaixo; os originais ficam mudos.
 - **Edição de áudio no arranjo**: dividir na agulha (tecla S), juntar com o próximo clipe (Cmd/Ctrl+J; áudios diferentes viram um arquivo só), alças de fade nos cantos dos clipes, crossfade automático onde dois clipes se sobrepõem, normalizar e fades curtos pelo botão direito.
 - **Edição de trechos no editor de áudio** (aba Áudio): arraste na forma de onda para selecionar um trecho e use Cortar (junta o resto), Silenciar (deixa o espaço vazio), Só a seleção, -3/+3 dB, Normalizar ou Inverter. Tudo sem estragar o arquivo original e com desfazer.
 - **Remover silêncios**: corta as partes quietas de um clipe (voz, podcast, tomadas longas).
@@ -118,13 +120,17 @@ Testes automáticos (sem interface, renderizam áudio de verdade):
 | M | Metrônomo |
 | 1 a 8 | Abas: piano roll, step sequencer, áudio, mixer, instrumento e efeitos, afinação, master, partitura |
 | Cmd/Ctrl + Z, Shift + Z | Desfazer, refazer |
-| Cmd/Ctrl + D | Duplicar clipe |
-| Delete | Apagar clipe ou nota |
+| Cmd/Ctrl + C, X, V | Copiar, recortar, colar na agulha (clipes no arranjo, notas no piano roll) |
+| Cmd/Ctrl + A | Selecionar todos os clipes (ou todas as notas no piano roll) |
+| Cmd/Ctrl + D | Duplicar a seleção logo depois dela |
+| Cmd/Ctrl + B | Renderizar os clipes em áudio numa faixa nova |
+| Z | Zoom para caber (seleção ou música inteira) |
+| Delete | Apagar os clipes ou notas selecionados |
 | Cmd/Ctrl + S, O, N | Salvar, abrir, novo |
 | Cmd/Ctrl + E | Exportar WAV |
 | Cmd/Ctrl + T | Nova faixa |
 
-Na linha do tempo, segure Alt para mover sem o ímã da grade. Ctrl/Cmd + roda do mouse dá zoom.
+Na linha do tempo, arraste no vazio para selecionar vários clipes com um laço, e Shift ou Cmd/Ctrl + clique soma ou tira um clipe da seleção; arrastar um deles move todos juntos. No piano roll, Shift + arrastar no vazio faz o laço e Shift + clique soma notas. Segure Alt para mover sem o ímã da grade. Ctrl/Cmd + roda do mouse dá zoom.
 
 ## Estrutura
 

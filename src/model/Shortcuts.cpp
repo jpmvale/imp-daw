@@ -22,10 +22,15 @@ const std::vector<Shortcuts::Command>& Shortcuts::getCommands()
 
         { "undo",         u ("Desfazer"),                          "Editar",     KP ('z', cmd, 0) },
         { "redo",         u ("Refazer"),                           "Editar",     KP ('z', cmd | shift, 0) },
-        { "duplicate",    u ("Duplicar clipe"),                    "Editar",     KP ('d', cmd, 0) },
+        { "copy",         u ("Copiar"),                            "Editar",     KP ('c', cmd, 0) },
+        { "cut",          u ("Recortar"),                          "Editar",     KP ('x', cmd, 0) },
+        { "paste",        u ("Colar na agulha"),                   "Editar",     KP ('v', cmd, 0) },
+        { "selectAll",    u ("Selecionar tudo"),                   "Editar",     KP ('a', cmd, 0) },
+        { "duplicate",    u ("Duplicar"),                          "Editar",     KP ('d', cmd, 0) },
         { "split",        u ("Dividir na agulha"),                 "Editar",     KP ('s') },
         { "join",         u ("Juntar com o próximo clipe"),        "Editar",     KP ('j', cmd, 0) },
-        { "delete",       u ("Apagar clipe"),                      "Editar",     KP (KP::deleteKey) },
+        { "delete",       u ("Apagar"),                            "Editar",     KP (KP::deleteKey) },
+        { "bounce",       u ("Renderizar em áudio"),               "Editar",     KP ('b', cmd, 0) },
 
         { "new",          u ("Novo projeto"),                      "Arquivo",    KP ('n', cmd, 0) },
         { "open",         u ("Abrir"),                             "Arquivo",    KP ('o', cmd, 0) },
@@ -35,6 +40,7 @@ const std::vector<Shortcuts::Command>& Shortcuts::getCommands()
 
         { "addTrack",     u ("Nova faixa"),                        "Exibir",     KP ('t', cmd, 0) },
         { "browser",      u ("Mostrar/esconder o navegador"),      "Exibir",     KP ('b') },
+        { "zoomFit",      u ("Zoom para caber"),                   "Exibir",     KP ('z') },
         { "session",      u ("Arranjo / Session View"),            "Exibir",     KP (KP::tabKey) },
         { "tabPiano",     u ("Aba Piano roll"),                    "Exibir",     KP ('1') },
         { "tabSteps",     u ("Aba Step sequencer"),                "Exibir",     KP ('2') },

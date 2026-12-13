@@ -241,6 +241,7 @@ void MainComponent::buildViews()
         state->selectClip (c);
         tabs->setCurrentTabIndex (pitchTab);
     };
+    state->runCommand = [this] (const juce::String& id) { return runCommand (id); };
     state->onScoreOpened = [this] (te::Clip* c)
     {
         state->selectClip (c);
@@ -368,12 +369,74 @@ void MainComponent::addFileFromBrowser (const juce::File& f)
 
 void MainComponent::duplicateSelection()
 {
-    if (auto c = state->getSelectedClip())
+    auto selected = state->getSelectedClips();
+    if (selected.isEmpty()) return;
+    project.getUndoManager().beginNewTransaction();
+
+    auto c = selected.getFirst();
+    if (c->getClipSlot() != nullptr)
+    {
+        if (auto d = Session::copyClipToFirstFreeSlot (*c)) state->selectClip (d);
+        return;
+    }
+    auto copies = ClipOps::duplicate (selected, project.getEdit(), project.getTracks());
+    state->setSelectedClips (copies);
+}
+
+void MainComponent::copySelection (bool cut)
+{
+    auto clips = ClipOps::arrangementOnly (state->getSelectedClips());
+    if (clips.isEmpty()) return;
+    clipClipboard = ClipOps::copy (clips, project.getTracks());
+    state->hasClipboard = ! clipClipboard.isEmpty();
+    if (cut)
     {
         project.getUndoManager().beginNewTransaction();
-        auto d = c->getClipSlot() != nullptr ? Session::copyClipToFirstFreeSlot (*c) : project.duplicateClip (*c);
-        if (d != nullptr) state->selectClip (d);
+        state->selectClip (nullptr);
+        ClipOps::remove (clips);
     }
+}
+
+void MainComponent::pasteClips()
+{
+    if (clipClipboard.isEmpty()) return;
+    auto tracks = project.getTracks();
+    int first = tracks.indexOf (state->getSelectedTrack());
+    if (first < 0)
+        first = juce::jmax (0, tracks.indexOf (state->getSelectedClip() != nullptr
+                                                 ? dynamic_cast<te::AudioTrack*> (state->getSelectedClip()->getTrack()) : nullptr));
+    auto& edit = project.getEdit();
+    const double beat = edit.tempoSequence.toBeats (project.getTransport().getPosition()).inBeats();
+
+    project.getUndoManager().beginNewTransaction();
+    auto added = ClipOps::paste (clipClipboard, edit, tracks, first, beat);
+    if (added.isEmpty())
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Colar",
+                                                "Não há faixa do tipo certo para colar estes clipes (áudio vai em faixa de áudio, MIDI em faixa de instrumento ou bateria)."_u);
+        return;
+    }
+    state->setSelectedClips (added);
+    // The playhead moves to the end of what was pasted, so pasting again continues the line
+    project.getTransport().setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (beat + clipClipboard.lengthBeats)));
+}
+
+void MainComponent::selectAllClips()
+{
+    auto clips = ClipOps::allClips (project.getTracks());
+    state->setSelectedClips (clips, clips.contains (state->getSelectedClip()) ? state->getSelectedClip() : nullptr);
+}
+
+void MainComponent::bounceSelection()
+{
+    auto clips = ClipOps::arrangementOnly (state->getSelectedClips());
+    if (clips.isEmpty()) return;
+    project.getUndoManager().beginNewTransaction();
+    juce::String why;
+    if (auto clip = ClipOps::renderToAudio (project, clips, &why))
+        state->selectClip (clip);
+    else
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Renderizar em áudio"_u, why);
 }
 
 void MainComponent::splitSelection()
@@ -419,12 +482,11 @@ void MainComponent::addMarkerAtPlayhead()
 
 void MainComponent::deleteSelection()
 {
-    if (auto c = state->getSelectedClip())
-    {
-        project.getUndoManager().beginNewTransaction();
-        state->selectClip (nullptr);
-        project.deleteClip (*c);
-    }
+    auto clips = state->getSelectedClips();
+    if (clips.isEmpty()) return;
+    project.getUndoManager().beginNewTransaction();
+    state->selectClip (nullptr);
+    ClipOps::remove (clips);
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& k)
@@ -469,6 +531,12 @@ bool MainComponent::runCommand (const juce::String& id)
     else if (id == "undo")       project.getUndoManager().undo();
     else if (id == "redo")       project.getUndoManager().redo();
     else if (id == "duplicate")  duplicateSelection();
+    else if (id == "copy")       copySelection (false);
+    else if (id == "cut")        copySelection (true);
+    else if (id == "paste")      pasteClips();
+    else if (id == "selectAll")  selectAllClips();
+    else if (id == "bounce")     bounceSelection();
+    else if (id == "zoomFit")    { if (arrangement != nullptr) arrangement->zoomToFit(); }
     else if (id == "split")      splitSelection();
     else if (id == "join")       joinSelection();
     else if (id == "delete")     deleteSelection();
@@ -554,10 +622,20 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         item ("Refazer", shortcuts.describe ("redo"), [&um] { um.redo(); }, um.canRedo());
         m.addSeparator();
         const bool hasClip = state->getSelectedClip() != nullptr;
-        item ("Duplicar clipe", shortcuts.describe ("duplicate"), [this] { duplicateSelection(); }, hasClip);
+        const int n = state->getSelectedClips().size();
+        const auto clipsLabel = [n] (const char* one, const char* many)
+        {
+            return n > 1 ? juce::String::fromUTF8 (many).replace ("%", juce::String (n)) : juce::String::fromUTF8 (one);
+        };
+        item (clipsLabel ("Copiar clipe", "Copiar % clipes"), shortcuts.describe ("copy"), [this] { copySelection (false); }, hasClip);
+        item (clipsLabel ("Recortar clipe", "Recortar % clipes"), shortcuts.describe ("cut"), [this] { copySelection (true); }, hasClip);
+        item ("Colar na agulha", shortcuts.describe ("paste"), [this] { pasteClips(); }, ! clipClipboard.isEmpty());
+        item ("Selecionar todos os clipes", shortcuts.describe ("selectAll"), [this] { selectAllClips(); });
+        item (clipsLabel ("Duplicar clipe", "Duplicar % clipes"), shortcuts.describe ("duplicate"), [this] { duplicateSelection(); }, hasClip);
         item ("Dividir na agulha", shortcuts.describe ("split"), [this] { splitSelection(); }, hasClip || state->getSelectedTrack() != nullptr);
         item ("Juntar com o próximo clipe"_u, shortcuts.describe ("join"), [this] { joinSelection(); }, hasClip);
-        item ("Apagar clipe", shortcuts.describe ("delete"), [this] { deleteSelection(); }, hasClip);
+        item (clipsLabel ("Apagar clipe", "Apagar % clipes"), shortcuts.describe ("delete"), [this] { deleteSelection(); }, hasClip);
+        item ("Renderizar em áudio (nova faixa)"_u, shortcuts.describe ("bounce"), [this] { bounceSelection(); }, hasClip);
         m.addSeparator();
         item ("Adicionar marcador de seção na agulha"_u, shortcuts.describe ("addMarker"), [this] { addMarkerAtPlayhead(); });
         auto& t = project.getTransport();
@@ -591,6 +669,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         b.setTicked (browserVisible); b.shortcutKeyDescription = shortcuts.describe ("browser");
         b.setAction ([this] { toggleBrowser(); });
         m.addItem (b);
+        item ("Zoom para caber (seleção ou música inteira)"_u, shortcuts.describe ("zoomFit"), [this] { runCommand ("zoomFit"); }, ! state->isSessionShowing());
         m.addSeparator();
         item ("Voltar ao arranjo (parar clipes da sessão)"_u, {}, [this] { Session::backToArrangement (project.getEdit()); },
               Session::isAnyTrackInSession (project.getEdit()));

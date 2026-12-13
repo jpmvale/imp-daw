@@ -380,7 +380,10 @@ void TrackHeader::showMenu()
 }
 
 //==============================================================================
-TrackLanes::TrackLanes (ArrangementView& v) : view (v) {}
+TrackLanes::TrackLanes (ArrangementView& v) : view (v)
+{
+    setWantsKeyboardFocus (true);   // so copy/paste go to the clips, not the last editor clicked
+}
 
 te::SmartThumbnail* TrackLanes::getThumbnail (te::WaveAudioClip& clip)
 {
@@ -447,7 +450,6 @@ void TrackLanes::paint (juce::Graphics& g)
     }
 
     // Clips
-    auto selected = state.getSelectedClip();
     for (int i = 0; i < tracks.size(); ++i)
     {
         auto y = view.trackY (i);
@@ -461,7 +463,7 @@ void TrackLanes::paint (juce::Graphics& g)
             if (x2 < 0 || x1 > getWidth()) continue;
 
             juce::Rectangle<float> r (x1, (float) y + 2.0f, std::max (4.0f, x2 - x1), (float) ArrangementView::trackHeight - 5.0f);
-            drawClip (g, *clip, r, tracks[i]->getColour(), clip == selected);
+            drawClip (g, *clip, r, tracks[i]->getColour(), state.isClipSelected (clip));
             if (state.project.isFrozen (*tracks[i]))
             {
                 // Frozen: an icy veil over the clip (editing it unfreezes the track)
@@ -477,6 +479,15 @@ void TrackLanes::paint (juce::Graphics& g)
 
         if (view.rowHeight (i) > ArrangementView::trackHeight)
             drawAutomation (g, *tracks[i], { 0, y + ArrangementView::trackHeight, getWidth(), ArrangementView::laneHeight });
+    }
+
+    if (lassoActive)
+    {
+        auto r = juce::Rectangle<int> (lassoStart, lassoEnd).toFloat();
+        g.setColour (Colours::accent.withAlpha (0.12f));
+        g.fillRect (r);
+        g.setColour (Colours::accent.withAlpha (0.8f));
+        g.drawRect (r, 1.0f);
     }
 
     if (tracks.isEmpty())
@@ -837,10 +848,27 @@ void TrackLanes::mouseDown (const juce::MouseEvent& e)
     auto clip = clipAt (e.getPosition(), &mode);
     dragMode = DragMode::none;
     dragClip = nullptr;
+    dragOrigins.clear();
+    lassoActive = lassoPending = false;
+    grabKeyboardFocus();
 
     if (clip != nullptr)
     {
-        state.selectClip (clip);
+        const bool toggle = ! e.mods.isPopupMenu() && mode == DragMode::move
+                             && (e.mods.isShiftDown() || e.mods.isCommandDown());
+        if (toggle)
+        {
+            state.toggleClipSelection (clip);
+            if (! state.isClipSelected (clip))
+            {
+                repaint();
+                return;
+            }
+        }
+        else if (state.isClipSelected (clip) && state.getSelectedClips().size() > 1)
+            state.setSelectedClips (state.getSelectedClips(), clip);   // keep the group, edit this one
+        else
+            state.selectClip (clip);
 
         if (e.mods.isPopupMenu())
         {
@@ -855,6 +883,8 @@ void TrackLanes::mouseDown (const juce::MouseEvent& e)
         dragStartBeat = view.timeToBeat (dragStartPos.getStart());
         dragStartLenBeats = view.timeToBeat (dragStartPos.getEnd()) - dragStartBeat;
         dragStartTrack = view.trackIndexAtY (e.y);
+        if (mode == DragMode::move && state.getSelectedClips().size() > 1)
+            dragOrigins = ClipOps::snapshot (state.getSelectedClips(), view.getTracks());
         if (auto audio = dynamic_cast<te::AudioClipBase*> (clip))
             dragStartFade = (mode == DragMode::fadeIn ? audio->getFadeIn() : audio->getFadeOut()).inSeconds();
     }
@@ -862,14 +892,38 @@ void TrackLanes::mouseDown (const juce::MouseEvent& e)
     {
         auto tracks = view.getTracks();
         auto index = view.trackIndexAtY (e.y);
-        state.selectClip (nullptr);
-        if (juce::isPositiveAndBelow (index, tracks.size()))
-            state.selectTrack (tracks[index]);
+        lassoBase = e.mods.isShiftDown() ? state.getSelectedClips() : juce::Array<te::Clip*>();
+        if (! e.mods.isShiftDown())
+        {
+            state.selectClip (nullptr);
+            if (juce::isPositiveAndBelow (index, tracks.size()))
+                state.selectTrack (tracks[index]);
+        }
 
         if (! e.mods.isPopupMenu())
+        {
+            lassoPending = true;
+            lassoStart = lassoEnd = e.getPosition();
             state.project.getTransport().setPosition (view.beatToTime (std::max (0.0, view.state.project.snapBeat (te::BeatPosition::fromBeats (view.xToBeat ((float) e.x)), state.arrangeGridBeats).inBeats())));
+        }
     }
     repaint();
+}
+
+void TrackLanes::updateLasso()
+{
+    auto tracks = view.getTracks();
+    auto area = juce::Rectangle<int> (lassoStart, lassoEnd);
+    auto trackAt = [&] (int y)
+    {
+        return juce::jlimit (0, std::max (0, tracks.size() - 1), view.trackIndexAtY (y));
+    };
+    auto clips = lassoBase;
+    if (! tracks.isEmpty())
+        for (auto c : ClipOps::clipsInArea (tracks, trackAt (area.getY()), trackAt (area.getBottom()),
+                                            view.xToBeat ((float) area.getX()), view.xToBeat ((float) area.getRight())))
+            clips.addIfNotAlreadyThere (c);
+    view.state.setSelectedClips (clips, view.state.getSelectedClip());
 }
 
 void TrackLanes::mouseDrag (const juce::MouseEvent& e)
@@ -889,6 +943,17 @@ void TrackLanes::mouseDrag (const juce::MouseEvent& e)
         return;
     }
 
+    if (lassoPending)
+    {
+        if (! lassoActive && e.getDistanceFromDragStart() < 5)
+            return;
+        lassoActive = true;
+        lassoEnd = e.getPosition();
+        updateLasso();
+        repaint();
+        return;
+    }
+
     if (dragClip == nullptr || dragMode == DragMode::none)
         return;
 
@@ -896,7 +961,15 @@ void TrackLanes::mouseDrag (const juce::MouseEvent& e)
     const double grid = e.mods.isAltDown() ? 0.0 : state.arrangeGridBeats;
     const double delta = e.getDistanceFromDragStartX() / state.arrangePixelsPerBeat;
 
-    if (dragMode == DragMode::move)
+    if (dragMode == DragMode::move && dragOrigins.size() > 1)
+    {
+        // The clicked clip snaps; the others keep their distance to it
+        auto newStart = std::max (0.0, state.project.snapBeat (te::BeatPosition::fromBeats (dragStartBeat + delta), grid).inBeats());
+        const int index = view.trackIndexAtY (e.y);
+        const int deltaTracks = juce::isPositiveAndBelow (index, view.getTracks().size()) ? index - dragStartTrack : 0;
+        ClipOps::move (dragOrigins, view.getTracks(), newStart - dragStartBeat, deltaTracks);
+    }
+    else if (dragMode == DragMode::move)
     {
         auto newStart = std::max (0.0, state.project.snapBeat (te::BeatPosition::fromBeats (dragStartBeat + delta), grid).inBeats());
         dragClip->setStart (view.beatToTime (newStart), false, true);
@@ -958,6 +1031,9 @@ void TrackLanes::mouseUp (const juce::MouseEvent&)
 {
     dragMode = DragMode::none;
     dragClip = nullptr;
+    dragOrigins.clear();
+    lassoActive = lassoPending = false;
+    lassoBase.clear();
     dragParam = nullptr;
     dragPointIndex = -1;
     repaint();
@@ -1016,11 +1092,17 @@ void TrackLanes::showClipMenu (te::Clip& clip)
         c->setMuted (! c->isMuted());
         repaint();
     });
-    m.addItem ("Duplicar", [this, c]
+    const int numSelected = state.getSelectedClips().size();
+    auto many = [numSelected] (const char* one, const char* several)
     {
-        view.state.edit().getUndoManager().beginNewTransaction();
-        if (auto d = view.state.project.duplicateClip (*c)) view.state.selectClip (d);
-    });
+        return numSelected > 1 ? juce::String::fromUTF8 (several).replace ("%", juce::String (numSelected)) : juce::String::fromUTF8 (one);
+    };
+    auto command = [&state] (const char* id) { return [&state, id] { if (state.runCommand) state.runCommand (id); }; };
+    m.addItem (many ("Duplicar", "Duplicar % clipes"), command ("duplicate"));
+    m.addItem (many ("Copiar", "Copiar % clipes"), command ("copy"));
+    m.addItem (many ("Recortar", "Recortar % clipes"), command ("cut"));
+    m.addItem ("Colar na agulha", state.hasClipboard, false, command ("paste"));
+    m.addItem ("Renderizar em áudio (nova faixa)"_u, command ("bounce"));
     m.addItem ("Copiar para a Session View"_u, [this, c]
     {
         view.state.edit().getUndoManager().beginNewTransaction();
@@ -1135,12 +1217,7 @@ void TrackLanes::showClipMenu (te::Clip& clip)
         m.addSubMenu (juce::String::fromUTF8 ("Quantizar áudio"), quantize, ! w->isLooping() && ! w->getIsReversed());
     }
     m.addSeparator();
-    m.addItem ("Apagar", [&state, c]
-    {
-        state.edit().getUndoManager().beginNewTransaction();
-        state.selectClip (nullptr);
-        state.project.deleteClip (*c);
-    });
+    m.addItem (many ("Apagar", "Apagar % clipes"), command ("delete"));
     m.showMenuAsync ({});
 }
 
@@ -1800,6 +1877,25 @@ void ArrangementView::scrollToShowPlayhead()
         updateScrollBars();
         repaint();
     }
+}
+
+void ArrangementView::zoomToFit()
+{
+    auto clips = ClipOps::arrangementOnly (state.getSelectedClips());
+    if (clips.isEmpty())
+        clips = ClipOps::allClips (getTracks());
+    auto span = clips.isEmpty() ? juce::Range<double> (0.0, 16.0) : ClipOps::getSpan (clips);
+    if (span.getLength() < 1.0)
+        span = span.withLength (1.0);
+
+    const double width = std::max (100, lanes.getWidth());
+    state.arrangePixelsPerBeat = juce::jlimit (3.0, 120.0, width * 0.92 / span.getLength());
+    zoomSlider.setValue (state.arrangePixelsPerBeat, juce::dontSendNotification);
+    state.arrangeGridBeats = state.arrangePixelsPerBeat > 60.0 ? 0.25 : (state.arrangePixelsPerBeat > 16.0 ? 1.0 : 4.0);
+    scrollBeats = std::max (0.0, span.getStart() - width * 0.04 / state.arrangePixelsPerBeat);
+    followPlayhead = false;
+    updateScrollBars();
+    repaint();
 }
 
 void ArrangementView::timerCallback()

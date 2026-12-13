@@ -41,6 +41,7 @@ namespace imp
             selectedGroup = id;
             selectedTrack = {};
             selectedClip = {};
+            extraClips.clearQuick();
             sendChangeMessage();
         }
 
@@ -76,13 +77,61 @@ namespace imp
                     }
 
             selectedClip = id;
+            extraClips.clearQuick();
             sendChangeMessage();
             if (onClipSelected) onClipSelected (c);
+        }
+
+        //==============================================================================
+        // Several clips selected at once (lasso, Shift/Cmd click, select all).
+        // The primary clip is the one the editors show; the others come along for
+        // copy, delete, move and duplicate.
+
+        /** Every selected clip, the primary first. */
+        juce::Array<te::Clip*> getSelectedClips() const
+        {
+            juce::Array<te::Clip*> out;
+            if (auto c = getSelectedClip()) out.add (c);
+            for (auto& id : extraClips)
+                if (auto c = te::findClipForID (edit(), id))
+                    out.addIfNotAlreadyThere (c);
+            return out;
+        }
+
+        bool isClipSelected (const te::Clip* c) const
+        {
+            return c != nullptr && (c->itemID == selectedClip || extraClips.contains (c->itemID));
+        }
+
+        /** Selects these clips; the primary (or the first) is the one the editors open. */
+        void setSelectedClips (const juce::Array<te::Clip*>& clips, te::Clip* primary = nullptr)
+        {
+            if (primary == nullptr || ! clips.contains (primary))
+                primary = clips.isEmpty() ? nullptr : clips.getFirst();
+            const bool primaryChanged = (primary != nullptr ? primary->itemID : te::EditItemID()) != selectedClip;
+            if (primaryChanged)
+                selectClip (primary);
+            extraClips.clearQuick();
+            for (auto c : clips)
+                if (c != nullptr && c != primary)
+                    extraClips.addIfNotAlreadyThere (c->itemID);
+            sendChangeMessage();
+        }
+
+        /** Shift / Cmd click: adds the clip or takes it out. */
+        void toggleClipSelection (te::Clip* c)
+        {
+            if (c == nullptr) return;
+            auto clips = getSelectedClips();
+            if (clips.contains (c)) clips.removeFirstMatchingValue (c);
+            else                    clips.add (c);
+            setSelectedClips (clips, clips.contains (getSelectedClip()) ? getSelectedClip() : c);
         }
 
         void clearSelection()
         {
             selectedClip = {};
+            extraClips.clearQuick();
             selectedTrack = {};
             selectedGroup = {};
             sendChangeMessage();
@@ -93,6 +142,9 @@ namespace imp
         /** Opens the tuning editor ("Afinação") for an audio clip. */
         std::function<void (te::Clip*)> onPitchEditorOpened;
         std::function<void (te::Clip*)> onScoreOpened;   // "Ver partitura"
+        /** Runs an app command by its shortcut id ("copy", "paste", "bounce"...), for menus. */
+        std::function<bool (const juce::String&)> runCommand;
+        bool hasClipboard = false;   ///< whether clips were copied (for menus)
 
         /** Per-track automation lane: shown or not, and which parameter. */
         struct LaneInfo { bool visible = false; juce::String paramID; };
@@ -116,6 +168,7 @@ namespace imp
 
     private:
         te::EditItemID selectedTrack, selectedClip, selectedGroup;
+        juce::Array<te::EditItemID> extraClips;
         bool sessionShowing = false;
     };
 }

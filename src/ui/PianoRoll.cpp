@@ -140,8 +140,14 @@ void NoteGrid::paint (juce::Graphics& g)
         g.setColour (colour.withAlpha (velAlpha));
         g.fillRoundedRectangle (r, 2.5f);
         const bool offScale = sc.isOn() && ! Scales::contains (sc, n->getNoteNumber());
-        g.setColour (n == roll.selectedNote ? Colours::text : (offScale ? juce::Colour (0xffff5a5a) : colour.darker (0.5f)));
-        g.drawRoundedRectangle (r, 2.5f, n == roll.selectedNote || offScale ? 1.5f : 1.0f);
+        const bool sel = roll.isSelected (n);
+        if (sel)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.22f));
+            g.fillRoundedRectangle (r, 2.5f);
+        }
+        g.setColour (sel ? Colours::text : (offScale ? juce::Colour (0xffff5a5a) : colour.darker (0.5f)));
+        g.drawRoundedRectangle (r, 2.5f, sel || offScale ? 1.5f : 1.0f);
 
         // MPE: the note's pitch curve over it (a semitone per row)
         if (showExpression && NoteExpression::hasExpression (*n, NoteExpression::Type::pitch))
@@ -185,7 +191,7 @@ void NoteGrid::paint (juce::Graphics& g)
         auto x = roll.beatToX (n->getStartBeat().inBeats());
         if (x < -4 || x > getWidth()) continue;
         auto h = (lane.getHeight() - 8.0f) * (float) n->getVelocity() / 127.0f;
-        g.setColour (n == roll.selectedNote ? Colours::text : colour);
+        g.setColour (roll.isSelected (n) ? Colours::text : colour);
         g.fillRect (x, lane.getBottom() - 4.0f - h, 3.0f, h);
         g.fillEllipse (x - 2.0f, lane.getBottom() - 6.0f - h, 7.0f, 7.0f);
     }
@@ -194,6 +200,15 @@ void NoteGrid::paint (juce::Graphics& g)
         g.setColour (Colours::textDim);
         g.setFont (juce::FontOptions (10.0f));
         g.drawText ("Velocidade", lane.reduced (4, 2).toNearestInt(), juce::Justification::topLeft);
+    }
+
+    if (lassoActive)
+    {
+        auto r = juce::Rectangle<float> (lassoStart, lassoEnd);
+        g.setColour (Colours::accent.withAlpha (0.12f));
+        g.fillRect (r);
+        g.setColour (Colours::accent.withAlpha (0.8f));
+        g.drawRect (r, 1.0f);
     }
 
     // Playhead
@@ -424,7 +439,7 @@ void NoteGrid::mouseDown (const juce::MouseEvent& e)
             NoteExpression::setClipMPE (*clip, true, roll.undo());
             roll.updateToolbar();
         }
-        roll.selectedNote = exprNote;
+        roll.selectOnly (exprNote);
         lastCtrlBeat = beat - exprNote->getStartBeat().inBeats();
         lastExprValue = laneYToExpression (e.position.y);
         if (e.mods.isShiftDown() && PianoRoll::expressionType (roll.laneType) == NoteExpression::Type::pitch)
@@ -453,11 +468,16 @@ void NoteGrid::mouseDown (const juce::MouseEvent& e)
 
     bool nearEnd = false;
     auto n = noteAt (e.position, &nearEnd);
+    dragGroup.clear();
+    lassoActive = false;
 
     if (n != nullptr && (e.mods.isPopupMenu() || e.mods.isCommandDown()))
     {
-        if (roll.selectedNote == n) roll.selectedNote = nullptr;
-        clip->getSequence().removeNote (*n, roll.undo());
+        // Deletes the note, or every selected note when it is one of them
+        auto doomed = roll.isSelected (n) ? roll.getSelection() : juce::Array<te::MidiNote*> { n };
+        for (auto d : doomed)
+            clip->getSequence().removeNote (*d, roll.undo());
+        roll.selectOnly (nullptr);
         dragNote = nullptr;
         repaint();
         return;
@@ -466,22 +486,70 @@ void NoteGrid::mouseDown (const juce::MouseEvent& e)
     if (n == nullptr)
     {
         if (e.mods.isPopupMenu()) return;
+        if (e.mods.isShiftDown())
+        {
+            // Lasso: Shift + drag on empty space
+            lassoActive = true;
+            lassoStart = lassoEnd = e.position;
+            lassoBase = roll.getSelection();
+            mode = Mode::none;
+            repaint();
+            return;
+        }
         const double beat = std::max (0.0, roll.snap (roll.xToBeat (e.position.x)));
         const int pitch = roll.fitPitch (roll.yToPitch (e.position.y));
         n = clip->getSequence().addNote (pitch, te::BeatPosition::fromBeats (beat), te::BeatDuration::fromBeats (roll.lastNoteLength),
                                          100, 0, roll.undo());
         nearEnd = false;
+        roll.selectOnly (n);
+    }
+    else if (e.mods.isShiftDown())
+    {
+        // Shift + click: adds the note to the selection or takes it out
+        auto sel = roll.getSelection();
+        if (sel.contains (n))
+        {
+            sel.removeFirstMatchingValue (n);
+            roll.setSelection (sel);
+            repaint();
+            return;
+        }
+        sel.add (n);
+        roll.setSelection (sel);
+        roll.selectedNote = n;
+    }
+    else if (roll.isSelected (n) && roll.getSelection().size() > 1)
+    {
+        roll.selectedNote = n;   // keep the group
+    }
+    else
+    {
+        roll.selectOnly (n);
     }
 
-    roll.selectedNote = n;
     dragNote = n;
     mode = nearEnd ? Mode::resize : Mode::move;
     dragStartBeat = n->getStartBeat().inBeats();
     dragStartLen = n->getLengthBeats().inBeats();
     dragStartPitch = n->getNoteNumber();
     dragStartVel = n->getVelocity();
+    if (auto sel = roll.getSelection(); sel.size() > 1)
+        for (auto s : sel)
+            dragGroup.push_back ({ s, s->getStartBeat().inBeats(), s->getLengthBeats().inBeats(), s->getNoteNumber() });
     preview (n->getNoteNumber(), n->getVelocity());
     repaint();
+}
+
+void NoteGrid::updateLasso()
+{
+    auto clip = roll.getClip();
+    if (clip == nullptr) return;
+    auto r = juce::Rectangle<float> (lassoStart, lassoEnd);
+    auto notes = lassoBase;
+    for (auto n : MidiEdit::notesInArea (*clip, roll.xToBeat (r.getX()), roll.xToBeat (r.getRight()),
+                                         roll.yToPitch (r.getBottom()), roll.yToPitch (r.getY())))
+        notes.addIfNotAlreadyThere (n);
+    roll.setSelection (notes);
 }
 
 void NoteGrid::mouseDrag (const juce::MouseEvent& e)
@@ -550,15 +618,69 @@ void NoteGrid::mouseDrag (const juce::MouseEvent& e)
         {
             auto v = juce::jlimit (1, 127, (int) std::round (127.0f * (1.0f - (e.position.y - gridH - 4.0f) / (PianoRoll::velocityHeight - 8.0f))));
             best->setVelocity (v, roll.undo());
-            roll.selectedNote = best;
+            roll.selectOnly (best);
             repaint();
         }
+        return;
+    }
+
+    if (lassoActive)
+    {
+        lassoEnd = e.position;
+        updateLasso();
+        repaint();
         return;
     }
 
     if (dragNote == nullptr) return;
     const double delta = e.getDistanceFromDragStartX() / roll.pixelsPerBeat;
     const bool fine = e.mods.isAltDown();
+
+    if (! dragGroup.empty() && (mode == Mode::move || mode == Mode::resize))
+    {
+        auto& seq = clip->getSequence();
+        if (mode == Mode::move)
+        {
+            // The clicked note snaps; the others keep their distance and move by the same interval
+            double start = dragStartBeat + delta;
+            start = fine ? start : std::round (start / roll.gridBeats) * roll.gridBeats;
+            double earliest = dragStartBeat;
+            for (auto& o : dragGroup) earliest = std::min (earliest, o.start);
+            const double shift = std::max (start - dragStartBeat, -earliest);
+            const int rowsMoved = (int) std::round (e.getDistanceFromDragStartY() / roll.rowHeight);
+            int semis = 0;
+            if (rowsMoved != 0)
+            {
+                const int target = roll.foldToScale
+                    ? roll.rows[(size_t) juce::jlimit (0, (int) roll.rows.size() - 1, roll.rowOfPitch[dragStartPitch] + rowsMoved)]
+                    : roll.fitPitch (juce::jlimit (0, 127, dragStartPitch - rowsMoved));
+                semis = target - dragStartPitch;
+            }
+            for (auto& o : dragGroup)
+            {
+                if (! seq.getNotes().contains (o.note)) continue;
+                const int pitch = semis == 0 ? o.pitch : roll.fitPitch (juce::jlimit (0, 127, o.pitch + semis));
+                if (pitch != o.note->getNoteNumber())
+                    o.note->setNoteNumber (pitch, roll.undo());
+                o.note->setStartAndLength (te::BeatPosition::fromBeats (o.start + shift), o.note->getLengthBeats(), roll.undo());
+            }
+            if (dragNote->getNoteNumber() != dragStartPitch && semis != 0)
+                preview (dragNote->getNoteNumber(), dragNote->getVelocity());
+        }
+        else
+        {
+            double end = dragStartBeat + dragStartLen + delta;
+            end = fine ? end : std::round (end / roll.gridBeats) * roll.gridBeats;
+            const double change = end - (dragStartBeat + dragStartLen);
+            const double minLen = fine ? 0.01 : roll.gridBeats;
+            for (auto& o : dragGroup)
+                if (seq.getNotes().contains (o.note))
+                    o.note->setStartAndLength (o.note->getStartBeat(), te::BeatDuration::fromBeats (std::max (minLen, o.length + change)), roll.undo());
+            roll.lastNoteLength = dragNote->getLengthBeats().inBeats();
+        }
+        repaint();
+        return;
+    }
 
     if (mode == Mode::move)
     {
@@ -596,6 +718,13 @@ void NoteGrid::mouseDrag (const juce::MouseEvent& e)
 
 void NoteGrid::mouseUp (const juce::MouseEvent&)
 {
+    dragGroup.clear();
+    if (lassoActive)
+    {
+        lassoActive = false;
+        lassoBase.clear();
+        repaint();
+    }
     if (dragNote != nullptr && mode == Mode::move)
         roll.lastNoteLength = dragNote->getLengthBeats().inBeats();
     mode = Mode::none;
@@ -609,7 +738,7 @@ void NoteGrid::mouseDoubleClick (const juce::MouseEvent& e)
         if (auto n = noteAt (e.position))
         {
             roll.undo()->beginNewTransaction();
-            if (roll.selectedNote == n) roll.selectedNote = nullptr;
+            if (roll.isSelected (n)) roll.selectOnly (nullptr);
             clip->getSequence().removeNote (*n, roll.undo());
             repaint();
         }
@@ -618,26 +747,83 @@ void NoteGrid::mouseDoubleClick (const juce::MouseEvent& e)
 bool NoteGrid::keyPressed (const juce::KeyPress& k)
 {
     auto clip = roll.getClip();
-    auto n = roll.selectedNote;
-    if (clip == nullptr || n == nullptr || ! clip->getSequence().getNotes().contains (n))
+    if (clip == nullptr)
         return false;
+
+    const auto mods = k.getModifiers();
+    const int code = k.getKeyCode();
+    auto sel = roll.getSelection();
+
+    if (mods.isCommandDown() && ! mods.isShiftDown())
+    {
+        if (code == 'A' || code == 'a')
+        {
+            juce::Array<te::MidiNote*> all;
+            for (auto n : clip->getSequence().getNotes()) all.add (n);
+            roll.setSelection (all);
+            repaint();
+            return true;
+        }
+        if (code == 'C' || code == 'c' || code == 'X' || code == 'x')
+        {
+            if (sel.isEmpty()) return true;   // nothing to copy here; don't copy the clip behind
+            PianoRoll::noteClipboard() = MidiEdit::copyNotes (sel);
+            if (code == 'X' || code == 'x')
+            {
+                roll.undo()->beginNewTransaction();
+                for (auto n : sel) clip->getSequence().removeNote (*n, roll.undo());
+                roll.selectOnly (nullptr);
+                repaint();
+            }
+            return true;
+        }
+        if (code == 'V' || code == 'v')
+        {
+            roll.pasteNotes();
+            return true;
+        }
+        if (code == 'D' || code == 'd')
+        {
+            if (sel.isEmpty()) return true;
+            roll.undo()->beginNewTransaction();
+            roll.setSelection (MidiEdit::duplicateNotes (*clip, sel, roll.undo()));
+            repaint();
+            return true;
+        }
+    }
+
+    if (sel.isEmpty())
+        return k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey;   // never the clip behind
 
     roll.undo()->beginNewTransaction();
     if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey)
     {
-        clip->getSequence().removeNote (*n, roll.undo());
-        roll.selectedNote = nullptr;
+        for (auto n : sel) clip->getSequence().removeNote (*n, roll.undo());
+        roll.selectOnly (nullptr);
     }
-    else if (k == juce::KeyPress::upKey || k == juce::KeyPress::downKey)
+    else if (k.isKeyCode (juce::KeyPress::upKey) || k.isKeyCode (juce::KeyPress::downKey))
     {
         // Shift: an octave; otherwise a step of the scale (a semitone without one)
-        const int dir = k == juce::KeyPress::upKey ? 1 : -1;
-        const int p = k.getModifiers().isShiftDown() ? juce::jlimit (0, 127, n->getNoteNumber() + 12 * dir)
-                                                     : Scales::step (roll.scale, n->getNoteNumber(), dir);
-        n->setNoteNumber (p, roll.undo());
+        const int dir = k.isKeyCode (juce::KeyPress::upKey) ? 1 : -1;
+        for (auto n : sel)
+        {
+            const int p = mods.isShiftDown() ? juce::jlimit (0, 127, n->getNoteNumber() + 12 * dir)
+                                             : Scales::step (roll.scale, n->getNoteNumber(), dir);
+            n->setNoteNumber (p, roll.undo());
+        }
+        if (roll.selectedNote != nullptr) preview (roll.selectedNote->getNoteNumber(), roll.selectedNote->getVelocity());
     }
-    else if (k == juce::KeyPress::leftKey)  n->setStartAndLength (te::BeatPosition::fromBeats (std::max (0.0, n->getStartBeat().inBeats() - roll.gridBeats)), n->getLengthBeats(), roll.undo());
-    else if (k == juce::KeyPress::rightKey) n->setStartAndLength (te::BeatPosition::fromBeats (n->getStartBeat().inBeats() + roll.gridBeats), n->getLengthBeats(), roll.undo());
+    else if (k.isKeyCode (juce::KeyPress::leftKey) || k.isKeyCode (juce::KeyPress::rightKey))
+    {
+        double shift = k.isKeyCode (juce::KeyPress::leftKey) ? -roll.gridBeats : roll.gridBeats;
+        for (auto n : sel) shift = std::max (shift, -n->getStartBeat().inBeats());
+        for (auto n : sel)
+            n->setStartAndLength (te::BeatPosition::fromBeats (n->getStartBeat().inBeats() + shift), n->getLengthBeats(), roll.undo());
+    }
+    else if (k == juce::KeyPress::escapeKey)
+    {
+        roll.selectOnly (nullptr);
+    }
     else return false;
 
     repaint();
@@ -786,6 +972,7 @@ PianoRoll::PianoRoll (AppState& s) : state (s)
         if (clip != nullptr && clip->getTrack() == nullptr) setClip (nullptr);
         if (selectedNote != nullptr && (clip == nullptr || ! clip->getSequence().getNotes().contains (selectedNote)))
             selectedNote = nullptr;
+        selectedNotes = getSelection();
         grid.repaint();
         clipLabel.setText (clip != nullptr ? clip->getName() : juce::String(), juce::dontSendNotification);
     };
@@ -812,7 +999,7 @@ void PianoRoll::setClip (te::MidiClip* c)
     if (c == clip.get() && c != nullptr) return;
 
     clip = c;
-    selectedNote = nullptr;
+    selectOnly (nullptr);
     const bool has = c != nullptr;
     emptyLabel.setVisible (! has);
     grid.setVisible (has);
@@ -873,6 +1060,39 @@ double PianoRoll::clipLengthBeats() const
     if (auto c = getClip())
         return c->getLengthInBeats().inBeats() + c->getOffsetInBeats().inBeats();
     return 16.0;
+}
+
+juce::Array<te::MidiNote*> PianoRoll::getSelection() const
+{
+    juce::Array<te::MidiNote*> out;
+    auto c = getClip();
+    if (c == nullptr) return out;
+    auto& notes = c->getSequence().getNotes();
+    for (auto n : selectedNotes)
+        if (notes.contains (n)) out.addIfNotAlreadyThere (n);
+    if (selectedNote != nullptr && notes.contains (selectedNote))
+        out.addIfNotAlreadyThere (selectedNote);
+    return out;
+}
+
+void PianoRoll::pasteNotes()
+{
+    auto c = getClip();
+    auto& cb = noteClipboard();
+    if (c == nullptr || cb.isEmpty()) return;
+
+    // At the playhead when it is inside the clip, otherwise right after the selection (or at the start)
+    double beat = playheadBeat();
+    if (beat < 0.0 || beat >= clipLengthBeats())
+    {
+        double end = 0.0;
+        for (auto n : getSelection()) end = std::max (end, n->getEndBeat().inBeats());
+        beat = end;
+    }
+    beat = snap (beat);
+    undo()->beginNewTransaction();
+    setSelection (MidiEdit::pasteNotes (*c, cb, beat, undo()));
+    grid.repaint();
 }
 
 double PianoRoll::playheadBeat() const
