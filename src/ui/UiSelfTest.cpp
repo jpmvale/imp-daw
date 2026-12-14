@@ -155,6 +155,8 @@ void UiSelfTest::build()
         state.selectClip (midi);
         if (state.onClipOpened) state.onClipOpened (midi);
         main.tabs->setCurrentTabIndex (MainComponent::pianoRollTab);
+        // The piano roll takes the clip asynchronously (slower on Windows)
+        waitBeforeNextStep ([this, midi] { return main.pianoRoll->getClip() == midi; }, 25);
     } });
 
     steps.push_back ({ "editar notas", [this]
@@ -209,11 +211,25 @@ void UiSelfTest::timerCallback()
         finish();
         return;
     }
-    if (next >= steps.size())
+    // Rendering runs a message loop while it works: the next step must wait for this one
+    if (running || next >= steps.size())
         return;
+    if (waitTicks > 0 && ! waitUntil())
+    {
+        --waitTicks;
+        return;
+    }
+    waitTicks = 0;
     auto& step = steps[next++];
     std::cout << step.first << std::endl;
+    const juce::ScopedValueSetter<bool> busy (running, true);
     step.second();
+}
+
+void UiSelfTest::waitBeforeNextStep (std::function<bool()> condition, int maxTicks)
+{
+    waitUntil = std::move (condition);
+    waitTicks = maxTicks;
 }
 
 void UiSelfTest::finish()

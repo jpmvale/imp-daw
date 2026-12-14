@@ -22,6 +22,10 @@ namespace imp
         std::vector<std::pair<juce::String, std::function<void()>>> steps;
         size_t next = 0;
         int checks = 0, failures = 0;
+        bool running = false;
+        int waitTicks = 0;
+        std::function<bool()> waitUntil;
+        void waitBeforeNextStep (std::function<bool()> condition, int maxTicks);
         juce::String log;
         juce::Time started;
 
