@@ -65,7 +65,8 @@ jobs:
           if curl -L --fail --retry 3 -o asiosdk.zip "$url" \
              && echo "d5ebf0c20dd2c5f43771fd0c1418f4b361bf52434ee670097cfa6b3a335e2eca  asiosdk.zip" | sha256sum -c -; then
             7z x -y -oasio-tmp asiosdk.zip > /dev/null
-            mv "$(dirname "$(find asio-tmp -name iasiodrv.h | head -1)")/.." libs/asiosdk
+            header="$(find asio-tmp -name iasiodrv.h | head -1)"   # <sdk>/common/iasiodrv.h
+            mv "$(dirname "$(dirname "$header")")" libs/asiosdk
             ls libs/asiosdk
           else
             echo "::warning::Could not get the ASIO SDK; this Windows build has WASAPI only"
