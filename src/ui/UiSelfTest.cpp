@@ -163,6 +163,13 @@ void UiSelfTest::build()
     {
         auto& roll = *main.pianoRoll;
         auto midi = roll.getClip();
+        if (midi == nullptr || midi != main.state->getSelectedClip())
+        {
+            auto describe = [] (te::Clip* c) { return c == nullptr ? juce::String ("nenhum")
+                                                                    : c->getName() + " (" + c->itemID.toString() + (c->getTrack() == nullptr ? ", sem faixa)" : ")"); };
+            std::cout << "  piano roll: " << describe (roll.clip.get()) << ", selecionado: " << describe (main.state->getSelectedClip())
+                      << ", aba " << main.tabs->getCurrentTabIndex() << std::endl;
+        }
         check (midi != nullptr && midi == main.state->getSelectedClip(), "o piano roll abriu o clipe");
         if (midi == nullptr) return;
         const int n = midi->getSequence().getNumNotes();
