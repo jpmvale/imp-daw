@@ -108,6 +108,9 @@ set(CORE_SOURCES
     src/model/SamplerInstrument.cpp
     src/model/MidiLearn.cpp
     src/model/MidiEffects.cpp
+    src/model/DrumPads.cpp
+    src/model/Grooves.cpp
+    src/model/MidiTools.cpp
     src/model/Patterns.cpp
     src/model/ClipEdit.cpp
     src/model/Takes.cpp

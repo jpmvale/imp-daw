@@ -21,6 +21,8 @@
 #include "model/SynthPresets.h"
 #include "model/SamplerInstrument.h"
 #include "model/DrumKit.h"
+#include "model/DrumPads.h"
+#include "model/Grooves.h"
 #include "model/Mastering.h"
 #include "model/Racks.h"
 
@@ -226,6 +228,7 @@ void Project::prepareEdit()
             edit->getMasterPluginList().insertPlugin (lufs, -1, nullptr);
 
     completeTracks();
+    Grooves::registerAll (*edit);   // the song's grooves play with their feel
     Modulation::restoreBaseValues (*edit);
     applyLoopRecordMode();
     Session::ensureSlots (*edit);
@@ -750,6 +753,7 @@ void Project::addDrumKit (te::AudioTrack& track, te::StepClip* clip)
                 }
             }
         }
+        DrumPads::applyDefaults (track);
     }
 }
 
@@ -837,6 +841,10 @@ void Project::completeTracks()
             if (const auto kit = t->state.getProperty ("impKit").toString(); kit.isNotEmpty() && kit != "eletronico")
                 setDrumKit (*t, kit);
         }
+
+        // Kits from before pads had modes: one-shot sounds, hi-hats in a choke group
+        if (kind == TrackKind::drums)
+            DrumPads::applyDefaults (*t);
 
         if (t->pluginList.findFirstPluginOfType<te::VolumeAndPanPlugin>() == nullptr)
             if (auto v = edit->getPluginCache().createNewPlugin (te::VolumeAndPanPlugin::xmlTypeName, {}))

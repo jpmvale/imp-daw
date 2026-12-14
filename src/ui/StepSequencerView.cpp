@@ -1,5 +1,8 @@
 #include "ui/StepSequencerView.h"
 #include "model/DrumKit.h"
+#include "model/DrumPads.h"
+#include "ui/BrowserPanel.h"
+#include "ui/GrooveMenu.h"
 #include "model/Session.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
@@ -87,7 +90,24 @@ StepSequencerView::StepSequencerView (AppState& s) : state (s)
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (grooveButton));
     };
 
-    for (auto* b : { &clearButton, &randomButton, &newPatternButton, &grooveButton })
+    feelButton.setTooltip ("Groove: o balanço com que os passos tocam (swing, boom bap, lo-fi...). Uma intensidade para a música toda"_u);
+    feelButton.onClick = [this] { if (clip != nullptr) showGrooveMenu (*clip, feelButton, [this] { repaint(); }); };
+    humanButton.setButtonText ("Humanizar");
+    humanButton.setTooltip ("Varia um pouco a força de cada passo ligado, para soar tocado"_u);
+    humanButton.onClick = [this]
+    {
+        if (clip == nullptr) return;
+        state.edit().getUndoManager().beginNewTransaction();
+        auto pattern = clip->getPattern (0);
+        auto& r = juce::Random::getSystemRandom();
+        for (int c = 0; c < clip->getChannels().size(); ++c)
+            for (int st = 0; st < pattern.getNumNotes(); ++st)
+                if (pattern.getNote (c, st))
+                    pattern.setVelocity (c, st, juce::jlimit (1, 127, pattern.getVelocity (c, st) + r.nextInt (25) - 12));
+        repaint();
+    };
+
+    for (auto* b : { &clearButton, &randomButton, &newPatternButton, &grooveButton, &feelButton, &humanButton })
         addAndMakeVisible (b);
 
     titleLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
@@ -120,7 +140,7 @@ void StepSequencerView::setClip (te::StepClip* c)
     clip = c;
     const bool has = c != nullptr;
     emptyLabel.setVisible (! has);
-    for (auto* comp : std::initializer_list<juce::Component*> { &stepsBox, &kitBox, &clearButton, &randomButton, &newPatternButton, &grooveButton })
+    for (auto* comp : std::initializer_list<juce::Component*> { &stepsBox, &kitBox, &clearButton, &randomButton, &newPatternButton, &grooveButton, &feelButton, &humanButton })
         comp->setEnabled (has);
 
     if (has)
@@ -164,6 +184,13 @@ void StepSequencerView::changeListenerCallback (juce::ChangeBroadcaster*)
     setClip (nullptr);
 }
 
+int StepSequencerView::rowHeight() const
+{
+    const int rows = clip != nullptr ? clip->getChannels().size() + 1 : 9;   // + the "+ Som" row
+    const int available = getHeight() - topBar - 8 - 18;
+    return juce::jlimit (14, maxRowHeight, available / std::max (1, rows));
+}
+
 juce::Rectangle<int> StepSequencerView::gridArea() const
 {
     auto r = getLocalBounds().withTrimmedTop (topBar).reduced (8, 4);
@@ -178,7 +205,7 @@ bool StepSequencerView::cellAt (juce::Point<int> p, int& channel, int& step) con
     const int numSteps = clip->getPattern (0).getNumNotes();
     const int numChans = clip->getChannels().size();
     if (! area.contains (p)) return false;
-    channel = (p.y - area.getY()) / rowHeight;
+    channel = (p.y - area.getY()) / rowHeight();
     step = (int) ((p.x - area.getX()) * numSteps / (float) area.getWidth());
     return juce::isPositiveAndBelow (channel, numChans) && juce::isPositiveAndBelow (step, numSteps);
 }
@@ -216,19 +243,40 @@ void StepSequencerView::paint (juce::Graphics& g)
 
     for (int c = 0; c < numChans; ++c)
     {
-        auto y = area.getY() + c * rowHeight;
-        auto nameR = juce::Rectangle<int> (8, y, nameWidth - 8, rowHeight).reduced (0, 2);
+        auto y = area.getY() + c * rowHeight();
+        auto nameR = juce::Rectangle<int> (8, y, nameWidth - 8, rowHeight()).reduced (0, 2);
         g.setColour (Colours::panelLight);
         g.fillRoundedRectangle (nameR.toFloat(), 4.0f);
+        if (dropRow == c)
+        {
+            g.setColour (colour.withAlpha (0.5f));
+            g.drawRoundedRectangle (nameR.toFloat().reduced (0.5f), 4.0f, 2.0f);
+        }
         g.setColour (Colours::text);
         g.setFont (juce::FontOptions (13.0f));
-        g.drawText (clip->getChannels()[c]->name.get(), nameR.reduced (8, 0).withTrimmedRight (20), juce::Justification::centredLeft);
+        auto textR = nameR.reduced (8, 0).withTrimmedRight (20);
+        if (auto t = getTrack())
+        {
+            // Choke group badge (C1...) and a dot for pads that stop at the end of the step
+            const auto pad = DrumPads::getPad (*t, clip->getChannels()[c]->noteNumber.get());
+            if (pad.chokeGroup > 0)
+            {
+                auto badge = textR.removeFromRight (24).reduced (1, 6).toFloat();
+                g.setColour (colour.withAlpha (0.6f));
+                g.fillRoundedRectangle (badge, 3.0f);
+                g.setColour (Colours::text);
+                g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+                g.drawText ("C" + juce::String (pad.chokeGroup), badge, juce::Justification::centred);
+                g.setFont (juce::FontOptions (13.0f));
+            }
+        }
+        g.drawText (clip->getChannels()[c]->name.get(), textR, juce::Justification::centredLeft);
         g.setColour (Colours::textDim);
         g.drawText ("...", nameR.removeFromRight (22), juce::Justification::centred);
 
         for (int s = 0; s < numSteps; ++s)
         {
-            auto cell = juce::Rectangle<float> (area.getX() + s * cellW, (float) y, cellW, (float) rowHeight).reduced (2.0f, 3.0f);
+            auto cell = juce::Rectangle<float> (area.getX() + s * cellW, (float) y, cellW, (float) rowHeight()).reduced (2.0f, 3.0f);
             const bool group = (s / 4) % 2 == 0;
             g.setColour (group ? Colours::panelLight : Colours::panelLight.darker (0.25f));
             g.fillRoundedRectangle (cell, 3.0f);
@@ -247,16 +295,33 @@ void StepSequencerView::paint (juce::Graphics& g)
         }
     }
 
+    // "+ Som" row: click to choose a sample, or drop one here
+    {
+        auto y = area.getY() + numChans * rowHeight();
+        auto addR = juce::Rectangle<int> (8, y, nameWidth - 8, rowHeight()).reduced (0, 2);
+        g.setColour (dropRow == numChans ? colour.withAlpha (0.4f) : Colours::panelLight.withAlpha (0.5f));
+        g.fillRoundedRectangle (addR.toFloat(), 4.0f);
+        g.setColour (Colours::textDim);
+        g.setFont (juce::FontOptions (13.0f));
+        g.drawText ("+ Som", addR.reduced (8, 0), juce::Justification::centredLeft);
+        if (dropRow >= 0)
+        {
+            g.setFont (juce::FontOptions (12.0f));
+            g.drawText (dropRow == numChans ? "Solte para criar uma linha nova com este som"_u : "Solte para trocar o som desta linha"_u,
+                        juce::Rectangle<int> (area.getX(), y, area.getWidth(), rowHeight()), juce::Justification::centredLeft);
+        }
+    }
+
     g.setColour (Colours::textDim);
     g.setFont (juce::FontOptions (11.0f));
-    g.drawText ("Clique para ligar/desligar. Arraste para pintar. Roda do mouse muda a intensidade. Clique no nome para ouvir, em \"...\" para trocar o som."_u,
+    g.drawText ("Clique para ligar/desligar. Arraste para pintar. Roda do mouse muda a intensidade. Clique no nome para ouvir, em \"...\" para volume, afinação, choke e trocar o som. Arraste samples para as linhas."_u,
                 getLocalBounds().removeFromBottom (18).reduced (10, 0), juce::Justification::centredLeft);
 }
 
 void StepSequencerView::resized()
 {
     auto bar = getLocalBounds().removeFromTop (topBar).reduced (8, 5);
-    titleLabel.setBounds (bar.removeFromLeft (240));
+    titleLabel.setBounds (bar.removeFromLeft (200));
     stepsBox.setBounds (bar.removeFromLeft (110));
     bar.removeFromLeft (6);
     clearButton.setBounds (bar.removeFromLeft (70));
@@ -265,7 +330,11 @@ void StepSequencerView::resized()
     bar.removeFromLeft (6);
     newPatternButton.setBounds (bar.removeFromLeft (110));
     bar.removeFromLeft (6);
-    grooveButton.setBounds (bar.removeFromLeft (90));
+    grooveButton.setBounds (bar.removeFromLeft (76));
+    bar.removeFromLeft (6);
+    feelButton.setBounds (bar.removeFromLeft (70));
+    bar.removeFromLeft (6);
+    humanButton.setBounds (bar.removeFromLeft (90));
     bar.removeFromLeft (12);
     kitBox.setBounds (bar.removeFromLeft (130));
     emptyLabel.setBounds (getLocalBounds());
@@ -280,9 +349,10 @@ void StepSequencerView::mouseDown (const juce::MouseEvent& e)
     auto area = gridArea();
     if (e.x < area.getX() && e.y >= area.getY())
     {
-        channel = (e.y - area.getY()) / rowHeight;
+        channel = (e.y - area.getY()) / rowHeight();
+        if (channel == clip->getChannels().size()) return addSampleRow();
         if (! juce::isPositiveAndBelow (channel, clip->getChannels().size())) return;
-        if (e.x > nameWidth - 22 || e.mods.isPopupMenu()) loadSample (channel);
+        if (e.x > nameWidth - 22 || e.mods.isPopupMenu()) showPadMenu (channel);
         else previewChannel (channel);
         return;
     }
@@ -356,6 +426,11 @@ void StepSequencerView::previewChannel (int channel)
     }
 }
 
+te::AudioTrack* StepSequencerView::getTrack() const
+{
+    return clip != nullptr ? dynamic_cast<te::AudioTrack*> (clip->getTrack()) : nullptr;
+}
+
 void StepSequencerView::loadSample (int channel)
 {
     auto chooser = std::make_shared<juce::FileChooser> ("Escolha um sample", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
@@ -365,29 +440,153 @@ void StepSequencerView::loadSample (int channel)
                           [this, chooser, c, channel] (const juce::FileChooser& fc)
     {
         auto f = fc.getResult();
-        if (! f.existsAsFile() || c == nullptr) return;
-        if (auto sampler = getSampler())
+        auto t = getTrack();
+        if (! f.existsAsFile() || c == nullptr || c != clip || t == nullptr) return;
+        if (auto ch = c->getChannels()[channel])
         {
-            auto ch = c->getChannels()[channel];
-            const int note = ch->noteNumber.get();
-
-            // Find the sound mapped to this channel's note
-            for (int i = 0; i < sampler->getNumSounds(); ++i)
-                if (sampler->getKeyNote (i) == note)
-                {
-                    sampler->setSoundMedia (i, f.getFullPathName());
-                    ch->name = f.getFileNameWithoutExtension();
-                    repaint();
-                    return;
-                }
-
-            sampler->addSound (f.getFullPathName(), f.getFileNameWithoutExtension(), 0.0, 0.0, 0.0f);
-            sampler->setSoundParams (sampler->getNumSounds() - 1, note, note, note);
-            ch->name = f.getFileNameWithoutExtension();
+            state.edit().getUndoManager().beginNewTransaction();
+            DrumPads::setSample (*t, ch->noteNumber.get(), f);
             repaint();
+            previewChannel (channel);
         }
     });
 }
+
+void StepSequencerView::addSampleRow()
+{
+    auto chooser = std::make_shared<juce::FileChooser> ("Escolha um sample para a linha nova", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                        "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [this, chooser] (const juce::FileChooser& fc)
+    {
+        if (auto t = getTrack())
+            if (fc.getResult().existsAsFile())
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                if (DrumPads::addPad (*t, fc.getResult()) >= 0 && clip != nullptr)
+                    previewChannel (clip->getChannels().size() - 1);
+                repaint();
+            }
+    });
+}
+
+void StepSequencerView::showPadMenu (int channel)
+{
+    auto t = getTrack();
+    auto ch = clip != nullptr ? clip->getChannels()[channel] : nullptr;
+    if (t == nullptr || ch == nullptr) return;
+    const int note = ch->noteNumber.get();
+    const auto pad = DrumPads::getPad (*t, note);
+    auto change = [this, note, channel] (std::function<void (te::AudioTrack&, int)> f)
+    {
+        return [this, note, channel, f]
+        {
+            if (auto tr = getTrack())
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                f (*tr, note);
+                repaint();
+                previewChannel (channel);
+            }
+        };
+    };
+
+    juce::PopupMenu m;
+    m.addSectionHeader (ch->name.get());
+    m.addItem ("Trocar som..."_u, [this, channel] { loadSample (channel); });
+    m.addItem ("Ouvir"_u, [this, channel] { previewChannel (channel); });
+    m.addSeparator();
+
+    juce::PopupMenu volume;
+    for (float db : { 6.0f, 3.0f, 0.0f, -3.0f, -6.0f, -9.0f, -12.0f, -18.0f })
+        volume.addItem ((db > 0 ? "+" : "") + juce::String (db, 0) + " dB", true, std::abs (pad.gainDb - db) < 0.1f,
+                        change ([db, pan = pad.pan] (te::AudioTrack& tr, int n) { DrumPads::setGain (tr, n, db, pan); }));
+    m.addSubMenu ("Volume (" + juce::String (pad.gainDb, 0) + " dB)", volume, pad.soundIndex >= 0);
+
+    juce::PopupMenu pan;
+    const std::pair<float, const char*> pans[] = { { -1.0f, "Esquerda" }, { -0.5f, "Meio esquerda" }, { 0.0f, "Centro" }, { 0.5f, "Meio direita" }, { 1.0f, "Direita" } };
+    for (auto& [v, name] : pans)
+        pan.addItem (name, true, std::abs (pad.pan - v) < 0.05f,
+                     change ([v = v, db = pad.gainDb] (te::AudioTrack& tr, int n) { DrumPads::setGain (tr, n, db, v); }));
+    m.addSubMenu ("Pan", pan, pad.soundIndex >= 0);
+
+    juce::PopupMenu tune;
+    for (int st : { 12, 7, 5, 3, 2, 1, 0, -1, -2, -3, -5, -7, -12 })
+        tune.addItem ((st > 0 ? "+" : "") + juce::String (st) + (std::abs (st) == 1 ? " semitom" : " semitons"), true, pad.tuneSemitones == st,
+                      change ([st] (te::AudioTrack& tr, int n) { DrumPads::setTune (tr, n, st); }));
+    m.addSubMenu ("Afinação"_u + (pad.tuneSemitones != 0 ? " (" + juce::String (pad.tuneSemitones > 0 ? "+" : "") + juce::String (pad.tuneSemitones) + ")" : juce::String()),
+                  tune, pad.soundIndex >= 0);
+
+    juce::PopupMenu choke;
+    choke.addItem ("Nenhum", true, pad.chokeGroup == 0, change ([] (te::AudioTrack& tr, int n) { DrumPads::setChokeGroup (tr, n, 0); }));
+    for (int g = 1; g <= 4; ++g)
+        choke.addItem ("Grupo " + juce::String (g), true, pad.chokeGroup == g,
+                       change ([g] (te::AudioTrack& tr, int n) { DrumPads::setChokeGroup (tr, n, g); }));
+    choke.addSeparator();
+    choke.addItem ("Um som do grupo corta os outros: o chimbal fechado corta o aberto"_u, false, false, nullptr);
+    m.addSubMenu ("Grupo de choke"_u + (pad.chokeGroup > 0 ? " (" + juce::String (pad.chokeGroup) + ")" : juce::String()), choke, pad.soundIndex >= 0);
+
+    m.addItem ("Tocar o som inteiro"_u, pad.soundIndex >= 0, pad.oneShot,
+               change ([one = pad.oneShot] (te::AudioTrack& tr, int n) { DrumPads::setOneShot (tr, n, ! one); }));
+    m.addSeparator();
+    m.addItem ("Remover linha"_u, clip->getChannels().size() > 1, false, [this, note]
+    {
+        if (auto tr = getTrack())
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            DrumPads::removePad (*tr, note);
+            repaint();
+        }
+    });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (
+        juce::Rectangle<int> (nameWidth - 22, gridArea().getY() + channel * rowHeight(), 22, rowHeight()))));
+}
+
+int StepSequencerView::rowAt (int y) const
+{
+    if (clip == nullptr) return -1;
+    auto area = gridArea();
+    if (y < area.getY()) return -1;
+    return std::min ((y - area.getY()) / rowHeight(), clip->getChannels().size());
+}
+
+void StepSequencerView::dropSample (const juce::File& f, int y)
+{
+    auto t = getTrack();
+    dropRow = -2;
+    if (t == nullptr || ! DrumPads::isAudioFile (f)) return repaint();
+    const int row = rowAt (y);
+    state.edit().getUndoManager().beginNewTransaction();
+    if (row >= 0 && row < clip->getChannels().size())
+    {
+        DrumPads::setSample (*t, clip->getChannels()[row]->noteNumber.get(), f);
+        previewChannel (row);
+    }
+    else if (DrumPads::addPad (*t, f) >= 0)
+    {
+        previewChannel (clip->getChannels().size() - 1);
+    }
+    repaint();
+}
+
+bool StepSequencerView::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    return clip != nullptr && files.size() == 1 && DrumPads::isAudioFile (juce::File (files[0]));
+}
+
+void StepSequencerView::filesDropped (const juce::StringArray& files, int, int y)   { dropSample (juce::File (files[0]), y); }
+void StepSequencerView::fileDragMove (const juce::StringArray&, int, int y)         { dropRow = rowAt (y); repaint(); }
+void StepSequencerView::fileDragExit (const juce::StringArray&)                     { dropRow = -2; repaint(); }
+
+bool StepSequencerView::isInterestedInDragSource (const SourceDetails& d)
+{
+    return clip != nullptr && BrowserPanel::isAudioFile (BrowserPanel::getDraggedFile (d));
+}
+
+void StepSequencerView::itemDropped (const SourceDetails& d)        { dropSample (BrowserPanel::getDraggedFile (d), d.localPosition.y); }
+void StepSequencerView::itemDragEnter (const SourceDetails& d)      { dropRow = rowAt (d.localPosition.y); repaint(); }
+void StepSequencerView::itemDragMove (const SourceDetails& d)       { dropRow = rowAt (d.localPosition.y); repaint(); }
+void StepSequencerView::itemDragExit (const SourceDetails&)         { dropRow = -2; repaint(); }
 
 void StepSequencerView::timerCallback()
 {

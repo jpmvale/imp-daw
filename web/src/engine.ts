@@ -129,6 +129,7 @@ interface Chain {
   mute: GainNode;
   send: GainNode;
   noteStarts: number[];      // recent note starts (context seconds), for LFOs that restart on each note
+  hat?: DrumVoice;           // the hi-hat still ringing: the next hi-hat chokes it, as in the app
 }
 
 interface Mixer { bus: GainNode; chains: Map<string, Chain>; nodes: AudioNode[]; offline: boolean; key: string }
@@ -287,19 +288,31 @@ function playSample (ctx: BaseAudioContext, out: AudioNode, key: string, s: Inst
   return release;
 }
 
-/** One drum hit: cut at the end of the step, as the app's sampler does. */
-function playDrum (ctx: BaseAudioContext, out: AudioNode, data: Float32Array, velocity: number, when: number, seconds: number) {
+/** A drum hit that may still be ringing. */
+interface DrumVoice { src: AudioBufferSourceNode; gain: GainNode; level: number; end: number; }
+
+/** Hi-hats (closed, pedal, open) choke each other, like the app's default choke group. */
+export const chokesHat = (pitch: number) => pitch === 42 || pitch === 44 || pitch === 46;
+
+/** One drum hit: plays the whole sound (one-shot), as the app's pads do. */
+function playDrum (ctx: BaseAudioContext, out: AudioNode, data: Float32Array, velocity: number, when: number): DrumVoice {
   const src = ctx.createBufferSource();
   src.buffer = bufferFor (ctx, data);
   const g = ctx.createGain();
   const level = dbToGain (-20 * (1 - Math.max (0, Math.min (1, velocity / 127))));
-  const end = when + Math.max (0.01, Number.isFinite (seconds) ? seconds : 2);
   g.gain.setValueAtTime (level, when);
-  g.gain.setValueAtTime (level, end);
-  g.gain.linearRampToValueAtTime (0, end + 0.003);
   src.connect (g).connect (out);
   src.start (when);
-  src.stop (end + 0.01);
+  const end = when + data.length / ctx.sampleRate;
+  return { src, gain: g, level, end };
+}
+
+/** Stops a ringing hit at a time, with a few milliseconds of fade. */
+function chokeDrum (v: DrumVoice, when: number) {
+  if (when >= v.end) return;
+  v.gain.gain.setValueAtTime (v.level, when);
+  v.gain.gain.linearRampToValueAtTime (0, when + 0.003);
+  try { v.src.stop (when + 0.01); } catch { /* already stopping */ }
 }
 
 let nextNoteId = 1;
@@ -348,7 +361,12 @@ function trigger (ctx: BaseAudioContext, chain: Chain, pitch: number, velocity: 
   if (chain.noteStarts.length > 64) chain.noteStarts.splice (0, 32);
   if (track.kind === 'drums') {
     const data = readyKit (kitOf (track))?.get (pitch);
-    if (data) playDrum (ctx, chain.strip.input, data, velocity, when, seconds);
+    if (data) {
+      const hat = chokesHat (pitch);
+      if (hat && chain.hat) chokeDrum (chain.hat, when);
+      const voice = playDrum (ctx, chain.strip.input, data, velocity, when);
+      if (hat) chain.hat = voice;
+    }
     return () => {};
   }
   if (track.kind !== 'instrument') return () => {};

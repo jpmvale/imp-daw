@@ -26,6 +26,9 @@
 #include "model/PitchDetect.h"
 #include "model/AudioToMidi.h"
 #include "model/DrumKit.h"
+#include "model/DrumPads.h"
+#include "model/Grooves.h"
+#include "model/MidiTools.h"
 #include "model/InstrumentLibrary.h"
 #include "model/Shortcuts.h"
 #include "model/StemSeparator.h"
@@ -1540,6 +1543,224 @@ namespace
         const double sumDb = 10.0 * std::log10 (std::max (1.0e-12, sumErr / ref));
         std::cout << "  soma dos stems vs musica: " << juce::String (sumDb, 1) << " dB de diferenca" << std::endl;
         check (sumDb < -15.0, "os stems somados voltam a musica");
+    }
+
+    void testDrumsAndGroove (te::Engine& engine)
+    {
+        std::cout << "Bateria e groove: pads, choke, groove pool, ferramentas MIDI" << std::endl;
+        namespace DP = imp::DrumPads;
+        namespace G = imp::Grooves;
+        namespace MT = imp::MidiTools;
+        auto near = [] (double a, double b, double tol) { return std::abs (a - b) < tol; };
+
+        imp::Project p (engine);
+        p.createNew (false);
+        p.setBpm (120.0);
+        auto drums = p.addDrumTrack ("Bateria");
+        check (drums != nullptr, "faixa de bateria");
+        if (drums == nullptr) return;
+
+        // Defaults: one-shot pads, hi-hats choke each other
+        check (DP::getPad (*drums, 42).chokeGroup == 1 && DP::getPad (*drums, 46).chokeGroup == 1, "chimbal fechado e aberto no grupo de choke 1");
+        check (DP::getPad (*drums, 36).chokeGroup == 0 && DP::getPad (*drums, 36).oneShot, "bumbo toca inteiro, sem choke");
+        auto sampler = DP::getSampler (*drums);
+        auto choke = DP::getChoke (*drums, false);
+        check (choke != nullptr && sampler != nullptr && drums->pluginList.indexOf (choke) < drums->pluginList.indexOf (sampler), "choke antes do sampler");
+        if (sampler == nullptr || choke == nullptr) return;
+        check (sampler->isSoundOpenEnded (DP::findSound (*sampler, 36)) && ! sampler->isSoundOpenEnded (DP::findSound (*sampler, 46)),
+               "sampler: bumbo até o fim, chimbal aberto parável");
+
+        // Long test sounds on the hats: a 440 Hz tone and near silence
+        auto tone = juce::File::createTempFile (".wav"), quiet = juce::File::createTempFile (".wav");
+        writeWav (tone, 1.0, [] (double t) { return (float) (0.5 * std::sin (juce::MathConstants<double>::twoPi * 440.0 * t)); });
+        writeWav (quiet, 0.2, [] (double) { return 0.0f; });
+        check (DP::setSample (*drums, 46, tone) && DP::setSample (*drums, 42, quiet), "samples nos pads");
+        check (DP::getPad (*drums, 46).file == tone && DP::getPad (*drums, 46).name == tone.getFileNameWithoutExtension(), "pad mostra o sample novo");
+
+        te::StepClip* clip = nullptr;
+        for (auto c : drums->getClips()) if (auto sc = dynamic_cast<te::StepClip*> (c)) clip = sc;
+        check (clip != nullptr, "padrao de bateria");
+        if (clip == nullptr) return;
+        auto rowOf = [&] (int note) { for (int i = 0; i < clip->getChannels().size(); ++i) if (clip->getChannels()[i]->noteNumber.get() == note) return i; return -1; };
+        check (clip->getChannels()[rowOf (46)]->name.get() == tone.getFileNameWithoutExtension(), "linha renomeada com o sample");
+
+        double sr = 44100.0;
+        auto render = [&] { juce::AudioBuffer<float> b; p.getEdit().getTransport().stop (false, true); imp::Export::renderToBuffer (p, false, false, b, sr); return b; };
+        auto rms = [&] (const juce::AudioBuffer<float>& b, double from, double to)
+        {
+            const int s0 = (int) (from * sr), s1 = std::min (b.getNumSamples(), (int) (to * sr));
+            return s1 > s0 ? b.getRMSLevel (0, s0, s1 - s0) : 0.0f;
+        };
+        auto onset = [&] (const juce::AudioBuffer<float>& b)
+        {
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                if (std::abs (b.getSample (0, i)) > 0.02f) return i / sr;
+            return -1.0;
+        };
+
+        auto pattern = clip->getPattern (0);
+        pattern.clear();
+        pattern.setNote (rowOf (46), 0, true);
+        auto b = render();
+        check (rms (b, 0.5, 0.9) > 0.05f, "chimbal aberto toca inteiro, depois do passo (" + juce::String (rms (b, 0.5, 0.9)) + ")");
+
+        pattern.setNote (rowOf (42), 4, true);   // closed hat at 0.5 s
+        b = render();
+        check (rms (b, 0.2, 0.45) > 0.05f && rms (b, 0.6, 0.95) < 0.005f, "chimbal fechado corta o aberto (" + juce::String (rms (b, 0.6, 0.95)) + ")");
+
+        p.getEdit().getUndoManager().beginNewTransaction();
+        DP::setChokeGroup (*drums, 46, 0);
+        b = render();
+        check (rms (b, 0.6, 0.95) > 0.05f, "sem choke o aberto continua");
+        check (sampler->isSoundOpenEnded (DP::findSound (*sampler, 46)), "sem grupo volta a ser one-shot no sampler");
+
+        DP::setOneShot (*drums, 46, false);
+        b = render();
+        check (rms (b, 0.25, 0.45) < 0.005f, "modo 'parar no fim do passo' corta o som");
+        DP::setOneShot (*drums, 46, true);
+        DP::setChokeGroup (*drums, 46, 1);
+        check (DP::getPad (*drums, 46).chokeGroup == 1 && DP::getPad (*drums, 46).oneShot, "volta ao grupo 1, one-shot");
+
+        DP::setTune (*drums, 46, 12);
+        DP::setGain (*drums, 46, -6.0f, 0.5f);
+        auto pad = DP::getPad (*drums, 46);
+        check (pad.tuneSemitones == 12 && near (pad.gainDb, -6.0, 0.01) && near (pad.pan, 0.5, 0.01), "afinacao, volume e pan do pad");
+        DP::setTune (*drums, 46, 0);
+        DP::setGain (*drums, 46, 0.0f, 0.0f);
+
+        // Add and remove a row
+        const int rows = clip->getChannels().size(), sounds = sampler->getNumSounds();
+        const int newNote = DP::addPad (*drums, tone);
+        check (newNote >= 0 && clip->getChannels().size() == rows + 1 && sampler->getNumSounds() == sounds + 1, "+ Som cria linha e som (nota " + juce::String (newNote) + ")");
+        check (rowOf (newNote) == rows && DP::getPad (*drums, newNote).oneShot, "linha nova no fim, one-shot");
+        check (DP::removePad (*drums, newNote) && clip->getChannels().size() == rows && sampler->getNumSounds() == sounds, "remover linha");
+
+        // Groove math
+        const auto sw = G::swing (66, 4);
+        check (near (sw.timing[1], 0.32, 1e-4), "swing 66% empurra a 2a semicolcheia 0,32 do passo");
+        check (near (G::apply (sw, 0.25, 1.0f), 0.33, 1e-6) && near (G::apply (sw, 0.5, 1.0f), 0.5, 1e-6) && near (G::apply (sw, 0.25, 0.5f), 0.29, 1e-6),
+               "groove move so as notas fora do tempo, na intensidade");
+        check (G::getBuiltIn().size() >= 12 && G::find (p.getEdit(), "boombap").has_value(), "grooves prontos");
+
+        // Groove on the drum pattern: the off sixteenth plays late
+        pattern.clear();
+        DP::setChokeGroup (*drums, 46, 0);
+        pattern.setNote (rowOf (46), 1, true);   // 0.125 s straight
+        b = render();
+        check (near (onset (b), 0.125, 0.003), "sem groove: no passo (" + juce::String (onset (b), 4) + " s)");
+        G::setClipGroove (*clip, "sw16-66");
+        check (G::getClipGroove (*clip) == "sw16-66" && clip->getChannels()[0]->grooveTemplate.get() == G::templateName ("sw16-66"), "groove no padrao");
+        b = render();
+        check (near (onset (b), 0.125 + 0.32 * 0.125, 0.004), "com swing 66%: atrasado (" + juce::String (onset (b), 4) + " s)");
+        G::setAmount (p.getEdit(), 0.5f);
+        b = render();
+        check (near (onset (b), 0.125 + 0.16 * 0.125, 0.004), "intensidade 50%: metade do atraso (" + juce::String (onset (b), 4) + " s)");
+        check (G::countUses (p.getEdit())["sw16-66"] == 1, "pool conta os clipes de cada groove");
+        G::setAmount (p.getEdit(), 1.0f);
+
+        // MIDI clip: extract a feel, apply, fix it in the notes
+        auto keys = p.addInstrumentTrack ("Teclado");
+        auto mc = p.addMidiClip (*keys, te::BeatPosition(), te::BeatDuration::fromBeats (4.0));
+        for (int i = 0; i < 16; ++i)
+            mc->getSequence().addNote (60, te::BeatPosition::fromBeats (i * 0.25 + (i % 2 == 1 ? 0.05 : 0.0)), te::BeatDuration::fromBeats (0.1),
+                                       i % 4 == 0 ? 110 : 70, 0, nullptr);
+        auto extracted = G::extract (*mc, "Tocado");
+        check (extracted.timing.size() == 16 && near (extracted.timing[1], 0.2, 1e-3) && near (extracted.timing[0], 0.0, 1e-3), "tirar groove: atraso de cada passo");
+        check (extracted.accent[0] > 1.1f && extracted.accent[1] < 1.0f, "tirar groove: acentos");
+        const auto id = G::addToSong (p.getEdit(), extracted);
+        check (G::find (p.getEdit(), id).has_value(), "groove tirado fica na musica");
+
+        auto straight = p.addMidiClip (*keys, te::BeatPosition::fromBeats (8.0), te::BeatDuration::fromBeats (4.0));
+        straight->getSequence().addNote (64, te::BeatPosition::fromBeats (0.25), te::BeatDuration::fromBeats (0.2), 100, 0, nullptr);
+        straight->getSequence().addNote (64, te::BeatPosition::fromBeats (0.5), te::BeatDuration::fromBeats (0.2), 100, 0, nullptr);
+        G::setClipGroove (*straight, "sw16-66");
+        check (straight->getGrooveTemplate() == G::templateName ("sw16-66") && near (straight->getGrooveStrength(), 1.0, 1e-6), "groove no clipe MIDI");
+        G::commit (*straight, nullptr);
+        auto& sn = straight->getSequence().getNotes();
+        check (near (sn[0]->getStartBeat().inBeats(), 0.33, 1e-4) && near (sn[1]->getStartBeat().inBeats(), 0.5, 1e-4), "fixar move as notas como o groove toca");
+        check (G::getClipGroove (*straight).isEmpty() && straight->getGrooveTemplate().isEmpty(), "fixar tira o groove do clipe");
+
+        // Saved with the song
+        auto file = juce::File::createTempFile (".impdaw");
+        check (p.saveAs (file).wasOk(), "salvar com pads e groove");
+        {
+            imp::Project q (engine);
+            check (q.load (file).wasOk(), "abrir com pads e groove");
+            te::AudioTrack* qd = nullptr;
+            for (auto t : q.getTracks()) if (imp::getTrackKind (*t) == imp::TrackKind::drums) qd = t;
+            check (qd != nullptr && DP::getPad (*qd, 42).chokeGroup == 1 && DP::getPad (*qd, 46).chokeGroup == 0, "choke salvo");
+            int chokes = 0;
+            if (qd != nullptr) for (auto pl : qd->pluginList) if (dynamic_cast<imp::ChokePlugin*> (pl) != nullptr) ++chokes;
+            check (chokes == 1, "um choke so depois de abrir");
+            check (G::find (q.getEdit(), id).has_value() && G::countUses (q.getEdit())["sw16-66"] == 1, "groove pool salvo");
+        }
+
+        // MIDI tools
+        auto ev = MT::euclid (3, 8, 0);
+        check (ev == std::vector<bool> { true, false, false, true, false, false, true, false }, "euclidiano 3 em 8 (tresillo)");
+        check (MT::euclid (5, 8, 1)[0] == MT::euclid (5, 8, 0)[7], "euclidiano gira");
+        auto tc = p.addMidiClip (*keys, te::BeatPosition::fromBeats (16.0), te::BeatDuration::fromBeats (4.0));
+        auto made = MT::generateEuclid (*tc, 38, 3, 8, 0, 0.25, 4.0, 100, nullptr);
+        check (made.size() == 6 && tc->getSequence().getNumNotes() == 6, "ritmo euclidiano em 4 tempos: 6 notas");
+
+        MT::MelodyOptions mo;
+        mo.scale = { 9, 2 };   // A minor
+        mo.seed = 42;
+        mo.lengthBeats = 4.0;
+        auto m1 = MT::generateMelody (*tc, mo, nullptr);
+        juce::Array<int> first;
+        for (auto n : m1) first.add (n->getNoteNumber());
+        bool inScale = ! m1.isEmpty();
+        for (auto n : m1) inScale = inScale && imp::Scales::contains (mo.scale, n->getNoteNumber()) && n->getStartBeat().inBeats() < 4.0;
+        check (inScale, "melodia gerada na escala (" + juce::String (m1.size()) + " notas)");
+        auto m2 = MT::generateMelody (*tc, mo, nullptr);
+        juce::Array<int> second;
+        for (auto n : m2) second.add (n->getNoteNumber());
+        check (first == second && tc->getSequence().getNumNotes() == m2.size(), "mesma semente, mesma melodia (e substitui a anterior)");
+
+        auto cc = p.addMidiClip (*keys, te::BeatPosition::fromBeats (24.0), te::BeatDuration::fromBeats (4.0));
+        for (int pitch : { 60, 64, 67 })
+            cc->getSequence().addNote (pitch, te::BeatPosition(), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+        MT::strum (*cc, {}, 0.0625, false, nullptr);
+        auto byPitch = [&] (int pitch) { for (auto n : cc->getSequence().getNotes()) if (n->getNoteNumber() == pitch) return n; return (te::MidiNote*) nullptr; };
+        check (near (byPitch (60)->getStartBeat().inBeats(), 0.0, 1e-6) && near (byPitch (64)->getStartBeat().inBeats(), 0.0625, 1e-6)
+               && near (byPitch (67)->getStartBeat().inBeats(), 0.125, 1e-6) && near (byPitch (67)->getEndBeat().inBeats(), 1.0, 1e-6), "strum espalha o acorde e mantem o fim");
+        for (auto n : cc->getSequence().getNotes()) n->setStartAndLength (te::BeatPosition(), te::BeatDuration::fromBeats (1.0), nullptr);
+        auto arp = MT::arpeggiate (*cc, {}, 0.25, MT::ArpOrder::up, nullptr);
+        check (arp.size() == 4 && cc->getSequence().getNumNotes() == 4 && arp[0]->getNoteNumber() == 60 && arp[3]->getNoteNumber() == 60, "arpejar: 4 notas por tempo, subindo");
+        auto chopped = MT::chop (*cc, { arp[0] }, 2, nullptr);
+        check (chopped.size() == 2 && cc->getSequence().getNumNotes() == 5 && near (chopped[1]->getStartBeat().inBeats(), 0.125, 1e-6), "picotar em 2");
+        auto flams = MT::flam (*cc, { arp[1] }, 0.0625, nullptr);
+        check (flams.size() == 1 && flams[0]->getVelocity() < arp[1]->getVelocity() && near (flams[0]->getStartBeat().inBeats(), 0.1875, 1e-6), "flam antes da nota, mais fraco");
+
+        auto rc = p.addMidiClip (*keys, te::BeatPosition::fromBeats (32.0), te::BeatDuration::fromBeats (4.0));
+        rc->getSequence().addNote (60, te::BeatPosition(), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+        rc->getSequence().addNote (67, te::BeatPosition::fromBeats (2.0), te::BeatDuration::fromBeats (0.5), 100, 0, nullptr);
+        MT::reverse (*rc, {}, nullptr);
+        auto rn = rc->getSequence().getNotes();
+        te::MidiNote* n60 = nullptr; te::MidiNote* n67 = nullptr;
+        for (auto n : rn) (n->getNoteNumber() == 60 ? n60 : n67) = n;
+        check (n60 != nullptr && n67 != nullptr && near (n67->getStartBeat().inBeats(), 0.0, 1e-6) && near (n60->getStartBeat().inBeats(), 1.5, 1e-6), "de tras para frente");
+        MT::mirror (*rc, {}, {}, nullptr);
+        check (n60->getNoteNumber() == 67 && n67->getNoteNumber() == 60, "espelhar troca o grave e o agudo");
+        MT::legato (*rc, {}, nullptr);
+        check (near (n67->getEndBeat().inBeats(), 1.5, 1e-6), "legato estica ate a proxima");
+
+        MT::randomiseVelocity (*cc, {}, 40, 50, 7, nullptr);
+        bool velOk = true;
+        for (auto n : cc->getSequence().getNotes()) velOk = velOk && n->getVelocity() >= 40 && n->getVelocity() <= 50;
+        check (velOk, "velocity aleatoria na faixa");
+        juce::Array<double> before;
+        for (auto n : cc->getSequence().getNotes()) before.add (n->getStartBeat().inBeats());
+        MT::humanise (*cc, {}, { 0.02, 10, 0.1, 3 }, nullptr);
+        bool moved = false, bounded = true;
+        for (int i = 0; i < cc->getSequence().getNotes().size(); ++i)
+        {
+            const double d = std::abs (cc->getSequence().getNotes()[i]->getStartBeat().inBeats() - before[i]);
+            moved = moved || d > 1e-6;
+            bounded = bounded && d <= 0.0201;
+        }
+        check (moved && bounded, "humanizar mexe pouco no tempo");
     }
 
     void testEditing (te::Engine& engine)
@@ -4308,7 +4529,8 @@ namespace
                 check (synth->pluginList.findFirstPluginOfType<te::FourOscPlugin>() != nullptr, "instrumento ganha o sintetizador");
                 check (drums->pluginList.findFirstPluginOfType<te::VolumeAndPanPlugin>() != nullptr
                        && synth->pluginList.findFirstPluginOfType<te::LevelMeterPlugin>() != nullptr, "fader e medidor");
-                check (drums->pluginList.getPlugins().getFirst() == kit, "kit antes do fader");
+                check (drums->pluginList.indexOf (kit) < drums->pluginList.indexOf (drums->pluginList.findFirstPluginOfType<te::VolumeAndPanPlugin>()), "kit antes do fader");
+                check (drums->pluginList.findFirstPluginOfType<imp::ChokePlugin>() != nullptr, "kit da web ganha o choke dos chimbais");
                 auto step = dynamic_cast<te::StepClip*> (drums->getClips().getFirst());
                 check (step != nullptr && step->getPattern (0).getNote (0, 0) && step->getPattern (0).getNote (0, 4)
                        && ! step->getPattern (0).getNote (0, 1) && step->getPattern (0).getNote (3, 2)
@@ -6140,6 +6362,8 @@ int main()
             testCollectFiles (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "plugins")
             testPluginGuard();
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "groove")
+            testDrumsAndGroove (engine);
         else
         {
             runTests (engine);
@@ -6158,6 +6382,7 @@ int main()
             testRecordingSetup (engine);
             testCollectFiles (engine);
             testPluginGuard();
+            testDrumsAndGroove (engine);
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;
