@@ -1,5 +1,7 @@
 #include "ui/PianoRoll.h"
 #include "model/Patterns.h"
+#include "model/MidiTools.h"
+#include "ui/GrooveMenu.h"
 #include "model/MidiEdit.h"
 #include "model/Timeline.h"
 #include "model/Session.h"
@@ -958,6 +960,16 @@ PianoRoll::PianoRoll (AppState& s) : state (s)
     mpeButton.setTooltip ("MPE: cada nota com o próprio pitch, pressão e timbre (teclados como Seaboard, LinnStrument e Osmose). Desenhe na faixa de baixo"_u);
     mpeButton.onClick = [this] { showMPEMenu(); };
     addAndMakeVisible (mpeButton);
+    grooveButton.setTooltip ("Groove: o balanço com que o clipe toca (swing, boom bap, lo-fi...), sem mexer nas notas. Uma intensidade para a música toda"_u);
+    grooveButton.onClick = [this]
+    {
+        if (auto c = getClip())
+            showGrooveMenu (*c, grooveButton, [this] { updateToolbar(); grid.repaint(); });
+    };
+    addAndMakeVisible (grooveButton);
+    toolsButton.setTooltip ("Humanizar, velocity aleatória, strum, flam, arpejar, inverter, ritmos euclidianos e melodias geradas na escala. Vale para as notas selecionadas (ou todas)"_u);
+    toolsButton.onClick = [this] { showToolsMenu(); };
+    addAndMakeVisible (toolsButton);
 
     clipLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     addAndMakeVisible (clipLabel);
@@ -1011,6 +1023,8 @@ void PianoRoll::setClip (te::MidiClip* c)
     scaleButton.setEnabled (has);
     ghostButton.setEnabled (has);
     mpeButton.setEnabled (has);
+    grooveButton.setEnabled (has);
+    toolsButton.setEnabled (has);
     clipLabel.setText (has ? c->getName() : juce::String(), juce::dontSendNotification);
 
     if (has)
@@ -1447,8 +1461,12 @@ void PianoRoll::resized()
     ghostButton.setBounds (bar.removeFromLeft (104));
     bar.removeFromLeft (4);
     mpeButton.setBounds (bar.removeFromLeft (52));
+    bar.removeFromLeft (4);
+    grooveButton.setBounds (bar.removeFromLeft (66));
+    bar.removeFromLeft (4);
+    toolsButton.setBounds (bar.removeFromLeft (92));
     bar.removeFromLeft (10);
-    laneBox.setBounds (bar.removeFromLeft (200));
+    laneBox.setBounds (bar.removeFromLeft (std::min (200, std::max (140, bar.getWidth()))));
 
     emptyLabel.setBounds (r);
     hScroll.setBounds (r.removeFromBottom (12).withTrimmedLeft (keysWidth).withTrimmedRight (12));
@@ -1482,5 +1500,118 @@ void PianoRoll::showChordsMenu()
     m.addSeparator();
     m.addItem (juce::String::fromUTF8 ("Dica: o efeito MIDI \"Acordes\" transforma cada nota tocada num acorde"), false, false, nullptr);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (chordsButton));
+}
+
+void PianoRoll::showToolsMenu()
+{
+    if (getClip() == nullptr) return;
+    namespace MT = MidiTools;
+    using Fn = std::function<MT::Notes (te::MidiClip&, const MT::Notes&)>;
+
+    // Runs a tool on the selection (or every note) as one undo step, then selects what it made
+    auto run = [this] (Fn fn)
+    {
+        return [this, fn]
+        {
+            auto c = getClip();
+            if (c == nullptr) return;
+            undo()->beginNewTransaction();
+            auto result = fn (*c, getSelection());
+            if (! result.isEmpty())
+                setSelection (result);
+            selectedNotes = getSelection();
+            grid.repaint();
+        };
+    };
+    auto seed = [] { return (juce::int64) juce::Random::getSystemRandom().nextInt64(); };
+    const bool hasSelection = ! getSelection().isEmpty();
+
+    juce::PopupMenu m;
+    m.addSectionHeader (hasSelection ? juce::String ("Nas notas selecionadas") : "Em todas as notas do clipe"_u);
+
+    juce::PopupMenu human;
+    const std::tuple<const char*, double, int, double> levels[] = { { "Leve", 0.012, 6, 0.05 }, { "Médio", 0.025, 12, 0.1 }, { "Forte", 0.045, 20, 0.18 } };
+    for (auto& [name, timing, vel, len] : levels)
+        human.addItem (juce::String::fromUTF8 (name), run ([=, this] (te::MidiClip& c, const MT::Notes& n)
+        {
+            MT::Humanise h { timing, vel, len, seed() };
+            MT::humanise (c, n, h, undo());
+            return MT::Notes();
+        }));
+    m.addSubMenu ("Humanizar (tempo, força e tamanho)"_u, human);
+
+    juce::PopupMenu vel;
+    const std::tuple<const char*, int, int> ranges[] = { { "Suave (70 a 100)", 70, 100 }, { "Médio (60 a 120)", 60, 120 }, { "Bem variado (30 a 127)", 30, 127 } };
+    for (auto& [name, lo, hi] : ranges)
+        vel.addItem (juce::String::fromUTF8 (name), run ([=, this] (te::MidiClip& c, const MT::Notes& n)
+        {
+            MT::randomiseVelocity (c, n, lo, hi, seed(), undo());
+            return MT::Notes();
+        }));
+    m.addSubMenu ("Velocity aleatória", vel);
+    m.addSeparator();
+
+    juce::PopupMenu transform;
+    transform.addItem ("Strum para cima (acordes como violão)"_u, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::strum (c, n, gridBeats / 4.0, false, undo()); return MT::Notes(); }));
+    transform.addItem ("Strum para baixo", run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::strum (c, n, gridBeats / 4.0, true, undo()); return MT::Notes(); }));
+    transform.addItem ("Flam (nota fantasma antes)", run ([this] (te::MidiClip& c, const MT::Notes& n) { return MT::flam (c, n, gridBeats / 4.0, undo()); }));
+    juce::PopupMenu chop;
+    for (int pieces : { 2, 3, 4, 8 })
+        chop.addItem ("Em " + juce::String (pieces), run ([this, pieces] (te::MidiClip& c, const MT::Notes& n) { return MT::chop (c, n, pieces, undo()); }));
+    transform.addSubMenu ("Picotar (repetir cada nota)", chop);
+    juce::PopupMenu arp;
+    const std::pair<const char*, MT::ArpOrder> orders[] = { { "Para cima", MT::ArpOrder::up }, { "Para baixo", MT::ArpOrder::down }, { "Sobe e desce", MT::ArpOrder::upDown } };
+    for (auto& [name, order] : orders)
+        arp.addItem (name, run ([this, order = order] (te::MidiClip& c, const MT::Notes& n) { return MT::arpeggiate (c, n, gridBeats, order, undo()); }));
+    transform.addSubMenu ("Arpejar acordes (na grade)", arp);
+    transform.addSeparator();
+    transform.addItem ("Tocar de trás para frente"_u, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::reverse (c, n, undo()); return MT::Notes(); }));
+    transform.addItem ("Espelhar (melodia de cabeça para baixo)"_u, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::mirror (c, n, scale, undo()); return MT::Notes(); }));
+    transform.addItem ("Legato (cada nota até a próxima)"_u, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::legato (c, n, undo()); return MT::Notes(); }));
+    juce::PopupMenu vary;
+    for (auto [name, amount] : { std::pair<const char*, double> { "Pouca", 0.3 }, { "Média", 0.6 }, { "Muita", 1.0 } })
+        vary.addItem (juce::String::fromUTF8 (name), run ([this, amount = amount, seed] (te::MidiClip& c, const MT::Notes& n)
+        {
+            MT::vary (c, n, scale.isOn() ? scale : Scales::Scale { 0, 0 }, amount, gridBeats, seed(), undo());
+            return MT::Notes();
+        }));
+    transform.addSubMenu ("Variação (mexe em algumas notas)"_u, vary);
+    m.addSubMenu ("Transformar", transform);
+
+    // Generators write over the clip: the pitch comes from the selected note (or C1 for drums)
+    juce::PopupMenu gen;
+    auto pitchForRhythm = [this]
+    {
+        if (auto sel = getSelection(); ! sel.isEmpty()) return sel.getFirst()->getNoteNumber();
+        if (auto c = getClip(); c != nullptr && ! c->getSequence().getNotes().isEmpty()) return c->getSequence().getNotes().getFirst()->getNoteNumber();
+        return 36;
+    };
+    juce::PopupMenu euclid;
+    const std::tuple<int, int, const char*> rhythms[] = { { 3, 8, "tresillo" }, { 5, 8, "cinquillo" }, { 2, 5, "" }, { 3, 4, "" }, { 5, 12, "" }, { 7, 12, "" }, { 5, 16, "bossa" }, { 7, 16, "" }, { 9, 16, "" } };
+    for (auto& [pulses, steps, name] : rhythms)
+        euclid.addItem (juce::String (pulses) + " em " + juce::String (steps) + (juce::String (name).isNotEmpty() ? " (" + juce::String (name) + ")" : juce::String()),
+                        run ([this, pulses = pulses, steps = steps, pitchForRhythm] (te::MidiClip& c, const MT::Notes&)
+        {
+            return MT::generateEuclid (c, pitchForRhythm(), pulses, steps, 0, gridBeats, clipLengthBeats(), 100, undo());
+        }));
+    gen.addSubMenu ("Ritmo euclidiano (na nota selecionada, na grade)", euclid);
+    juce::PopupMenu melody;
+    for (auto [name, density] : { std::pair<const char*, double> { "Calma", 0.35 }, { "Média", 0.6 }, { "Agitada", 0.85 } })
+        melody.addItem (juce::String::fromUTF8 (name), run ([this, density = density, seed] (te::MidiClip& c, const MT::Notes&)
+        {
+            MT::MelodyOptions o;
+            o.scale = scale.isOn() ? scale : Scales::Scale { 0, 1 };
+            o.stepBeats = std::max (0.25, gridBeats);
+            o.density = density;
+            o.lengthBeats = clipLengthBeats();
+            o.seed = seed();
+            return MT::generateMelody (c, o, undo());
+        }));
+    gen.addSubMenu ("Melodia na escala ("_u + (scale.isOn() ? Scales::describe (scale) : juce::String ("C maior")) + ")", melody);
+    gen.addSeparator();
+    gen.addItem ("Gerar substitui as notas do clipe. Cmd/Ctrl + Z desfaz; clique de novo para outra ideia"_u, false, false, nullptr);
+    m.addSubMenu ("Gerar ideias", gen);
+
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (toolsButton));
 }
 }

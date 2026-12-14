@@ -156,7 +156,8 @@ namespace imp
         juce::ScrollBar hScroll { false }, vScroll { true };
         juce::ComboBox gridBox, laneBox;
         juce::TextButton quantiseButton { "Quantizar" }, lengthButton { "Tamanho" }, chordsButton { "Acordes" },
-                         scaleButton { "Escala" }, ghostButton { "Outras faixas" }, mpeButton { "MPE" };
+                         scaleButton { "Escala" }, ghostButton { "Outras faixas" }, mpeButton { "MPE" },
+                         grooveButton { "Groove" }, toolsButton { "Ferramentas" };
         juce::Label clipLabel, emptyLabel;
         TreeWatcher watcher;
 
@@ -170,6 +171,7 @@ namespace imp
         void showScaleMenu();
         void showGhostMenu();
         void showMPEMenu();
+        void showToolsMenu();
         void updateToolbar();
         void setFold (bool);
         void centreOnNotes();

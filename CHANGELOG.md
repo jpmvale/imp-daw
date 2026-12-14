@@ -1,5 +1,27 @@
 # Novidades do Imp
 
+## Próxima versão
+
+### Bateria
+- **Os sons do kit tocam inteiros**: antes cada som parava no fim do passo (o chimbal aberto nunca abria e bumbos longos eram cortados). Agora cada pad toca até o fim, como numa bateria eletrônica. Projetos antigos já abrem assim.
+- **Grupos de choke**: o chimbal fechado corta o aberto, já ligado nos kits. Em "..." de qualquer linha, escolha um grupo (1 a 4) para que um som corte os outros do mesmo grupo.
+- **Um sample por linha, do seu jeito**: arraste um sample do Navegador ou do computador para uma linha para trocar o som, ou para "+ Som" para criar uma linha nova. Em "...": volume, pan, afinação (até uma oitava), grupo de choke, "Tocar o som inteiro" ou parar no fim do passo, e remover a linha.
+- **Humanizar** no step sequencer varia um pouco a força de cada passo.
+- O botão de batidas prontas agora se chama **Batidas**.
+
+### Groove
+- **Groove em clipes MIDI e de bateria** (botão Groove no piano roll e no step sequencer): o clipe toca com swing (54% a 71%, em 1/16 ou 1/8) ou com o balanço de um estilo (boom bap, lo-fi, funk carioca, house, reggaeton, trap), sem mexer nas notas.
+- **Intensidade dos grooves** para a música inteira, de 0% a 100%.
+- **Tirar o groove de um clipe tocado** e usar em outros: o atraso e a força de cada semicolcheia viram um groove da música, salvo no projeto.
+- **Fixar o groove nas notas**, com os acentos do groove; nos clipes de bateria, os acentos vão para a força dos passos.
+
+### Ferramentas no piano roll
+- Botão **Ferramentas**, nas notas selecionadas (ou em todas): **humanizar** (leve, médio, forte), **velocity aleatória**, **strum** para cima e para baixo, **flam**, **picotar** cada nota em 2, 3, 4 ou 8, **arpejar acordes**, **de trás para frente**, **espelhar** a melodia, **legato** e **variação**.
+- **Gerar ideias**: ritmos euclidianos (tresillo, cinquillo, bossa e outros) na nota escolhida e **melodias na escala** da música, calmas, médias ou agitadas. Cada clique dá uma ideia nova; Cmd/Ctrl + Z volta.
+
+### Web
+- No **Imp LITE** os sons do kit também tocam inteiros e os chimbais se cortam, como no app.
+
 ## v0.2.0
 
 ### Edição do dia a dia
