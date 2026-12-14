@@ -1178,6 +1178,12 @@ void PianoRoll::changeListenerCallback (juce::ChangeBroadcaster*)
 
 void PianoRoll::timerCallback()
 {
+    // Always show the selected MIDI clip, even if a selection message was missed
+    // (seen on Windows: the tab showed no clip while one was selected)
+    if (isShowing())
+        if (auto sel = dynamic_cast<te::MidiClip*> (state.getSelectedClip()); sel != nullptr && sel != getClip())
+            setClip (sel);
+
     // The song scale lives in the Edit (undo, other views can change it)
     const auto s = Scales::get (state.edit());
     if (! (s == scale))
