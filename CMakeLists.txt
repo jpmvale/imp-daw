@@ -42,8 +42,22 @@ if (APPLE)
     target_link_libraries(imp_demucs PUBLIC "-framework Accelerate")
 endif()
 
+# ASIO on Windows (low latency with audio interfaces). Steinberg's ASIO SDK is GPLv3 since
+# 2025-10; CI downloads it to libs/asiosdk. Without it the Windows build uses WASAPI only.
+set(IMP_ASIO_SDK "${CMAKE_CURRENT_SOURCE_DIR}/libs/asiosdk" CACHE PATH "Folder of Steinberg's ASIO SDK (with common/iasiodrv.h)")
+if (WIN32 AND EXISTS "${IMP_ASIO_SDK}/common/iasiodrv.h")
+    set(IMP_WITH_ASIO ON)
+    message(STATUS "Imp: ASIO enabled (${IMP_ASIO_SDK})")
+else()
+    set(IMP_WITH_ASIO OFF)
+endif()
+
 # Shared compile settings for every target that uses the engine
 function(imp_configure target)
+    if (IMP_WITH_ASIO)
+        target_compile_definitions(${target} PRIVATE JUCE_ASIO=1)
+        target_include_directories(${target} PRIVATE "${IMP_ASIO_SDK}/common")
+    endif()
     target_compile_features(${target} PRIVATE cxx_std_20)
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_compile_definitions(${target} PRIVATE
@@ -98,6 +112,8 @@ set(CORE_SOURCES
     src/model/ClipEdit.cpp
     src/model/Takes.cpp
     src/model/ClipOps.cpp
+    src/model/ProjectFiles.cpp
+    src/model/PluginGuard.cpp
     src/model/MidiEdit.cpp
     src/model/Timeline.cpp
     src/model/Shortcuts.cpp
@@ -155,6 +171,7 @@ set(UI_SOURCES
     src/ui/RackPanel.cpp
     src/ui/LfoCard.cpp
     src/ui/SurroundUI.cpp
+    src/ui/UiSelfTest.cpp
 )
 
 juce_add_gui_app(Imp

@@ -11,6 +11,8 @@
 #include "ui/Strings.h"
 #include "model/Session.h"
 #include "model/ClipEdit.h"
+#include "model/ProjectFiles.h"
+#include "model/PluginGuard.h"
 #include "model/Timeline.h"
 #include "ui/ShortcutEditor.h"
 
@@ -53,7 +55,17 @@ MainComponent::MainComponent (te::Engine& e, Project& p) : engine (e), project (
     autosaveTimer.startTimer (std::max (1, seconds) * 1000);
     juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
     {
-        if (safe == nullptr) return;
+        if (safe == nullptr || juce::SystemStats::getEnvironmentVariable ("IMP_UI_SELFTEST", {}).isNotEmpty()) return;
+        if (auto& crashed = PluginGuard::crashedAtStartup(); ! crashed.isEmpty())
+        {
+            juce::StringArray names;
+            for (auto& e : crashed) names.add (e.name);
+            crashed.clear();
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Plugin desligado",
+                (names.size() == 1 ? "O plugin " + names[0] + " fez o Imp fechar enquanto carregava e foi desligado."
+                                   : "Os plugins " + names.joinIntoString (", ") + " fizeram o Imp fechar enquanto carregavam e foram desligados.")
+                + "\n\n" + "O resto do projeto abre normalmente. Para tentar de novo: Plugins > Plugins desligados."_u);
+        }
         if (! safe->offerRecovery() && ! safe->project.hasFile() && safe->shouldShowWelcomeOnStartup())
             safe->showWelcome();
     });
@@ -73,25 +85,35 @@ bool MainComponent::offerRecovery()
     if (copies.size() > 1)
         text << juce::String::fromUTF8 ("\n\n(Há mais ") << (copies.size() - 1) << juce::String::fromUTF8 (" cópia(s); elas aparecem na próxima vez.)");
 
-    auto opts = juce::MessageBoxOptions::makeOptionsYesNoCancel (juce::MessageBoxIconType::WarningIcon,
-        juce::String::fromUTF8 ("Recuperar trabalho"), text, "Recuperar", "Descartar", "Depois", this);
-    juce::AlertWindow::showAsync (opts, [this, rc] (int r)
+    text << "\n\n" << "Se um plugin fez o Imp fechar, recupere sem plugins de terceiros e ligue-os depois em Plugins."_u;
+    auto w = std::make_shared<juce::AlertWindow> (juce::String::fromUTF8 ("Recuperar trabalho"), text, juce::MessageBoxIconType::WarningIcon, this);
+    w->addButton ("Recuperar", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Recuperar sem plugins", 2);
+    w->addButton ("Descartar", 3);
+    w->addButton ("Depois", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, rc, w] (int r)
     {
-        if (r == 1)
+        // Buttons: 1 Recuperar, 2 sem plugins, 3 Descartar, 0 Depois
+        if (r == 1 || r == 2)
         {
-            auto open = [this, rc]
+            auto open = [this, rc, safeMode = r == 2]
             {
+                if (safeMode) PluginGuard::setSafeMode (true);
                 auto result = project.recover (rc);
                 if (result.failed())
                     juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Imp", result.getErrorMessage());
+                else if (safeMode)
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Modo seguro",
+                        "Projeto recuperado sem carregar plugins VST3/AU (eles continuam no projeto, desligados). "
+                        "Salve o projeto e use Plugins > Ligar os plugins de terceiros."_u);
             };
             confirmDiscardChanges (open);
         }
-        else if (r == 2)
+        else if (r == 3)
         {
             rc.copy.deleteFile();
         }
-    });
+    }));
     return true;
 }
 
@@ -401,10 +423,7 @@ void MainComponent::pasteClips()
 {
     if (clipClipboard.isEmpty()) return;
     auto tracks = project.getTracks();
-    int first = tracks.indexOf (state->getSelectedTrack());
-    if (first < 0)
-        first = juce::jmax (0, tracks.indexOf (state->getSelectedClip() != nullptr
-                                                 ? dynamic_cast<te::AudioTrack*> (state->getSelectedClip()->getTrack()) : nullptr));
+    const int first = ClipOps::choosePasteTrack (clipClipboard, tracks, tracks.indexOf (state->getSelectedTrack()));
     auto& edit = project.getEdit();
     const double beat = edit.tempoSequence.toBeats (project.getTransport().getPosition()).inBeats();
 
@@ -602,6 +621,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         m.addSeparator();
         item ("Salvar", shortcuts.describe ("save"), [this] { saveProject(); });
         item ("Salvar como...", shortcuts.describe ("saveAs"), [this] { saveProjectAs(); });
+        item ("Salvar com todos os sons...", {}, [this] { collectAndSave(); });
         m.addSeparator();
         item ("Exportar (áudio, stems ou MIDI)..."_u, shortcuts.describe ("export"), [this] { exportAudio (false); });
         item ("Exportar só o trecho do loop..."_u, {}, [this] { exportAudio (true); });
@@ -694,6 +714,25 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
     else if (index == 4)
     {
         item ("Procurar plugins VST3/AU...", {}, [this] { showPluginScanner(); });
+        if (PluginGuard::isSafeMode())
+            item ("Ligar os plugins de terceiros (sair do modo seguro)", {}, [this]
+            {
+                PluginGuard::setSafeMode (false);
+                for (auto p : te::getAllPlugins (project.getEdit(), true))
+                    if (auto ext = dynamic_cast<te::ExternalPlugin*> (p))
+                        ext->forceFullReinitialise();
+            });
+        juce::PopupMenu blocked;
+        for (auto& e : PluginGuard::getBlocked())
+            blocked.addItem ("Ligar de novo: " + e.name, [this, id = e.id]
+            {
+                PluginGuard::unblock (id);
+                for (auto p : te::getAllPlugins (project.getEdit(), true))
+                    if (auto ext = dynamic_cast<te::ExternalPlugin*> (p); ext != nullptr && ext->getIdentifierString() == id)
+                        ext->forceFullReinitialise();
+            });
+        if (blocked.getNumItems() > 0)
+            m.addSubMenu ("Plugins desligados (fizeram o Imp fechar)", blocked);
         m.addSeparator();
         m.addItem ("Para usar: aba \"Instrumento e efeitos\" > + Efeito", false, false, nullptr);
     }
@@ -823,6 +862,34 @@ void MainComponent::saveProjectAs (std::function<void (bool)> done)
         }
         if (done) done (r.wasOk());
     });
+}
+
+void MainComponent::collectAndSave()
+{
+    if (! project.hasFile())
+    {
+        saveProjectAs ([this] (bool ok) { if (ok) collectAndSave(); });
+        return;
+    }
+
+    ProjectFiles::Report report;
+    auto r = ProjectFiles::collectAndSave (project, report);
+    juce::String message;
+    if (r.failed())
+        message = r.getErrorMessage();
+    else
+    {
+        message = report.copied == 0 ? "Todos os sons já estavam na pasta do projeto."_u
+                                     : juce::String (report.copied) + (report.copied == 1 ? " som foi copiado" : " sons foram copiados")
+                                       + " para \"" + project.getAudioFolder().getFileName() + "\"."_u;
+        message << "\n\n" << "Agora dá para mover ou enviar a pasta do projeto inteira (o arquivo "_u
+                << project.getFile().getFileName() << " e a pasta de áudio) e ele abre com os sons em outro computador."_u;
+        if (! report.missing.isEmpty())
+            message << "\n\n" << "Não encontrei: "_u << report.missing.joinIntoString (", ");
+    }
+    juce::AlertWindow::showMessageBoxAsync (r.failed() || ! report.missing.isEmpty() ? juce::MessageBoxIconType::WarningIcon
+                                                                                     : juce::MessageBoxIconType::InfoIcon,
+                                            "Salvar com todos os sons", message);
 }
 
 void MainComponent::exportAudio (bool loopOnly)

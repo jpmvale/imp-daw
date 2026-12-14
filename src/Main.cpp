@@ -4,6 +4,7 @@
 #include "model/Project.h"
 #include "model/LimiterPlugin.h"
 #include "ui/MainComponent.h"
+#include "ui/UiSelfTest.h"
 #include "ui/PluginWindow.h"
 #include "ui/Theme.h"
 
@@ -59,10 +60,22 @@ class Application : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override    { return "Imp"; }
     const juce::String getApplicationVersion() override { return ProjectInfo::versionString; }
-    bool moreThanOneInstanceAllowed() override          { return false; }
+    bool moreThanOneInstanceAllowed() override
+    {
+        // The plugin scanner runs as a second copy of Imp
+        return getCommandLineParameters().contains ("PluginScan");
+    }
 
     void initialise (const juce::String& commandLine) override
     {
+        // A plugin scan child process: scans what Imp asks and nothing else
+        if (te::PluginManager::startChildProcessPluginScan (commandLine))
+            return;
+        scanChild = false;
+
+        // A plugin that crashed Imp while loading last time stays off from now on
+        imp::PluginGuard::crashedAtStartup() = imp::PluginGuard::takeCrashedWhileLoading();
+
         juce::LookAndFeel::setDefaultLookAndFeel (&theme);
         imp::installTranslations();
 
@@ -88,10 +101,15 @@ public:
             project->createNew (true);
 
         window = std::make_unique<MainWindow> (*engine, *project);
+
+        if (imp::UiSelfTest::isRequested())
+            selfTest = std::make_unique<imp::UiSelfTest> (*window->main, imp::UiSelfTest::getRequestedFolder());
     }
 
     void shutdown() override
     {
+        if (scanChild) return;
+        selfTest = nullptr;
         window = nullptr;
         project = nullptr;
         engine = nullptr;
@@ -115,6 +133,8 @@ public:
     }
 
 private:
+    bool scanChild = true;
+    std::unique_ptr<imp::UiSelfTest> selfTest;
     Theme theme;
     std::unique_ptr<te::Engine> engine;
     std::unique_ptr<Project> project;

@@ -46,6 +46,8 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Remover silêncios**: corta as partes quietas de um clipe (voz, podcast, tomadas longas).
 - **Esticar clipe**: segure Ctrl (Cmd no Mac) e arraste a borda direita de um clipe de áudio para esticar ou encolher o som sem mudar a altura.
 - **Quantizar áudio**: botão direito no clipe (ou "Quantizar áudio..." na aba Áudio) > Nas batidas de 1/4, 1/8 ou 1/16. O clipe é cortado em cada batida e cada pedaço vai para a grade, sem esticar nada, então os ataques caem exatamente no tempo.
+- **Salvar com todos os sons** (Arquivo): copia para a pasta "<projeto> - áudio" os sons que estavam em outras pastas (Downloads, outro HD...), para mover o projeto ou mandar para outra pessoa.
+- **Plugins mais seguros**: a busca de plugins roda num processo separado; um plugin que fez o Imp fechar ao carregar fica desligado (Plugins > Plugins desligados liga de novo), e depois de um fechamento inesperado dá para recuperar o trabalho sem plugins de terceiros.
 - **Recuperação após travar**: enquanto houver alterações não salvas, o Imp guarda uma cópia a cada minuto; se ele fechar sem salvar, na próxima abertura oferece recuperar o trabalho.
 - **Grupos de faixas**: botão direito no nome da faixa > "Agrupar com a faixa de baixo" (ou "Mover para o grupo"). O grupo soma as faixas num bus com volume, pan, mudo/solo e efeitos próprios (clique no canal do grupo no mixer e use "+ Efeito").
 - **MIDI learn**: botão direito em qualquer knob de efeito/instrumento, fader ou pan > "Aprender MIDI" e mova um knob do controlador. O mapeamento fica salvo no projeto.
@@ -66,7 +68,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Áudio para MIDI**: botão direito num clipe de áudio > Converter para MIDI. "Melodia" (voz, baixo, assobio, solo) cria uma faixa de instrumento com as notas; "Bateria" (beatbox, loop) cria uma faixa de bateria com bumbo, caixa e chimbal no lugar das batidas.
 - **Separar stems com IA**: botão direito num clipe de áudio > Separar stems (IA). A música vira até 4 faixas novas, voz, bateria, baixo e o resto, num grupo e alinhadas com o clipe original, que fica mudo. Usa o [Demucs](https://github.com/facebookresearch/demucs) (htdemucs, da Meta) pelo [demucs.cpp](https://github.com/sevagh/demucs.cpp), rodando no seu computador: a música não vai para lugar nenhum. O modelo (84 MB) é baixado na primeira vez.
 - **Teclado MIDI**: qualquer teclado USB/MIDI toca a faixa selecionada; também há um teclado na tela (dá para tocar com o teclado do computador).
-- **Gravação** de MIDI e áudio nas faixas armadas (botão R da faixa + Gravar).
+- **Gravação** de MIDI e áudio nas faixas armadas (botão R da faixa + Gravar). Várias faixas armadas gravam juntas (banda, bateria com vários microfones), cada faixa de áudio da sua entrada: o botão "→ entrada" embaixo do nome escolhe a entrada (cada canal sozinho em mono, ou pares em estéreo) e se você ouve a entrada pelo Imp (automático enquanto armada, sempre ou nunca). **Contagem** de 1 ou 2 compassos antes de gravar no ▾ ao lado de Gravar.
 - **Punch in/out e tomadas**: com Punch (tecla P) só o trecho marcado na régua é gravado. Gravando com o loop ligado, cada volta vira uma tomada do mesmo clipe (ou, para MIDI, as notas se somam no modo overdub, no ▾ ao lado de Gravar). Escolha a tomada no menu do clipe; para montar o melhor take (comping), divida o clipe (S) e escolha uma tomada para cada pedaço.
 - **Transporte**: play, stop, gravar, loop (arraste na régua), metrônomo, BPM.
 - **Salvar e abrir** projetos (`.impdaw`), desfazer/refazer, arquivos recentes.
@@ -77,7 +79,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 As versões prontas ficam em [Releases](https://github.com/jpmvale/imp-daw/releases) (`Imp-macOS.zip`, `Imp-Windows.zip`, `Imp-Linux.tar.gz`), e as novidades de cada uma estão em [CHANGELOG.md](CHANGELOG.md). Cada envio para `main` também gera os apps na aba **Actions** do GitHub (artefatos `Imp-macOS`, `Imp-Windows`, `Imp-Linux`).
 
 - **macOS** (Apple Silicon e Intel): o app ainda não é assinado pela Apple. Na primeira vez, abra o `Imp.app`. Quando o macOS bloquear, vá em Ajustes do Sistema > Privacidade e Segurança e clique em **Abrir Mesmo Assim**. Outra opção é rodar `xattr -dr com.apple.quarantine /caminho/para/Imp.app`.
-- **Windows**: descompacte e abra o `Imp.exe`. Se o SmartScreen avisar, clique em **Mais informações > Executar assim mesmo**.
+- **Windows**: descompacte e abra o `Imp.exe`. Se o SmartScreen avisar, clique em **Mais informações > Executar assim mesmo**. Com uma interface de áudio, escolha **ASIO** em Arquivo > Configurações de áudio e MIDI para ter pouca latência ao tocar um teclado MIDI ou gravar (sem interface, o ASIO4ALL também funciona).
 - **Linux**: descompacte e rode `./instalar.sh` na pasta `Imp-Linux` para pôr o Imp no menu de aplicativos, ou abra o `Imp` direto.
 
 ## Compilar
@@ -85,7 +87,7 @@ As versões prontas ficam em [Releases](https://github.com/jpmvale/imp-daw/relea
 Requisitos: CMake 3.22+, um compilador C++20 e Git.
 
 - **macOS**: Xcode (ou as Command Line Tools) e, de preferência, Ninja (`brew install cmake ninja`).
-- **Windows**: Visual Studio 2022 com "Desenvolvimento para desktop com C++".
+- **Windows**: Visual Studio 2022 com "Desenvolvimento para desktop com C++". Para ter ASIO, descompacte o [ASIO SDK da Steinberg](https://www.steinberg.net/developers/) (GPLv3) em `libs/asiosdk` (ou passe `-DIMP_ASIO_SDK=<pasta>`); sem ele o build usa só WASAPI.
 - **Linux**: veja a lista de pacotes em `.github/workflows/build.yml`.
 
 ```sh
@@ -104,6 +106,12 @@ Testes automáticos (sem interface, renderizam áudio de verdade):
 
 ```sh
 ./build/ImpTests_artefacts/Release/ImpTests
+```
+
+Teste da interface (abre a janela, passa pelas abas, faz laço, copiar/colar, arrastar, notas e renderizar, e salva uma foto de cada tela na pasta dada; sai com 0 se tudo deu certo):
+
+```sh
+IMP_UI_SELFTEST=telas IMP_NO_WELCOME=1 ./build/Imp_artefacts/Release/Imp   # Linux sem tela: xvfb-run -a ...
 ```
 
 ## Atalhos

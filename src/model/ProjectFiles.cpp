@@ -1,0 +1,128 @@
+#include "model/ProjectFiles.h"
+
+namespace imp::ProjectFiles
+{
+namespace
+{
+    const juce::Identifier soundID ("sound");
+
+    juce::File appDataImp()
+    {
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Imp");
+    }
+
+    /** Made by Imp itself and remade on any computer: kits, instruments, loops. The audio of
+        unsaved projects also lives under Imp's folder, but that one is the user's. */
+    bool isGenerated (const juce::File& f)
+    {
+        const auto imp = appDataImp();
+        return f.isAChildOf (imp) && ! f.isAChildOf (imp.getChildFile ("Audio"));
+    }
+
+    bool isPluginWithSound (const juce::ValueTree& v)
+    {
+        if (! v.hasType (te::IDs::PLUGIN)) return false;
+        const auto type = v[te::IDs::type].toString();
+        return type == "impSampler" || type == "impGranular";
+    }
+
+    /** Calls fn for every file reference in the edit: clip and take sources, and the sounds of
+        Imp's sampler and granular synth. */
+    void forEachReference (te::Edit& edit, const std::function<void (juce::ValueTree, const juce::Identifier&, const juce::File&)>& fn)
+    {
+        std::function<void (juce::ValueTree)> walk = [&] (juce::ValueTree v)
+        {
+            if (auto src = v[te::IDs::source].toString(); src.isNotEmpty() && ! te::ProjectItemID (src).isValid())
+            {
+                auto f = juce::File::isAbsolutePath (src) ? juce::File (src) : te::SourceFileReference::findFileFromString (edit, src);
+                if (f != juce::File() && (f.existsAsFile() || f.hasFileExtension ("wav;aif;aiff;flac;ogg;mp3")))
+                    fn (v, te::IDs::source, f);
+            }
+            if (isPluginWithSound (v))
+                if (auto s = v[soundID].toString(); s.isNotEmpty() && juce::File::isAbsolutePath (s))
+                    fn (v, soundID, juce::File (s));
+            for (auto child : v)
+                walk (child);
+        };
+        walk (edit.state);
+    }
+}
+
+std::vector<Reference> findReferences (Project& project)
+{
+    std::vector<Reference> refs;
+    auto folder = project.hasFile() ? project.getFile().getParentDirectory() : juce::File();
+    forEachReference (project.getEdit(), [&] (juce::ValueTree, const juce::Identifier&, const juce::File& f)
+    {
+        for (auto& r : refs)
+            if (r.file == f) return;
+        Reference r;
+        r.file = f;
+        r.exists = f.existsAsFile();
+        r.inProject = folder != juce::File() && f.isAChildOf (folder);
+        r.generated = isGenerated (f);
+        refs.push_back (r);
+    });
+    return refs;
+}
+
+juce::Result collectAndSave (Project& project, Report& report)
+{
+    if (! project.hasFile())
+        return juce::Result::fail (juce::String::fromUTF8 ("Salve o projeto uma vez antes de juntar os sons."));
+
+    auto& edit = project.getEdit();
+    auto folder = project.getFile().getParentDirectory();
+    auto audio = project.getAudioFolder();
+    std::map<juce::String, juce::File> copies;   // original path -> copy
+
+    forEachReference (edit, [&] (juce::ValueTree v, const juce::Identifier& id, const juce::File& f)
+    {
+        if (f.isAChildOf (folder) || isGenerated (f))
+            return;
+        if (! f.existsAsFile())
+        {
+            report.missing.addIfNotAlreadyThere (f.getFileName());
+            return;
+        }
+
+        auto it = copies.find (f.getFullPathName());
+        if (it == copies.end())
+        {
+            if (! audio.createDirectory())
+                return;
+            auto dest = audio.getChildFile (f.getFileName());
+            const bool sameFile = dest.existsAsFile() && dest.getSize() == f.getSize();
+            if (! sameFile)
+            {
+                if (dest.existsAsFile())
+                    dest = audio.getNonexistentChildFile (f.getFileNameWithoutExtension(), f.getFileExtension(), false);
+                if (! f.copyFileTo (dest))
+                {
+                    report.missing.addIfNotAlreadyThere (f.getFileName());
+                    return;
+                }
+                ++report.copied;
+            }
+            it = copies.emplace (f.getFullPathName(), dest).first;
+        }
+
+        v.setProperty (id, id == te::IDs::source ? te::SourceFileReference::findPathFromFile (edit, it->second, true)
+                                                 : it->second.getFullPathName(), nullptr);
+    });
+
+    return project.save();
+}
+
+juce::File findMoved (te::Edit& edit, const juce::File& original)
+{
+    if (! edit.editFileRetriever)
+        return {};
+    auto editFile = edit.editFileRetriever();
+    if (editFile == juce::File())
+        return {};
+    auto f = editFile.getSiblingFile (editFile.getFileNameWithoutExtension() + juce::String::fromUTF8 (" - áudio"))
+                     .getChildFile (original.getFileName());
+    return f.existsAsFile() ? f : juce::File();
+}
+}

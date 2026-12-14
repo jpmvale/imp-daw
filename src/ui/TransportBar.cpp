@@ -185,6 +185,12 @@ void TransportBar::showRecordMenu()
     using Mode = Project::LoopRecordMode;
     const auto mode = state.project.getLoopRecordMode();
     juce::PopupMenu m;
+    m.addSectionHeader ("Contagem antes de gravar");
+    const int countIn = state.project.getCountInBars();
+    m.addItem ("Sem contagem", true, countIn == 0, [this] { state.project.setCountInBars (0); });
+    m.addItem ("1 compasso", true, countIn == 1, [this] { state.project.setCountInBars (1); });
+    m.addItem ("2 compassos", true, countIn == 2, [this] { state.project.setCountInBars (2); });
+    m.addSeparator();
     m.addSectionHeader ("Gravando MIDI com o loop ligado");
     m.addItem ("Uma tomada por volta (escolher depois)"_u, true, mode == Mode::takes,
                [this] { state.project.setLoopRecordMode (Mode::takes); });
@@ -195,6 +201,7 @@ void TransportBar::showRecordMenu()
                [this] { state.project.setPunchInOut (! state.project.isPunchInOut()); updateButtons(); });
     m.addSeparator();
     m.addItem ("Áudio em loop: sempre uma tomada por volta"_u, false, false, nullptr);
+    m.addItem ("Várias faixas armadas (R) gravam juntas, cada uma da sua entrada"_u, false, false, nullptr);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&recordMenuButton));
 }
 

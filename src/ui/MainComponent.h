@@ -103,6 +103,7 @@ namespace imp
         void pasteClips();
         void selectAllClips();
         void bounceSelection();
+        void collectAndSave();
         ClipOps::Clipboard clipClipboard;
         void splitSelection();
         void joinSelection();
@@ -117,5 +118,6 @@ namespace imp
         juce::File getDefaultProjectFolder() const;
         void addRecentFile (const juce::File&);
         juce::StringArray getRecentFiles() const;
+        friend class UiSelfTest;
     };
 }

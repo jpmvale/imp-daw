@@ -92,7 +92,26 @@ Clipboard copy (const juce::Array<te::Clip*>& selection, const juce::Array<te::A
         cb.items.push_back (item);
     }
     cb.lengthBeats = span.getLength();
+    cb.sourceFirstTrack = firstTrack;
     return cb;
+}
+
+int choosePasteTrack (const Clipboard& cb, const juce::Array<te::AudioTrack*>& tracks, int preferred)
+{
+    auto fitsAt = [&] (int first)
+    {
+        if (first < 0) return false;
+        for (auto& item : cb.items)
+        {
+            const int i = first + item.trackOffset;
+            if (! juce::isPositiveAndBelow (i, tracks.size()) || getTrackKind (*tracks[i]) != item.kind)
+                return false;
+        }
+        return true;
+    };
+    if (fitsAt (preferred)) return preferred;
+    if (fitsAt (cb.sourceFirstTrack)) return cb.sourceFirstTrack;
+    return std::max (0, preferred);
 }
 
 juce::Array<te::Clip*> paste (const Clipboard& cb, te::Edit& edit, const juce::Array<te::AudioTrack*>& tracks,

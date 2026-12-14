@@ -13,6 +13,7 @@
       <OUTPUT name="output 1 (left)"/>
       <OUTPUT name="output 2 (right)"/>
       <MACROPARAMETERS id="2010">
+        <MODIFIERASSIGNMENTS/>
         <MACROPARAMETER id="2001" name="Macro 1" defaultValue="0.0" value="0.25"/>
         <MACROPARAMETER id="2002" name="Macro 2" defaultValue="0.0" value="0"/>
         <MACROPARAMETER id="2003" name="Macro 3" defaultValue="0.0" value="0"/>

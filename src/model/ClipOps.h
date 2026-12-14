@@ -24,6 +24,7 @@ namespace imp
             };
             std::vector<Item> items;
             double lengthBeats = 0.0;     ///< from the earliest start to the latest end
+            int sourceFirstTrack = 0;     ///< the track of the first copied clip, when copied
 
             bool isEmpty() const          { return items.empty(); }
         };
@@ -41,6 +42,10 @@ namespace imp
             below; with none it is skipped. Returns the new clips. */
         juce::Array<te::Clip*> paste (const Clipboard&, te::Edit&, const juce::Array<te::AudioTrack*>& tracks,
                                       int firstTrack, double startBeat);
+
+        /** Where pasting starts: the preferred track (the selected one) when every clip fits there
+            in its own kind of track, otherwise the tracks they were copied from. */
+        int choosePasteTrack (const Clipboard&, const juce::Array<te::AudioTrack*>& tracks, int preferred);
 
         /** Copies of the clips right after the end of the selection, on the same tracks. */
         juce::Array<te::Clip*> duplicate (const juce::Array<te::Clip*>&, te::Edit&, const juce::Array<te::AudioTrack*>& tracks);

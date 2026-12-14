@@ -232,6 +232,7 @@ void Project::prepareEdit()
     ensureSends();
     Surround::prepare (*this);
     edit->getTransport().ensureContextAllocated();
+    restoreTrackInputs();
 
     // Play the first instrument/drum track from the keyboard by default
     for (auto t : getTracks())
@@ -338,13 +339,41 @@ void Project::addDemoContent()
     setLooping (true);
 }
 
+/** Reads an .impdaw file and opens it as an Edit.
+    Tracktion creates a missing MODIFIERASSIGNMENTS child of MACROPARAMETERS while it
+    iterates over the macros, which reads freed memory (crashed the macOS tests on files
+    written by the web LITE): the child is added before the Edit is built. */
+static std::unique_ptr<te::Edit> openEditFile (te::Engine& engine, const juce::File& f)
+{
+    auto state = te::loadEditFromFile (engine, f, te::ProjectItemID{});
+    if (! state.isValid())
+        return {};
+
+    std::function<void (juce::ValueTree)> addAssignments = [&] (juce::ValueTree v)
+    {
+        if (v.hasType (te::IDs::MACROPARAMETERS) && ! v.getChildWithName (te::IDs::MODIFIERASSIGNMENTS).isValid())
+            v.addChild (juce::ValueTree (te::IDs::MODIFIERASSIGNMENTS), 0, nullptr);
+        for (auto c : v)
+            addAssignments (c);
+    };
+    addAssignments (state);
+
+    auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
+    if (! id.isValid())
+        id = te::ProjectItemID::createNewID (te::ProjectID{});
+
+    return te::Edit::createEdit (te::Edit::Options { engine, state, id, te::Edit::forEditing, nullptr,
+                                                     te::Edit::getDefaultNumUndoLevels(),
+                                                     [f] { return f; }, {} });
+}
+
 juce::Result Project::load (const juce::File& f)
 {
     recovered = false;
     if (! f.existsAsFile())
         return juce::Result::fail (juce::String::fromUTF8 ("Arquivo não encontrado: ") + f.getFullPathName());
 
-    auto loaded = te::loadEditFromFile (engine, f);
+    auto loaded = openEditFile (engine, f);
     if (loaded == nullptr)
         return juce::Result::fail (juce::String::fromUTF8 ("Não foi possível abrir o projeto."));
 
@@ -485,7 +514,7 @@ juce::Array<Project::RecoveryCopy> Project::findRecoveryCopies()
 
 juce::Result Project::recover (const RecoveryCopy& rc)
 {
-    auto loaded = te::loadEditFromFile (engine, rc.copy);
+    auto loaded = openEditFile (engine, rc.copy);
     if (loaded == nullptr)
         return juce::Result::fail (juce::String::fromUTF8 ("Não foi possível abrir a cópia de recuperação."));
 
@@ -1529,8 +1558,28 @@ void Project::routeMidiInputsTo (te::AudioTrack* track)
     edit->restartPlayback();
 }
 
+static const juce::Identifier inputID ("impInput"), monitorID ("impMonitor");
+
+static te::WaveInputDevice* findWaveInput (te::Engine& engine, const juce::String& name)
+{
+    if (name.isEmpty()) return nullptr;
+    for (auto d : engine.getDeviceManager().getWaveInputDevices())
+        if (d->getName() == name && d->isEnabled())
+            return d;
+    return nullptr;
+}
+
 void Project::setTrackArmed (te::AudioTrack& track, bool arm)
 {
+    if (arm && getTrackKind (track) == TrackKind::audio)
+    {
+        // An audio track records from its own input: the stored one, or a free one
+        auto wanted = track.state[inputID].toString();
+        if (findWaveInput (engine, wanted) == nullptr)
+            wanted = suggestInputFor (track);
+        setTrackInput (track, wanted);
+    }
+
     for (auto instance : edit->getAllInputDevices())
         if (te::isOnTargetTrack (*instance, track, 0))
             instance->setRecordingEnabled (track.itemID, arm);
@@ -1544,19 +1593,123 @@ bool Project::isTrackArmed (te::AudioTrack& track) const
     return false;
 }
 
-void Project::routeAudioInputTo (te::AudioTrack* track)
+juce::Array<te::AudioTrack*> Project::getArmedTracks() const
+{
+    juce::Array<te::AudioTrack*> out;
+    for (auto t : getTracks())
+        if (isTrackArmed (*t))
+            out.add (t);
+    return out;
+}
+
+juce::StringArray Project::getAudioInputNames() const
+{
+    juce::StringArray names;
+    for (auto d : engine.getDeviceManager().getWaveInputDevices())
+        if (d->isEnabled())
+            names.addIfNotAlreadyThere (d->getName());
+    return names;
+}
+
+juce::String Project::getTrackInput (const te::AudioTrack& track) const
 {
     for (auto instance : edit->getAllInputDevices())
-    {
-        if (instance->getInputDevice().getDeviceType() != te::InputDevice::waveDevice)
-            continue;
+        if (instance->getInputDevice().getDeviceType() == te::InputDevice::waveDevice
+            && te::isOnTargetTrack (*instance, track, 0))
+            return instance->getInputDevice().getName();
+    return {};
+}
 
-        if (track != nullptr)
-        {
-            [[maybe_unused]] auto res = instance->setTarget (track->itemID, false, nullptr, 0);
-        }
+juce::String Project::suggestInputFor (const te::AudioTrack& track) const
+{
+    auto names = getAudioInputNames();
+    if (names.isEmpty())
+        return {};
+
+    juce::StringArray used;
+    for (auto t : getTracks())
+        if (t != &track && getTrackKind (*t) == TrackKind::audio)
+            if (auto in = getTrackInput (*t); in.isNotEmpty())
+                used.add (in);
+
+    // Mono inputs first (a microphone), skipping the ones in use
+    for (auto& n : names)
+        if (! used.contains (n) && ! n.contains ("+"))
+            return n;
+    for (auto& n : names)
+        if (! used.contains (n))
+            return n;
+    return names[0];
+}
+
+void Project::setTrackInput (te::AudioTrack& track, const juce::String& name)
+{
+    const bool wasArmed = isTrackArmed (track);
+    for (auto instance : edit->getAllInputDevices())
+        if (instance->getInputDevice().getDeviceType() == te::InputDevice::waveDevice
+            && te::isOnTargetTrack (*instance, track, 0))
+            [[maybe_unused]] auto res = instance->removeTarget (track.itemID, nullptr);
+
+    track.state.setProperty (inputID, name, nullptr);
+
+    if (auto device = findWaveInput (engine, name))
+    {
+        for (auto instance : edit->getAllInputDevices())
+            if (&instance->getInputDevice() == device)
+            {
+                [[maybe_unused]] auto res = instance->setTarget (track.itemID, false, nullptr, 0);
+                if (wasArmed) instance->setRecordingEnabled (track.itemID, true);
+            }
+        setTrackMonitor (track, getTrackMonitor (track));   // the input's monitoring follows the track
     }
     edit->restartPlayback();
+}
+
+void Project::routeAudioInputTo (te::AudioTrack* track)
+{
+    if (track == nullptr) return;
+    auto wanted = track->state[inputID].toString();
+    setTrackInput (*track, findWaveInput (engine, wanted) != nullptr ? wanted : suggestInputFor (*track));
+}
+
+Project::Monitor Project::getTrackMonitor (const te::AudioTrack& track) const
+{
+    const auto v = track.state[monitorID].toString();
+    return v == "on" ? Monitor::on : v == "off" ? Monitor::off : Monitor::automatic;
+}
+
+void Project::setTrackMonitor (te::AudioTrack& track, Monitor m)
+{
+    track.state.setProperty (monitorID, m == Monitor::on ? "on" : m == Monitor::off ? "off" : "auto", nullptr);
+    if (auto device = findWaveInput (engine, getTrackInput (track)))
+        device->setMonitorMode (m == Monitor::on ? te::InputDevice::MonitorMode::on
+                              : m == Monitor::off ? te::InputDevice::MonitorMode::off
+                                                  : te::InputDevice::MonitorMode::automatic);
+}
+
+int Project::getCountInBars() const
+{
+    switch (edit->getCountInMode())
+    {
+        case te::Edit::CountIn::oneBar: return 1;
+        case te::Edit::CountIn::twoBar: return 2;
+        default: return 0;
+    }
+}
+
+void Project::setCountInBars (int bars)
+{
+    edit->setCountInMode (bars >= 2 ? te::Edit::CountIn::twoBar : bars == 1 ? te::Edit::CountIn::oneBar : te::Edit::CountIn::none);
+}
+
+/** After opening a project: each audio track gets its input back (when the interface has it). */
+void Project::restoreTrackInputs()
+{
+    for (auto t : getTracks())
+        if (getTrackKind (*t) == TrackKind::audio)
+            if (auto name = t->state[inputID].toString(); name.isNotEmpty() && findWaveInput (engine, name) != nullptr
+                                                          && getTrackInput (*t) != name)
+                setTrackInput (*t, name);
 }
 
 te::MidiInputDevice* Project::getOnScreenKeyboardDevice() const

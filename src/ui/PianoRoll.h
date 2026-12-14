@@ -176,5 +176,6 @@ namespace imp
         bool centreOnNotesPending = false;
         friend class NoteGrid;
         friend class PianoKeys;
+        friend class UiSelfTest;
     };
 }

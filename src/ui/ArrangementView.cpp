@@ -48,12 +48,13 @@ TrackHeader::TrackHeader (AppState& s, te::AudioTrack& t) : track (&t), state (s
     armButton.onClick  = [this]
     {
         const bool arm = ! state.project.isTrackArmed (*track);
-        if (getTrackKind (*track) == TrackKind::audio)
-            state.project.routeAudioInputTo (arm ? track.get() : nullptr);
-        else
-            state.selectTrack (track.get());
+        if (getTrackKind (*track) != TrackKind::audio)
+            state.selectTrack (track.get());   // MIDI goes to the selected track
 
         state.project.setTrackArmed (*track, arm);
+        if (arm && getTrackKind (*track) == TrackKind::audio && state.project.getTrackInput (*track).isEmpty())
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Gravar",
+                                                    "Nenhuma entrada de áudio encontrada. Escolha a interface em Arquivo > Configurações de áudio e MIDI."_u);
         refresh();
     };
 
@@ -73,6 +74,13 @@ TrackHeader::TrackHeader (AppState& s, te::AudioTrack& t) : track (&t), state (s
 
     for (auto* b : { &muteButton, &soloButton, &armButton, &autoButton })
         addAndMakeVisible (b);
+
+    inputButton.setTooltip ("Entrada que esta faixa grava e se você ouve a entrada"_u);
+    inputButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+    inputButton.setColour (juce::TextButton::textColourOffId, Colours::textDim);
+    inputButton.setConnectedEdges (15);
+    inputButton.onClick = [this] { showInputMenu(); };
+    addChildComponent (inputButton);
 
     paramBox.onChange = [this]
     {
@@ -129,6 +137,18 @@ void TrackHeader::refresh()
     if (auto v = track->getVolumePlugin())
         if (! volume.isMouseButtonDown())
             volume.setValue (v->getVolumeDb(), juce::dontSendNotification);
+
+    if (getTrackKind (*track) == TrackKind::audio)
+    {
+        auto in = state.project.getTrackInput (*track);
+        auto text = juce::String::fromUTF8 ("\xe2\x86\x92 ") + (in.isNotEmpty() ? in : juce::String ("Escolher entrada"));
+        const auto mon = state.project.getTrackMonitor (*track);
+        if (mon == Project::Monitor::on) text << juce::String::fromUTF8 (" \xe2\x80\xa2 ouvindo");
+        inputButton.setButtonText (text + juce::String::fromUTF8 (" \xe2\x96\xbe"));
+        inputButton.setVisible (true);
+    }
+    else
+        inputButton.setVisible (false);
 
     const bool laneVisible = state.lane (*track).visible;
     autoButton.setToggleState (laneVisible, juce::dontSendNotification);
@@ -259,7 +279,7 @@ void TrackHeader::paint (juce::Graphics& g)
         g.setColour (juce::Colour (0xff81d4fa));
         kind << juce::String::fromUTF8 ("  \xe2\x80\xa2 congelada");
     }
-    g.drawText (kind, 14 + inset, 24, getWidth() - 20 - inset, 14, juce::Justification::centredLeft);
+    g.drawText (kind, 14 + inset, 24, inputButton.isVisible() ? 40 : getWidth() - 20 - inset, 14, juce::Justification::centredLeft);
 }
 
 void TrackHeader::resized()
@@ -275,6 +295,7 @@ void TrackHeader::resized()
         b->setBounds (buttons.removeFromLeft (23));
         buttons.removeFromLeft (3);
     }
+    inputButton.setBounds (r.getX() + 44, r.getY() + 1, r.getWidth() - 44, 14);
     r.removeFromTop (16);
     volume.setBounds (r.removeFromTop (18).withTrimmedRight (2));
 
@@ -295,6 +316,29 @@ void TrackHeader::mouseDown (const juce::MouseEvent& e)
         showMenu();
     else if (e.getNumberOfClicks() == 2)
         name.showEditor();
+}
+
+void TrackHeader::showInputMenu()
+{
+    auto& p = state.project;
+    auto current = p.getTrackInput (*track);
+    juce::PopupMenu m;
+    m.addSectionHeader ("Gravar da entrada");
+    auto names = p.getAudioInputNames();
+    if (names.isEmpty())
+        m.addItem ("Nenhuma entrada de áudio (veja Arquivo > Configurações de áudio e MIDI)"_u, false, false, nullptr);
+    for (auto& n : names)
+        m.addItem ((n.contains ("+") ? juce::String::fromUTF8 ("Estéreo: ") : juce::String ("Mono: ")) + n, true, n == current,
+                   [this, n] { state.project.setTrackInput (*track, n); refresh(); });
+    m.addItem ("Nenhuma", true, current.isEmpty(), [this] { state.project.setTrackArmed (*track, false); state.project.setTrackInput (*track, {}); refresh(); });
+
+    m.addSectionHeader ("Ouvir a entrada");
+    const auto mon = p.getTrackMonitor (*track);
+    auto setMon = [this] (Project::Monitor v) { return [this, v] { state.project.setTrackMonitor (*track, v); refresh(); }; };
+    m.addItem ("Automático (enquanto a faixa está armada)"_u, true, mon == Project::Monitor::automatic, setMon (Project::Monitor::automatic));
+    m.addItem ("Sempre", true, mon == Project::Monitor::on, setMon (Project::Monitor::on));
+    m.addItem ("Nunca (use fones na interface)"_u, true, mon == Project::Monitor::off, setMon (Project::Monitor::off));
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&inputButton));
 }
 
 void TrackHeader::showMenu()

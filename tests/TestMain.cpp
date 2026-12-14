@@ -44,6 +44,8 @@
 #include "model/SamplerInstrument.h"
 #include "model/Modulation.h"
 #include "model/ClipOps.h"
+#include "model/ProjectFiles.h"
+#include "model/PluginGuard.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -1687,6 +1689,186 @@ namespace
         wavFile.deleteFile();
     }
 
+    void testRecordingSetup (te::Engine& engine)
+    {
+        std::cout << "Gravacao: entrada por faixa, varias faixas, monitorar, contagem" << std::endl;
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-gravacao");
+        tmp.deleteRecursively();
+        tmp.createDirectory();
+        auto projFile = tmp.getChildFile ("gravacao.impdaw");
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            p.setCountInBars (1);
+            check (p.getCountInBars() == 1 && p.getEdit().getNumCountInBeats() == 4, "contagem de 1 compasso = 4 tempos em 4/4");
+            p.setCountInBars (2);
+            check (p.getCountInBars() == 2, "contagem de 2 compassos");
+
+            auto a = p.addAudioTrack ("Voz");
+            auto b = p.addAudioTrack ("Violao");
+            check (p.getTrackMonitor (*a) == imp::Project::Monitor::automatic, "monitorar: automatico por padrao");
+            p.setTrackMonitor (*b, imp::Project::Monitor::on);
+            check (p.getTrackMonitor (*b) == imp::Project::Monitor::on, "monitorar sempre fica guardado");
+
+            const auto inputs = p.getAudioInputNames();
+            std::cout << "  entradas: " << inputs.joinIntoString (" | ") << std::endl;
+            if (engine.getDeviceManager().deviceManager.getCurrentAudioDevice() != nullptr && inputs.size() >= 3)
+            {
+                int mono = 0, stereo = 0;
+                for (auto& n : inputs) (n.contains ("+") ? stereo : mono)++;
+                check (mono >= 2 && stereo >= 1, "cada canal sozinho e em pares estereo (" + juce::String (mono) + " mono, " + juce::String (stereo) + " estereo)");
+
+                p.setTrackArmed (*a, true);
+                p.setTrackArmed (*b, true);
+                const auto inA = p.getTrackInput (*a), inB = p.getTrackInput (*b);
+                check (p.isTrackArmed (*a) && p.isTrackArmed (*b) && p.getArmedTracks().size() == 2, "duas faixas armadas ao mesmo tempo");
+                check (inA.isNotEmpty() && inB.isNotEmpty() && inA != inB && ! inA.contains ("+") && ! inB.contains ("+"),
+                       "cada faixa pegou uma entrada mono diferente (" + inA + ", " + inB + ")");
+
+                p.setTrackInput (*b, inputs[inputs.size() - 1]);
+                check (p.getTrackInput (*b) == inputs[inputs.size() - 1] && p.isTrackArmed (*b), "trocar a entrada mantem a faixa armada");
+                check (p.getTrackInput (*a) == inA, "a outra faixa continua com a entrada dela");
+
+                // Recording both for real
+                p.setCountInBars (0);
+                p.setMetronome (false);
+                auto& transport = p.getEdit().getTransport();
+                auto wait = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+                transport.setPosition (te::TimePosition());
+                wait (300);
+                transport.record (false, true);
+                wait (2000);
+                transport.stop (false, false);
+                wait (1500);
+                check (a->getClips().size() == 1 && b->getClips().size() == 1, "as duas faixas gravaram ao mesmo tempo ("
+                       + juce::String (a->getClips().size()) + ", " + juce::String (b->getClips().size()) + ")");
+                if (a->getClips().size() == 1 && b->getClips().size() == 1)
+                    check (a->getClips()[0]->getPosition().getLength().inSeconds() > 1.0
+                           && dynamic_cast<te::WaveAudioClip*> (b->getClips()[0]) != nullptr, "gravacoes com o tamanho certo");
+                p.setTrackArmed (*a, false);
+                check (! p.isTrackArmed (*a) && p.isTrackArmed (*b), "desarmar uma nao desarma a outra");
+                p.setTrackArmed (*b, false);
+                p.setCountInBars (1);
+            }
+            else
+            {
+                std::cout << "  (sem interface de audio: gravacao em varias faixas nao testada)" << std::endl;
+                p.setTrackInput (*a, "Entrada que nao existe");
+            }
+            check (p.saveAs (projFile).wasOk(), "salvar projeto com entradas");
+        }
+        {
+            imp::Project q (engine);
+            check (q.load (projFile).wasOk(), "abrir de novo");
+            check (q.getCountInBars() >= 1, "a contagem continua escolhida (vale para o app)");
+            q.setCountInBars (0);
+            check (q.getCountInBars() == 0, "sem contagem");
+            te::AudioTrack* violao = nullptr;
+            for (auto t : q.getTracks()) if (t->getName() == "Violao") violao = t;
+            check (violao != nullptr && q.getTrackMonitor (*violao) == imp::Project::Monitor::on, "o modo de monitorar fica salvo");
+            if (violao != nullptr && ! q.getAudioInputNames().isEmpty())
+                check (q.getTrackInput (*violao) == q.getAudioInputNames()[q.getAudioInputNames().size() - 1], "a entrada escolhida volta ao abrir");
+        }
+        tmp.deleteRecursively();
+    }
+
+    void testCollectFiles (te::Engine& engine)
+    {
+        std::cout << "Salvar com todos os sons" << std::endl;
+        namespace PF = imp::ProjectFiles;
+        auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-juntar");
+        root.deleteRecursively();
+        auto outside = root.getChildFile ("Downloads");
+        auto projDir = root.getChildFile ("Projeto");
+        auto moved = root.getChildFile ("Outro computador");
+        outside.createDirectory(); projDir.createDirectory(); moved.createDirectory();
+
+        auto loop = outside.getChildFile ("loop.wav"), hit = outside.getChildFile ("som.wav");
+        writeWav (loop, 1.0, [] (double t) { return (float) (0.3 * std::sin (juce::MathConstants<double>::twoPi * 330.0 * t)); });
+        writeWav (hit, 0.5, [] (double t) { return (float) (0.5 * std::sin (juce::MathConstants<double>::twoPi * 440.0 * t)); });
+        auto projFile = projDir.getChildFile ("musica.impdaw");
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            auto voice = p.addAudioTrack ("Loop");
+            auto c1 = p.importAudio (*voice, loop, te::TimePosition());
+            auto c2 = p.importAudio (*voice, loop, te::TimePosition::fromSeconds (2.0));
+            auto smp = p.addSamplerTrack (hit, 60, "Sampler");
+            check (c1 != nullptr && c2 != nullptr && smp != nullptr, "dois clipes do mesmo arquivo e um sampler, de fora");
+            check (p.saveAs (projFile).wasOk(), "salvar");
+
+            auto refs = PF::findReferences (p);
+            int outsideCount = 0;
+            for (auto& r : refs) if (! r.inProject && ! r.generated) ++outsideCount;
+            check (outsideCount == 2, "acha os 2 arquivos de fora (" + juce::String (outsideCount) + ")");
+
+            PF::Report report;
+            check (PF::collectAndSave (p, report).wasOk(), "juntar e salvar");
+            check (report.copied == 2 && report.missing.isEmpty(), "copiou 2 arquivos (um so para os dois clipes): " + juce::String (report.copied));
+            for (auto& r : PF::findReferences (p))
+                if (! r.generated)
+                    check (r.inProject && r.exists, "agora dentro da pasta do projeto: " + r.file.getFullPathName());
+
+            PF::Report again;
+            check (PF::collectAndSave (p, again).wasOk() && again.copied == 0, "juntar de novo nao copia nada");
+        }
+
+        // The folder goes to another computer; the originals are gone
+        projFile.copyFileTo (moved.getChildFile (projFile.getFileName()));
+        projDir.getChildFile (juce::String::fromUTF8 ("musica - áudio")).copyDirectoryTo (moved.getChildFile (juce::String::fromUTF8 ("musica - áudio")));
+        outside.deleteRecursively();
+        projDir.deleteRecursively();
+        {
+            imp::Project q (engine);
+            check (q.load (moved.getChildFile ("musica.impdaw")).wasOk(), "abrir na pasta nova");
+            int clipsOk = 0;
+            te::AudioTrack* sampTrack = nullptr;
+            for (auto t : q.getTracks())
+            {
+                for (auto c : t->getClips())
+                    if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && w->getSourceFileReference().getFile().existsAsFile())
+                        ++clipsOk;
+                if (t->getName() == "Sampler") sampTrack = t;
+            }
+            check (clipsOk == 2, "os clipes acham o audio na pasta nova (" + juce::String (clipsOk) + ")");
+            auto sampler = sampTrack != nullptr ? imp::Project::getSampler (*sampTrack) : nullptr;
+            check (sampler != nullptr && sampler->hasSound(), "o sampler acha o som na pasta nova");
+        }
+        root.deleteRecursively();
+    }
+
+    void testPluginGuard()
+    {
+        std::cout << "Plugins que derrubam o Imp" << std::endl;
+        namespace PG = imp::PluginGuard;
+        auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-plugin-guard");
+        dir.deleteRecursively();
+        const auto oldFolder = PG::getFolder();
+        PG::setFolder (dir);
+
+        check (PG::shouldLoad ("VST3-Bom-1", "Bom"), "plugin normal carrega");
+        PG::markLoaded ("VST3-Bom-1");
+        check (PG::takeCrashedWhileLoading().isEmpty(), "carregou e saiu da lista: nada travou");
+
+        PG::markLoading ({ "VST3-Ruim-2", "Ruim" });   // ...and Imp dies here
+        auto crashed = PG::takeCrashedWhileLoading();
+        check (crashed.size() == 1 && crashed[0].name == "Ruim", "na proxima abertura, sabe qual plugin derrubou o Imp");
+        check (PG::isBlocked ("VST3-Ruim-2") && ! PG::shouldLoad ("VST3-Ruim-2", "Ruim"), "esse plugin fica desligado");
+        check (PG::takeCrashedWhileLoading().isEmpty(), "o aviso aparece uma vez so");
+        PG::unblock ("VST3-Ruim-2");
+        check (! PG::isBlocked ("VST3-Ruim-2") && PG::getBlocked().isEmpty(), "ligar de novo tira da lista");
+        PG::markLoaded ("VST3-Ruim-2");
+
+        PG::setSafeMode (true);
+        check (! PG::shouldLoad ("VST3-Bom-1", "Bom"), "modo seguro: nenhum plugin de terceiros carrega");
+        PG::setSafeMode (false);
+        check (PG::shouldLoad ("VST3-Bom-1", "Bom"), "fora do modo seguro carrega de novo");
+        PG::markLoaded ("VST3-Bom-1");
+
+        PG::setFolder (oldFolder);
+        dir.deleteRecursively();
+    }
+
     void runTests (te::Engine& engine)
     {
         auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp_tests");
@@ -2630,6 +2812,7 @@ namespace
                 p.setLoopRangeBars (0, 2);   // 4 s
                 p.setLooping (true);
                 p.setMetronome (false);
+                p.setCountInBars (0);
                 auto& transport = p.getEdit().getTransport();
                 transport.setPosition (te::TimePosition());
                 wait (300);
@@ -5951,6 +6134,12 @@ int main()
             testLiteRoadmap (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "editing")
             testEditing (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "recording")
+            testRecordingSetup (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "collect")
+            testCollectFiles (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "plugins")
+            testPluginGuard();
         else
         {
             runTests (engine);
@@ -5966,6 +6155,9 @@ int main()
             testAtmos (engine);
             testLiteRoadmap (engine);
             testEditing (engine);
+            testRecordingSetup (engine);
+            testCollectFiles (engine);
+            testPluginGuard();
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;

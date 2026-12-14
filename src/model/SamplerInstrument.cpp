@@ -1,4 +1,5 @@
 #include "model/SamplerInstrument.h"
+#include "model/ProjectFiles.h"
 #include "model/InstrumentLibrary.h"
 
 namespace imp
@@ -177,7 +178,10 @@ void SamplerInstrument::loadFromPath()
     if (sound != nullptr)
         return;
 
-    juce::File f (soundPath.get());
+    juce::File f (juce::File::isAbsolutePath (soundPath.get()) ? juce::File (soundPath.get()) : juce::File());
+    if (f != juce::File() && ! f.existsAsFile())
+        if (auto moved = ProjectFiles::findMoved (edit, f); moved.existsAsFile())
+            f = moved;   // the project was moved with its sounds
     if ((soundPath.get().isEmpty() || ! f.existsAsFile()) && instrumentId.get().isNotEmpty())
     {
         f = InstrumentLibrary::getOrCreate (instrumentId.get());   // made on this computer if needed

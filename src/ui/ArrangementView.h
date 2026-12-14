@@ -28,6 +28,8 @@ namespace imp
         LearnableSlider volume;
         juce::ComboBox paramBox;
         juce::TextButton clearAutoButton { "Limpar" };
+        juce::TextButton inputButton;     // audio tracks: which input records here, and monitoring
+        void showInputMenu();
         juce::Array<te::AutomatableParameter*> paramList;
         juce::String paramSignature;
         void fillParamBox();
@@ -180,5 +182,6 @@ namespace imp
         void layoutHeaders();
         friend class TrackLanes;
         friend class TimeRuler;
+        friend class UiSelfTest;
     };
 }

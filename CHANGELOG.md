@@ -1,6 +1,6 @@
 # Novidades do Imp
 
-## Próxima versão
+## v0.2.0
 
 ### Edição do dia a dia
 - **Vários clipes de uma vez**: arraste no vazio da linha do tempo para um laço, Shift ou Cmd/Ctrl + clique para somar ou tirar clipes, Cmd/Ctrl + A para todos. Arrastar um move todos juntos (e muda de faixa quando todos cabem).
@@ -8,6 +8,20 @@
 - **Várias notas no piano roll**: Shift + arrastar faz o laço, Shift + clique soma notas, Cmd/Ctrl + A pega todas. Arrastar move ou estica o grupo, as setas movem e transpõem, e copiar, colar, duplicar e apagar valem para todas (com o MPE de cada nota).
 - **Renderizar em áudio** (Cmd/Ctrl + B, ou botão direito no clipe): os clipes viram áudio com o instrumento e os efeitos numa faixa nova logo abaixo, e os originais ficam mudos.
 - **Zoom para caber** (Z, ou Exibir): mostra a seleção ou a música inteira.
+
+### Gravação
+- **Várias faixas ao mesmo tempo**: arme quantas faixas quiser (R) e todas gravam juntas.
+- **Entrada por faixa**: cada faixa de áudio escolhe a sua entrada no botão "→ entrada" (cada canal sozinho em mono, para um microfone, ou em pares estéreo). Ao armar, a faixa pega sozinha uma entrada livre. A escolha fica salva no projeto.
+- **Ouvir a entrada**: automático (enquanto a faixa está armada), sempre ou nunca (para quem ouve direto na interface).
+- **Contagem** de 1 ou 2 compassos antes de gravar (▾ ao lado de Gravar).
+- **ASIO no Windows**: escolha ASIO em Configurações de áudio e MIDI para pouca latência com interfaces de áudio e teclados MIDI.
+
+### Estabilidade
+- **Plugins que travam não derrubam mais o Imp ao procurar plugins**: a busca de VST3/AU roda num processo separado.
+- **Plugin que fez o Imp fechar fica desligado**: se um plugin derruba o Imp enquanto carrega, na próxima abertura o Imp avisa qual foi e não carrega mais esse plugin (o resto do projeto abre normal). Plugins > Plugins desligados liga de novo.
+- **Recuperar sem plugins**: depois de um fechamento inesperado, dá para recuperar o trabalho sem carregar nenhum plugin de terceiros e ligá-los depois em Plugins.
+- **Salvar com todos os sons** (Arquivo): copia para a pasta do projeto os áudios e sons de sampler que estavam em outras pastas, para mover o projeto ou mandar para outra pessoa. Um projeto movido com a pasta de áudio acha os sons sozinho.
+- **Teste da interface** a cada versão, no Mac, no Windows e no Linux: o Imp abre de verdade, passa por todas as abas e faz laço, copiar e colar, arrastar, editar notas e renderizar, guardando uma foto de cada tela.
 
 ### Tocar com outros
 - **Ableton Link**: botão Link na barra. Andamento, batida e play/stop junto com outros apps e aparelhos na rede (Live, Bitwig, apps de celular, outro Imp).
@@ -51,8 +65,6 @@
 
 ### Web
 - **Colaboração ao vivo no Imp LITE**: o botão Colaborar cria uma sala com link de convite. Todo mundo na sala edita o mesmo projeto ao mesmo tempo, sem conflitos, e cada um ouve no próprio computador. Mostra quem está na sala, o clipe que cada um está editando e onde cada um está tocando. Desfazer só desfaz as suas mudanças. Os navegadores se conectam direto (WebRTC), sem servidor.
-
-## v0.2.0
 
 ### Comece mais rápido
 - **Tela de boas-vindas** com 5 estilos de beat (trap, boom bap, funk carioca, lo-fi, house) e 5 músicas com voz (pop, balada, sertanejo, R&B, pop rock), todos tocando em loop e com a faixa de voz já tratada, além do Exemplo e do Vazio.

@@ -592,6 +592,7 @@ export function toImpdaw (p: Project): string {
       for (const n of ['midi input', 'input 1 (left)', 'input 2 (right)']) out.push (`      <INPUT name="${n}"/>`);
       for (const n of ['midi output', 'output 1 (left)', 'output 2 (right)']) out.push (`      <OUTPUT name="${n}"/>`);
       out.push (`      <MACROPARAMETERS id="${id++}">`);
+      out.push ('        <MODIFIERASSIGNMENTS/>');   // Tracktion reads freed memory if it has to create this while loading
       macroIds.get (t)!.forEach ((mid, i) =>
         out.push (`        <MACROPARAMETER id="${mid}" name="Macro ${i + 1}" defaultValue="0.0" value="${fmt (r.macros[i] ?? 0)}"/>`));
       out.push ('      </MACROPARAMETERS>');

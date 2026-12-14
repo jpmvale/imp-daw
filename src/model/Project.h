@@ -196,9 +196,32 @@ namespace imp
         /** Sends every MIDI input (hardware and on-screen keyboard) to this track. */
         void routeMidiInputsTo (te::AudioTrack*);
         te::AudioTrack* getMidiTargetTrack() const;
+        /** Arms a track for recording. Any number of tracks can be armed and record together;
+            an audio track without an input gets the first free one. */
         void setTrackArmed (te::AudioTrack&, bool);
         bool isTrackArmed (te::AudioTrack&) const;
+        juce::Array<te::AudioTrack*> getArmedTracks() const;
+
+        //==============================================================================
+        // Audio inputs: each audio track records from its own input
+        /** The audio interface's inputs: each channel alone ("mono") and in stereo pairs. */
+        juce::StringArray getAudioInputNames() const;
+        /** The input this audio track records from ("" = none). Kept in the project. */
+        juce::String getTrackInput (const te::AudioTrack&) const;
+        void setTrackInput (te::AudioTrack&, const juce::String& inputName);
+        /** An input no other audio track is using (or the first one). */
+        juce::String suggestInputFor (const te::AudioTrack&) const;
+        /** Old name: gives the track an input (the stored one, or a free one). */
         void routeAudioInputTo (te::AudioTrack*);
+
+        /** Hearing the input through the track: automatic = while armed (default), on = always, off. */
+        enum class Monitor { automatic, on, off };
+        Monitor getTrackMonitor (const te::AudioTrack&) const;
+        void setTrackMonitor (te::AudioTrack&, Monitor);
+
+        /** Count-in before recording starts: 0, 1 or 2 bars. An app setting (all projects). */
+        int getCountInBars() const;
+        void setCountInBars (int);
 
         /** Enables all MIDI inputs and re-routes them (call after devices change). */
         void refreshMidiInputs();
@@ -227,6 +250,7 @@ namespace imp
         struct FreezeGuard;
         std::unique_ptr<FreezeGuard> freezeGuard;
         void applyLoopRecordMode();
+        void restoreTrackInputs();
 
         void setEdit (std::unique_ptr<te::Edit>);
         void releaseEdit();   // stops it, tells the UI (onEditAboutToChange) and deletes it

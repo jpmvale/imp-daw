@@ -1,0 +1,229 @@
+#include "ui/UiSelfTest.h"
+#include "model/ClipOps.h"
+#include "model/MidiEdit.h"
+
+namespace imp
+{
+bool UiSelfTest::isRequested()            { return getRequestedFolder() != juce::File(); }
+
+juce::File UiSelfTest::getRequestedFolder()
+{
+    auto path = juce::SystemStats::getEnvironmentVariable ("IMP_UI_SELFTEST", {});
+    if (path.isEmpty()) return {};
+    return juce::File::getCurrentWorkingDirectory().getChildFile (path);
+}
+
+UiSelfTest::UiSelfTest (MainComponent& m, const juce::File& f) : main (m), folder (f)
+{
+    folder.createDirectory();
+    started = juce::Time::getCurrentTime();
+    build();
+    startTimer (400);
+}
+
+UiSelfTest::~UiSelfTest()   { stopTimer(); }
+
+void UiSelfTest::check (bool ok, const juce::String& what)
+{
+    ++checks;
+    if (! ok) ++failures;
+    const auto line = juce::String (ok ? "  ok: " : "  FALHOU: ") + what;
+    log << line << "\n";
+    std::cout << line << std::endl;
+}
+
+void UiSelfTest::snapshot (const juce::String& name)
+{
+    auto* top = main.getTopLevelComponent();
+    auto image = top->createComponentSnapshot (top->getLocalBounds(), true, 1.0f);
+    juce::PNGImageFormat png;
+    auto file = folder.getChildFile (name + ".png");
+    file.deleteFile();
+    juce::FileOutputStream out (file);
+    check (out.openedOk() && png.writeImageToStream (image, out), "tela " + name + " desenhada");
+}
+
+juce::MouseEvent UiSelfTest::mouse (juce::Component& c, juce::Point<float> pos, juce::Point<float> downPos,
+                                    juce::ModifierKeys mods, bool dragged) const
+{
+    auto now = juce::Time::getCurrentTime();
+    return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), pos, mods,
+                             juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
+                             &c, &c, now, downPos, now, 1, dragged);
+}
+
+void UiSelfTest::drag (juce::Component& c, juce::Point<float> from, juce::Point<float> to, juce::ModifierKeys mods)
+{
+    const auto buttons = mods.withFlags (juce::ModifierKeys::leftButtonModifier);
+    c.mouseDown (mouse (c, from, from, buttons, false));
+    for (int i = 1; i <= 8; ++i)
+        c.mouseDrag (mouse (c, from + (to - from) * (float) i / 8.0f, from, buttons, true));
+    c.mouseUp (mouse (c, to, from, mods, true));
+}
+
+juce::Array<te::Clip*> UiSelfTest::allClips() const   { return ClipOps::allClips (main.project.getTracks()); }
+int UiSelfTest::countClips() const                      { return allClips().size(); }
+
+void UiSelfTest::build()
+{
+    auto& state = *main.state;
+    auto& project = main.project;
+    auto beatOf = [&project] (te::Clip* c) { return project.getEdit().tempoSequence.toBeats (c->getPosition().getStart()).inBeats(); };
+    auto shared = std::make_shared<std::map<juce::String, double>>();   // values carried between steps
+
+    const char* tabNames[] = { "1-piano-roll", "2-step-sequencer", "3-audio", "4-mixer", "5-instrumento", "6-afinacao", "7-master", "8-partitura" };
+    for (int i = 0; i < 8; ++i)
+        steps.push_back ({ juce::String ("aba ") + tabNames[i], [this, i, name = juce::String (tabNames[i])]
+        {
+            main.tabs->setCurrentTabIndex (i);
+            snapshot (name);
+        } });
+
+    steps.push_back ({ "laco", [this, &state, shared]
+    {
+        main.tabs->setCurrentTabIndex (MainComponent::pianoRollTab);
+        state.showSession (false);
+        auto& lanes = main.arrangement->lanes;
+        (*shared)["clips"] = countClips();
+        check (countClips() >= 2, "o projeto de exemplo tem clipes (" + juce::String (countClips()) + ")");
+        // From empty space on the right to the top left: touches every clip
+        drag (lanes, { (float) lanes.getWidth() - 4.0f, (float) lanes.getHeight() - 4.0f }, { 2.0f, 2.0f });
+        check (state.getSelectedClips().size() == countClips(), "laco seleciona todos os clipes ("
+               + juce::String (state.getSelectedClips().size()) + " de " + juce::String (countClips()) + ")");
+        snapshot ("9-laco");
+    } });
+
+    steps.push_back ({ "copiar e colar", [this, &project, shared]
+    {
+        const int n = (int) (*shared)["clips"];
+        main.runCommand ("copy");
+        project.getTransport().setPosition (project.getEdit().tempoSequence.toTime (te::BeatPosition::fromBeats (64.0)));
+        main.runCommand ("paste");
+        check (countClips() == 2 * n, "Ctrl+V colou os clipes (" + juce::String (countClips()) + ")");
+        main.runCommand ("undo");
+        check (countClips() == n, "desfazer tira o que foi colado");
+    } });
+
+    steps.push_back ({ "duplicar", [this, shared]
+    {
+        const int n = (int) (*shared)["clips"];
+        main.runCommand ("selectAll");
+        main.runCommand ("duplicate");
+        check (countClips() == 2 * n, "Ctrl+A e Ctrl+D duplicam tudo");
+        main.runCommand ("undo");
+        check (countClips() == n, "desfazer a duplicacao");
+    } });
+
+    steps.push_back ({ "arrastar o grupo", [this, &state, beatOf, shared]
+    {
+        main.runCommand ("selectAll");
+        auto clips = allClips();
+        std::vector<double> before;
+        for (auto c : clips) before.push_back (beatOf (c));
+
+        auto& view = *main.arrangement;
+        auto first = clips.getFirst();
+        const int track = main.project.getTracks().indexOf (dynamic_cast<te::AudioTrack*> (first->getTrack()));
+        const float x = view.beatToX (beatOf (first) + 0.5);
+        const float y = (float) view.trackY (track) + 40.0f;
+        const float dx = (float) (4.0 * state.arrangePixelsPerBeat);
+        drag (view.lanes, { x, y }, { x + dx, y });
+
+        bool allMoved = true;
+        for (size_t i = 0; i < before.size(); ++i)
+            allMoved = allMoved && std::abs (beatOf (clips[(int) i]) - (before[i] + 4.0)) < 0.01;
+        check (allMoved, "arrastar um clipe leva o grupo todo 4 tempos para a direita");
+        main.runCommand ("undo");
+        check (std::abs (beatOf (clips.getFirst()) - before[0]) < 0.01, "desfazer volta o grupo");
+    } });
+
+    steps.push_back ({ "zoom para caber", [this]
+    {
+        main.runCommand ("zoomFit");
+        snapshot ("10-zoom-para-caber");
+    } });
+
+    steps.push_back ({ "notas no piano roll", [this, &state]
+    {
+        te::MidiClip* midi = nullptr;
+        for (auto c : allClips())
+            if (auto m = dynamic_cast<te::MidiClip*> (c); m != nullptr && m->getSequence().getNumNotes() > 0 && dynamic_cast<te::StepClip*> (c) == nullptr)
+                midi = m;
+        check (midi != nullptr, "achou um clipe MIDI com notas");
+        if (midi == nullptr) return;
+
+        state.selectClip (midi);
+        if (state.onClipOpened) state.onClipOpened (midi);
+        main.tabs->setCurrentTabIndex (MainComponent::pianoRollTab);
+    } });
+
+    steps.push_back ({ "editar notas", [this]
+    {
+        auto& roll = *main.pianoRoll;
+        auto midi = roll.getClip();
+        check (midi != nullptr && midi == main.state->getSelectedClip(), "o piano roll abriu o clipe");
+        if (midi == nullptr) return;
+        const int n = midi->getSequence().getNumNotes();
+        auto& grid = roll.grid;
+        grid.keyPressed (juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0));
+        check (roll.getSelection().size() == n, "Ctrl+A seleciona as " + juce::String (n) + " notas");
+        grid.keyPressed (juce::KeyPress ('d', juce::ModifierKeys::commandModifier, 0));
+        check (midi->getSequence().getNumNotes() == 2 * n, "Ctrl+D duplica as notas");
+        grid.keyPressed (juce::KeyPress (juce::KeyPress::upKey));
+        snapshot ("11-piano-roll-notas");
+        main.runCommand ("undo");
+        main.runCommand ("undo");
+        check (midi->getSequence().getNumNotes() == n, "desfazer volta as notas");
+    } });
+
+    steps.push_back ({ "renderizar em audio", [this, &state, &project]
+    {
+        te::MidiClip* midi = nullptr;
+        for (auto c : allClips())
+            if (auto m = dynamic_cast<te::MidiClip*> (c); m != nullptr && dynamic_cast<te::StepClip*> (c) == nullptr)
+                midi = m;
+        if (midi == nullptr) { check (false, "clipe MIDI para renderizar"); return; }
+        const int tracks = project.getTracks().size();
+        state.selectClip (midi);
+        main.runCommand ("bounce");
+        check (project.getTracks().size() == tracks + 1 && midi->isMuted(), "Ctrl+B pos o audio numa faixa nova");
+        snapshot ("12-renderizado");
+        main.runCommand ("undo");
+    } });
+
+    steps.push_back ({ "session view", [this, &state]
+    {
+        state.showSession (true);
+        snapshot ("13-session-view");
+        state.showSession (false);
+    } });
+
+    steps.push_back ({ "fim", [this] { finish(); } });
+}
+
+void UiSelfTest::timerCallback()
+{
+    if ((juce::Time::getCurrentTime() - started).inSeconds() > 180.0)
+    {
+        check (false, "o teste de interface passou de 3 minutos");
+        finish();
+        return;
+    }
+    if (next >= steps.size())
+        return;
+    auto& step = steps[next++];
+    std::cout << step.first << std::endl;
+    step.second();
+}
+
+void UiSelfTest::finish()
+{
+    stopTimer();
+    log << "\n" << (checks - failures) << "/" << checks << " verificacoes de interface passaram\n";
+    std::cout << (checks - failures) << "/" << checks << " verificacoes de interface passaram" << std::endl;
+    folder.getChildFile ("resultado.txt").replaceWithText (log);
+    main.project.clearRecoveryCopy();
+    juce::JUCEApplicationBase::getInstance()->setApplicationReturnValue (failures == 0 ? 0 : 1);
+    juce::JUCEApplicationBase::quit();
+}
+}

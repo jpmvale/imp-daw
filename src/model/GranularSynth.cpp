@@ -1,4 +1,5 @@
 #include "model/GranularSynth.h"
+#include "model/ProjectFiles.h"
 #include "model/InstrumentLibrary.h"
 
 namespace imp
@@ -181,8 +182,11 @@ void GranularSynth::loadFromState()
     const auto path = state.getProperty (ids::sound).toString();
     const auto id = state.getProperty (ids::source, "coral").toString();
     const int root = state.getProperty (ids::root, 60);
-    if (path.isNotEmpty() && juce::File::isAbsolutePath (path) && juce::File (path).existsAsFile())
-        loadSound (juce::File (path), root);
+    auto file = path.isNotEmpty() && juce::File::isAbsolutePath (path) ? juce::File (path) : juce::File();
+    if (file != juce::File() && ! file.existsAsFile())
+        file = ProjectFiles::findMoved (edit, file);   // the project was moved with its sounds
+    if (file.existsAsFile())
+        loadSound (file, root);
     else if (id.isNotEmpty())
         loadSource (id);
 }
