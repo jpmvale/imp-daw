@@ -16,6 +16,26 @@ endif()
 option(IMP_BUILD_TESTS "Build the headless test runner" ON)
 
 set(TE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/tracktion_engine)
+
+# Fixes Imp needs in Tracktion Engine, applied to the submodule's files here
+# (patches/README.md says what each one does). Already-applied patches are skipped.
+file(GLOB IMP_TE_PATCHES ${CMAKE_CURRENT_SOURCE_DIR}/patches/tracktion-*.patch)
+if (IMP_TE_PATCHES)
+    find_package(Git REQUIRED)
+    foreach(patch ${IMP_TE_PATCHES})
+        execute_process(COMMAND ${GIT_EXECUTABLE} apply --reverse --check --ignore-whitespace ${patch}
+                        WORKING_DIRECTORY ${TE_DIR} RESULT_VARIABLE notApplied OUTPUT_QUIET ERROR_QUIET)
+        if (notApplied)
+            execute_process(COMMAND ${GIT_EXECUTABLE} apply --ignore-whitespace ${patch}
+                            WORKING_DIRECTORY ${TE_DIR} RESULT_VARIABLE failed ERROR_VARIABLE err)
+            if (failed)
+                message(FATAL_ERROR "Could not apply ${patch} to Tracktion Engine (was the submodule updated?):\n${err}")
+            endif()
+            message(STATUS "Tracktion Engine: applied ${patch}")
+        endif()
+    endforeach()
+endif()
+
 add_subdirectory(${TE_DIR}/modules/juce ${CMAKE_BINARY_DIR}/juce)
 add_subdirectory(${TE_DIR}/modules ${CMAKE_BINARY_DIR}/tracktion)
 
@@ -111,6 +131,9 @@ set(CORE_SOURCES
     src/model/DrumPads.cpp
     src/model/Grooves.cpp
     src/model/MidiTools.cpp
+    src/model/ClipEnvelopes.cpp
+    src/model/AudioWarp.cpp
+    src/model/Spectrum.cpp
     src/model/Patterns.cpp
     src/model/ClipEdit.cpp
     src/model/Takes.cpp
@@ -158,6 +181,8 @@ set(UI_SOURCES
     src/ui/WelcomeScreen.cpp
     src/ui/PitchEditorView.cpp
     src/ui/MasterView.cpp
+    src/ui/SpectrumView.cpp
+    src/ui/WarpView.cpp
     src/ui/TransportBar.cpp
     src/ui/ArrangementView.cpp
     src/ui/SessionView.cpp

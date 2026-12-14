@@ -1,0 +1,138 @@
+diff --git a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
+index 1993f02..f6deca2 100644
+--- a/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
++++ b/modules/tracktion_engine/playback/graph/tracktion_WaveNode.cpp
+@@ -605,12 +605,8 @@ public:
+         inputFifo.setSize (numChannels, timeStretcher.getMaxFramesNeeded() + 1);
+         outputFifo.setSize (numChannels, timeStretcher.getMaxFramesNeeded() + 1);
+ 
+-        source->setPosition (getReadPosition());
+-        timeStretcher.reset();
+-        setSpeedAndPitch (playbackSpeedRatio, semitonesShift);
+-        inputFifo.reset();
+-        outputFifo.reset();
+-        primeStretcher();
++        // Primed on the first read, once the speed that the playback asks for is known
++        needsPrime = true;
+     }
+ 
+     SampleCount getPosition() override
+@@ -624,13 +620,7 @@ public:
+             return;
+ 
+         readPosition = (double) t;
+-
+-        source->setPosition (t);
+-        timeStretcher.reset();
+-        setSpeedAndPitch (playbackSpeedRatio, semitonesShift);
+-        inputFifo.reset();
+-        outputFifo.reset();
+-        primeStretcher();
++        needsPrime = true;
+     }
+ 
+     void setPosition (TimePosition t) override
+@@ -674,6 +664,17 @@ public:
+         assert (numChannels == (int) destBuffer.getNumChannels());
+         const auto numFramesToDo = destBuffer.getNumFrames();
+ 
++        if (needsPrime)
++        {
++            needsPrime = false;
++            source->setPosition (getReadPosition());
++            timeStretcher.reset();
++            setSpeedAndPitch (playbackSpeedRatio, semitonesShift);
++            inputFifo.reset();
++            outputFifo.reset();
++            primeStretcher();
++        }
++
+         for (;;)
+         {
+             // If there are enough output samples in the fifo, read them out
+@@ -699,6 +700,7 @@ public:
+     TimeStretcher timeStretcher;
+     AudioFifo inputFifo { numChannels, chunkSize }, outputFifo { numChannels, chunkSize };
+     double playbackSpeedRatio = 1.0, semitonesShift = 0.0, readPosition = 0.0;
++    bool needsPrime = true;
+ 
+     SampleCount getReadPosition() const
+     {
+@@ -735,6 +737,9 @@ public:
+     // to handle the stretcher's startup latency locally
+     void primeStretcher()
+     {
++        // The latency depends on the speed for some stretchers
++        latencySamples = timeStretcher.getLatencySamples();
++
+         if (latencySamples <= 0)
+             return;
+ 
+@@ -743,10 +748,11 @@ public:
+         const auto backupPos = std::max (SampleCount (0), position - latencySamples);
+         source->setPosition (backupPos);
+ 
+-        // The stretcher's output lags its input by latencySamples so to line the next
+-        // output frame up with readPosition, the frames between backupPos and
+-        // readPosition have to be discarded as well as the latency region itself
+-        const auto numToDiscard = static_cast<int> (position - backupPos) + latencySamples;
++        // The stretcher's output lags its input by latencySamples (source frames) so to
++        // line the next output frame up with readPosition, the frames between backupPos
++        // and readPosition have to be discarded as well as the latency region itself.
++        // Both are source frames: each output frame reads playbackSpeedRatio of them.
++        const auto numToDiscard = juce::roundToInt (static_cast<double> (position - backupPos + latencySamples) / playbackSpeedRatio);
+         int outputDiscarded = 0;
+ 
+         while (outputDiscarded < numToDiscard)
+diff --git a/modules/tracktion_engine/timestretch/tracktion_TimeStretch.cpp b/modules/tracktion_engine/timestretch/tracktion_TimeStretch.cpp
+index 26fd3d1..9364339 100644
+--- a/modules/tracktion_engine/timestretch/tracktion_TimeStretch.cpp
++++ b/modules/tracktion_engine/timestretch/tracktion_TimeStretch.cpp
+@@ -925,6 +925,7 @@ struct SignalsmithStretcher  : public TimeStretcher::Stretcher
+     {
+         stretch.reset();
+         hasDoneFinalBlock = false;
++        inputCarry = 0.5;
+     }
+ 
+     bool setSpeedAndPitch (float speedRatio_, float semitonesUp) override
+@@ -936,7 +937,10 @@ struct SignalsmithStretcher  : public TimeStretcher::Stretcher
+ 
+     int getFramesNeeded() const override
+     {
+-        return juce::roundToInt (samplesPerOutputBuffer / speedRatio);
++        // Carries the fraction left over from the previous block so the input is read at
++        // exactly the speed asked for: rounding every block on its own made audio that
++        // follows the tempo drift away from the beat (~1.5 ms per second at 100/120 BPM)
++        return (int) std::floor (samplesPerOutputBuffer / (double) speedRatio + inputCarry);
+     }
+ 
+     int getMaxFramesNeeded() const override
+@@ -947,6 +951,7 @@ struct SignalsmithStretcher  : public TimeStretcher::Stretcher
+     int processData (const float* const* inChannels, int numSamples, float* const* outChannels) override
+     {
+         CRASH_TRACER
++        inputCarry = juce::jlimit (0.0, 0.999999, inputCarry + samplesPerOutputBuffer / (double) speedRatio - numSamples);
+         stretch.process (inChannels, numSamples, outChannels, samplesPerOutputBuffer);
+         return samplesPerOutputBuffer;
+     }
+@@ -963,7 +968,10 @@ struct SignalsmithStretcher  : public TimeStretcher::Stretcher
+ 
+     int getLatencySamples() const override
+     {
+-        return stretch.inputLatency() + stretch.outputLatency();
++        // In source frames at the current speed: the output latency is counted in output
++        // frames, each of which reads 1 / speedRatio source frames
++        // (the same sum as SignalsmithStretch::outputSeekLength)
++        return stretch.inputLatency() + juce::roundToInt (stretch.outputLatency() / speedRatio);
+     }
+ 
+ private:
+@@ -971,6 +979,7 @@ private:
+     int numChannels = 0;
+     const int samplesPerOutputBuffer;
+     float speedRatio = 1.0f;
++    double inputCarry = 0.5;
+     bool hasDoneFinalBlock = false;
+ 
+     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SignalsmithStretcher)

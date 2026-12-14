@@ -1,4 +1,5 @@
 #include "ui/MasterView.h"
+#include "ui/SpectrumView.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Mastering.h"
@@ -151,38 +152,10 @@ void MasterView::timerCallback()
 
 void MasterView::updateSpectrum (int numNew)
 {
-    const bool playing = state.edit().getTransport().isPlaying();
-
     if (numNew > 0)
-    {
-        for (int i = 0; i < numNew; ++i)
-        {
-            ring[(size_t) ringPos] = incoming[(size_t) i];
-            ringPos = (ringPos + 1) % fftSize;
-        }
-
-        for (int i = 0; i < fftSize; ++i)
-            fftData[(size_t) i] = ring[(size_t) ((ringPos + i) % fftSize)];
-        std::fill (fftData.begin() + fftSize, fftData.end(), 0.0f);
-        window.multiplyWithWindowingTable (fftData.data(), (size_t) fftSize);
-        fft.performFrequencyOnlyForwardTransform (fftData.data());
-
-        // A sine at full scale reads 0 dB; tilted by 3 dB per octave around 1 kHz so a balanced mix looks flat
-        const float scale = 4.0f / (float) fftSize;
-        for (int k = 1; k < fftSize / 2; ++k)
-        {
-            const float hz = (float) (k * sampleRate / fftSize);
-            const float db = juce::Decibels::gainToDecibels (fftData[(size_t) k] * scale, -120.0f)
-                             + 3.0f * std::log2 (std::max (hz, 1.0f) / 1000.0f);
-            auto& s = spectrum[(size_t) k];
-            s = db > s ? db : s + (db - s) * 0.25f;
-        }
-    }
-    else if (! playing)
-    {
-        for (auto& s : spectrum)
-            s = std::max (-120.0f, s - 2.0f);
-    }
+        analyser.push (incoming.data(), numNew, sampleRate);
+    else if (! state.edit().getTransport().isPlaying())
+        analyser.decay();
 }
 
 juce::Rectangle<int> MasterView::readoutArea() const
@@ -291,52 +264,9 @@ void MasterView::paintSpectrum (juce::Graphics& g, juce::Rectangle<int> area)
     g.fillRoundedRectangle (area.toFloat(), 4.0f);
     auto plot = area.reduced (8).withTrimmedBottom (14).toFloat();
 
-    const float minHz = 20.0f, maxHz = 20000.0f, topDb = 0.0f, bottomDb = -90.0f;
-    auto xOf = [&] (float hz) { return plot.getX() + plot.getWidth() * std::log (hz / minHz) / std::log (maxHz / minHz); };
-    auto yOf = [&] (float db) { return plot.getY() + plot.getHeight() * juce::jlimit (0.0f, 1.0f, (topDb - db) / (topDb - bottomDb)); };
-
-    g.setFont (juce::FontOptions (11.0f));
-    for (float hz : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
-    {
-        const float x = xOf (hz);
-        g.setColour (Colours::gridWeak);
-        g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
-        g.setColour (Colours::textDim);
-        g.drawText (hz >= 1000.0f ? juce::String ((int) (hz / 1000.0f)) + "k" : juce::String ((int) hz),
-                    juce::Rectangle<float> (x - 20.0f, plot.getBottom() + 1.0f, 40.0f, 13.0f), juce::Justification::centred);
-    }
-    for (float db = -15.0f; db > bottomDb; db -= 15.0f)
-    {
-        g.setColour (Colours::gridWeak);
-        g.drawHorizontalLine ((int) yOf (db), plot.getX(), plot.getRight());
-    }
-
-    // One point per pixel column: the loudest bin under it
-    juce::Path path, line;
-    const int bins = fftSize / 2;
-    bool started = false;
-    for (int px = 0; px <= (int) plot.getWidth(); px += 2)
-    {
-        const float hz = minHz * std::pow (maxHz / minHz, (float) px / plot.getWidth());
-        int k0 = (int) std::floor (hz * 0.944f * fftSize / sampleRate), k1 = (int) std::ceil (hz * 1.059f * fftSize / sampleRate);
-        k0 = juce::jlimit (1, bins - 1, k0);
-        k1 = juce::jlimit (k0, bins - 1, k1);
-        double power = 0.0;
-        for (int k = k0; k <= k1; ++k)
-            power += std::pow (10.0, spectrum[(size_t) k] / 10.0);
-        const float db = (float) (10.0 * std::log10 (std::max (1.0e-12, power / (k1 - k0 + 1))));
-        const float x = plot.getX() + (float) px, y = yOf (db);
-        if (! started) { path.startNewSubPath (x, plot.getBottom()); line.startNewSubPath (x, y); started = true; }
-        path.lineTo (x, y);
-        line.lineTo (x, y);
-    }
-    path.lineTo (plot.getRight(), plot.getBottom());
-    path.closeSubPath();
-
-    g.setColour (Colours::accentBlue.withAlpha (0.25f));
-    g.fillPath (path);
-    g.setColour (Colours::accentBlue);
-    g.strokePath (line, juce::PathStrokeType (1.4f));
+    SpectrumDraw::Range range;
+    SpectrumDraw::paintGrid (g, plot, range);
+    SpectrumDraw::paintCurve (g, plot, analyser, range, Colours::accentBlue);
 
     g.setColour (Colours::textDim);
     g.drawText ("Espectro do master"_u, area.reduced (10, 6), juce::Justification::topRight);

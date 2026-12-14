@@ -19,6 +19,20 @@
 - Botão **Ferramentas**, nas notas selecionadas (ou em todas): **humanizar** (leve, médio, forte), **velocity aleatória**, **strum** para cima e para baixo, **flam**, **picotar** cada nota em 2, 3, 4 ou 8, **arpejar acordes**, **de trás para frente**, **espelhar** a melodia, **legato** e **variação**.
 - **Gerar ideias**: ritmos euclidianos (tresillo, cinquillo, bossa e outros) na nota escolhida e **melodias na escala** da música, calmas, médias ou agitadas. Cada clique dá uma ideia nova; Cmd/Ctrl + Z volta.
 
+### Áudio no tempo
+- **Loops e áudios que seguem o andamento ficam no tempo**: quando o BPM da música era diferente do BPM do áudio, o som saía adiantado ou atrasado (até 90 ms na metade da velocidade, dependendo de onde se apertava o Play) e ainda escorregava cerca de 1,5 ms a cada segundo. Agora fica a menos de 3 ms da grade, do começo ao fim da música.
+- **Marcadores de warp** (aba Áudio, botão **Warp**): o áudio aparece sobre a grade de tempos com um marcador no começo e no fim. Duplo clique cria um marcador naquele momento do som; arraste-o para outro tempo e o áudio entre os marcadores estica ou encolhe para acompanhar, sem cortes. Duplo clique (ou botão direito) num marcador tira o marcador. Os marcadores grudam na grade de 1/16 (Alt solta).
+- **Warp na grade**: põe um marcador em cada batida do áudio e puxa para a grade de 1/4, 1/8 ou 1/16, inteiro ou só metade do caminho, para acertar o ritmo de uma gravação sem picotar. **Desfazer warp** volta ao original. Com warp, o áudio continua acompanhando as mudanças de BPM.
+- **Inverter um clipe não trava mais o app**: inverter e desinverter (ou apagar o clipe) logo em seguida, enquanto a cópia invertida ainda era gerada, às vezes fechava o Imp.
+
+### Envelopes de clipe
+- **Movimentos que moram dentro do clipe**: volume, pan ou qualquer botão dos efeitos da faixa, desenhados no clipe. Eles andam, copiam e repetem junto com o clipe (diferente da automação da faixa, que fica presa na linha do tempo).
+- No **piano roll**, escolha o envelope na lista da faixa de baixo (seção "Envelope do clipe"); na aba **Áudio**, na faixa de envelope embaixo da forma de onda. Desenhe com o mouse; botão direito apaga. Os envelopes em uso aparecem com ● na lista.
+
+### Espectro
+- **Analisador de espectro** (+ Efeito): mostra as frequências da faixa naquele ponto da cadeia. **Comparar com** põe por cima o espectro de outra faixa que também tenha um analisador, para ver onde dois sons brigam (bumbo e baixo, voz e violão).
+- **Espectro atrás da curva do equalizador**: o botão **Espectro** no gráfico do EQ põe um analisador logo depois dele e mostra o som que sai do EQ enquanto você mexe nos pontos.
+
 ### Web
 - No **Imp LITE** os sons do kit também tocam inteiros e os chimbais se cortam, como no app.
 

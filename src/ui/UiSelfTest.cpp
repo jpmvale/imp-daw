@@ -1,6 +1,14 @@
 #include "ui/UiSelfTest.h"
 #include "model/ClipOps.h"
 #include "model/MidiEdit.h"
+#include "model/ClipEnvelopes.h"
+#include "model/AudioWarp.h"
+#include "model/AudioClips.h"
+#include "model/Spectrum.h"
+#include "model/Exporter.h"
+#include "ui/DeviceChainView.h"
+#include "ui/AudioClipEditor.h"
+#include "ui/WarpView.h"
 
 namespace imp
 {
@@ -205,6 +213,152 @@ void UiSelfTest::build()
         state.showSession (true);
         snapshot ("13-session-view");
         state.showSession (false);
+    } });
+
+    auto findMidi = [this]() -> te::MidiClip*
+    {
+        te::MidiClip* midi = nullptr;
+        for (auto c : allClips())
+            if (auto m = dynamic_cast<te::MidiClip*> (c); m != nullptr && m->getSequence().getNumNotes() > 0 && dynamic_cast<te::StepClip*> (c) == nullptr)
+                midi = m;
+        return midi;
+    };
+
+    steps.push_back ({ "abrir o clipe para o envelope", [this, &state, findMidi]
+    {
+        auto midi = findMidi();
+        check (midi != nullptr, "clipe MIDI para o envelope");
+        if (midi == nullptr) return;
+        state.selectClip (midi);
+        if (state.onClipOpened) state.onClipOpened (midi);
+        main.tabs->setCurrentTabIndex (MainComponent::pianoRollTab);
+        waitBeforeNextStep ([this, midi] { return main.pianoRoll->getClip() == midi; }, 25);
+    } });
+
+    steps.push_back ({ "envelope do clipe no piano roll", [this]
+    {
+        auto& roll = *main.pianoRoll;
+        auto midi = roll.getClip();
+        if (midi == nullptr) { check (false, "o piano roll abriu o clipe do envelope"); return; }
+        roll.refreshLaneBox();
+        roll.laneBox.setSelectedId (1000, juce::sendNotificationSync);   // the first envelope: the track volume
+        auto param = roll.getEnvelopeParam();
+        check (param != nullptr, "a faixa de baixo mostra um envelope do clipe");
+        if (param == nullptr) return;
+        auto& grid = roll.grid;
+        const float laneTop = (float) grid.getHeight() - PianoRoll::velocityHeight;
+        const float x1 = std::max (4.0f, roll.beatToX (0.0)), x2 = std::min ((float) grid.getWidth() - 4.0f, roll.beatToX (roll.clipLengthBeats()));
+        drag (grid, { x1, laneTop + PianoRoll::velocityHeight - 10.0f }, { x2, laneTop + 12.0f });
+        check (ClipEnvelopes::has (*midi, *param), "desenhar no piano roll cria o envelope");
+        snapshot ("14-envelope-piano-roll");
+        main.runCommand ("undo");
+        check (! ClipEnvelopes::has (*midi, *param), "desfazer tira o envelope");
+        roll.laneBox.setSelectedId (1, juce::sendNotificationSync);
+    } });
+
+    steps.push_back ({ "espectro da faixa", [this, &state, &project, findMidi]
+    {
+        auto midi = findMidi();
+        auto track = midi != nullptr ? dynamic_cast<te::AudioTrack*> (midi->getTrack()) : nullptr;
+        if (track == nullptr) { check (false, "faixa para o espectro"); return; }
+        state.selectTrack (track);
+        project.getEdit().getUndoManager().beginNewTransaction();
+        auto eq = project.addEffect (*track, te::EqualiserPlugin::xmlTypeName);
+        auto tap = eq != nullptr ? Spectrum::addAfter (*eq) : nullptr;
+        check (tap != nullptr, "analisador logo depois do EQ");
+        for (auto t : project.getTracks())
+            if (t != track && isMidiTrack (*t))
+            {
+                if (auto other = dynamic_cast<SpectrumPlugin*> (project.addEffect (*t, SpectrumPlugin::xmlTypeName)); other != nullptr && tap != nullptr)
+                    tap->compareTrack = t->itemID.toString();
+                break;
+            }
+        project.getEdit().getUndoManager().beginNewTransaction();
+        main.tabs->setCurrentTabIndex (MainComponent::devicesTab);
+
+        // The song once through, offline, so the analysers have something to show without a sound card
+        juce::AudioBuffer<float> buffer;
+        double sampleRate = 44100.0;
+        Export::renderToBuffer (project, false, false, buffer, sampleRate);
+        check (tap != nullptr && tap->getWriteCount() > 0, "o analisador recebeu o som");
+    } });
+
+    steps.push_back ({ "espectro na tela", [this]
+    {
+        if (auto chain = dynamic_cast<DeviceChainView*> (main.tabs->getTabContentComponent (MainComponent::devicesTab)))
+        {
+            chain->rebuild();
+            for (auto card : chain->cards)
+                if (dynamic_cast<te::EqualiserPlugin*> (card->plugin.get()) != nullptr)
+                    chain->viewport.setViewPosition (std::max (0, card->getX() - 8), 0);
+        }
+        snapshot ("15-espectro");
+        main.runCommand ("undo");
+    } });
+
+    steps.push_back ({ "audio para o warp", [this, &state, &project, shared]
+    {
+        // Four clicks slightly off the beat at 120 BPM
+        auto wav = folder.getChildFile ("warp-teste.wav");
+        {
+            juce::WavAudioFormat format;
+            wav.deleteFile();
+            std::unique_ptr<juce::OutputStream> out (wav.createOutputStream().release());
+            auto writer = format.createWriterFor (out, juce::AudioFormatWriterOptions().withSampleRate (44100.0).withNumChannels (1).withBitsPerSample (16));
+            juce::AudioBuffer<float> buf (1, 44100 * 2);
+            buf.clear();
+            for (double h : { 0.0, 0.53, 1.04, 1.47 })
+                for (int i = 0; i < 1323; ++i)
+                    buf.setSample (0, (int) (h * 44100.0) + i, (float) (0.8 * std::sin (juce::MathConstants<double>::twoPi * 1000.0 * i / 44100.0) * (1.0 - i / 1323.0)));
+            if (writer != nullptr) writer->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+        }
+        auto track = project.addAudioTrack ("Warp");
+        auto clip = track != nullptr ? project.importAudio (*track, wav, te::TimePosition()) : nullptr;
+        check (clip != nullptr, "clipe de audio para o warp");
+        if (clip == nullptr) return;
+        AudioClips::setFollowTempo (*clip, false);
+        (*shared)["warpClip"] = (double) clip->itemID.getRawID();
+        state.selectClip (clip);
+        main.tabs->setCurrentTabIndex (MainComponent::audioTab);
+        auto editor = dynamic_cast<AudioClipEditor*> (main.tabs->getTabContentComponent (MainComponent::audioTab));
+        waitBeforeNextStep ([editor, clip] { return editor != nullptr && editor->clip.get() == clip; }, 25);
+    } });
+
+    steps.push_back ({ "marcadores de warp", [this]
+    {
+        auto editor = dynamic_cast<AudioClipEditor*> (main.tabs->getTabContentComponent (MainComponent::audioTab));
+        auto clip = editor != nullptr ? editor->clip : nullptr;
+        check (clip != nullptr, "a aba Audio abriu o clipe");
+        if (clip == nullptr) return;
+        editor->setWarpMode (true);
+        auto& warp = *editor->warpView;
+        check (warp.isVisible() && warp.markers.size() == 2, "modo warp com os marcadores do inicio e do fim");
+
+        // A marker on the second click (source 0.53 s = beat 1.06), dragged onto beat 1
+        const float at = warp.xForBeat (1.06);
+        warp.mouseDoubleClick (mouse (warp, { at, 40.0f }, { at, 40.0f }, {}, false));
+        check (warp.markers.size() == 3, "duplo clique cria um marcador");
+        drag (warp, { at, 30.0f }, { warp.xForBeat (1.0), 30.0f });
+        check (AudioWarp::isWarped (*clip) && AudioWarp::getMarkers (*clip).size() == 3, "arrastar o marcador faz o warp");
+        // The original's waveform loads in the background
+        waitBeforeNextStep ([editor] { return editor->warpView->thumbnail != nullptr && editor->warpView->thumbnail->isFullyLoaded(); }, 10);
+    } });
+
+    steps.push_back ({ "tela do warp", [this] { snapshot ("16-warp"); } });
+
+    steps.push_back ({ "envelope do clipe de audio", [this]
+    {
+        auto editor = dynamic_cast<AudioClipEditor*> (main.tabs->getTabContentComponent (MainComponent::audioTab));
+        auto clip = editor != nullptr ? editor->clip : nullptr;
+        if (clip == nullptr) { check (false, "clipe de audio"); return; }
+        editor->setWarpMode (false);
+        editor->envelopeBox.setSelectedId (1000, juce::sendNotificationSync);
+        auto lane = editor->envelopeArea();
+        check (editor->envelopeParam != nullptr && ! lane.isEmpty(), "faixa de envelope embaixo da forma de onda");
+        if (editor->envelopeParam == nullptr || lane.isEmpty()) return;
+        drag (*editor, { (float) lane.getX() + 20.0f, (float) lane.getBottom() - 8.0f }, { (float) lane.getRight() - 40.0f, (float) lane.getY() + 10.0f });
+        check (ClipEnvelopes::has (*clip, *editor->envelopeParam), "desenhar cria o envelope do clipe de audio");
+        snapshot ("17-envelope-audio");
     } });
 
     steps.push_back ({ "fim", [this] { finish(); } });

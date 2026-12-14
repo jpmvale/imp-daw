@@ -14,6 +14,7 @@
 #include "model/ImpEffects.h"
 #include "model/VocalEffects.h"
 #include "model/Loudness.h"
+#include "model/Spectrum.h"
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
 #include "model/Timeline.h"
@@ -73,6 +74,7 @@ const std::vector<EffectType>& getBuiltInEffects()
         { "Filtro",          te::LowPassPlugin::xmlTypeName },
         { "Pitch shift",     te::PitchShiftPlugin::xmlTypeName },
         { "Limiter",         LimiterPlugin::xmlTypeName },
+        { "Analisador de espectro", SpectrumPlugin::xmlTypeName },
         { "De-esser (voz)",  DeEsserPlugin::xmlTypeName },
         { "Noise gate",      GatePlugin::xmlTypeName },
         { "Afinador (voz)",  VocalTunerPlugin::xmlTypeName },

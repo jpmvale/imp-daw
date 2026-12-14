@@ -5,6 +5,8 @@
 
 namespace imp
 {
+    class WarpView;
+
     /** Settings for the selected audio clip: follow the project tempo (time-stretch),
         source BPM, transpose, gain, fades, loop, reverse and stretch quality. */
     class AudioClipEditor : public juce::Component,
@@ -48,9 +50,30 @@ namespace imp
         void mouseDrag (const juce::MouseEvent&) override;
         void mouseUp (const juce::MouseEvent&) override;
 
+        // Warp markers: the waveform becomes the marker editor
+        std::unique_ptr<WarpView> warpView;
+        juce::TextButton warpButton { "Warp" }, warpGridButton { "Warp na grade" }, warpRevertButton { "Desfazer warp" };
+        bool warpMode = false;
+        void setWarpMode (bool);
+
+        // Clip envelope lane under the waveform
+        juce::ComboBox envelopeBox;
+        juce::Array<te::AutomatableParameter::Ptr> envelopeTargets;
+        te::AutomatableParameter::Ptr envelopeParam;
+        double lastEnvBeat = 0.0;
+        float lastEnvValue = 0.0f;
+        bool drawingEnvelope = false, erasingEnvelope = false;
+        void refreshEnvelopeBox();
+        juce::Rectangle<int> envelopeArea() const;
+        double beatAtSource (double sourceSeconds) const;
+        double sourceAtBeat (double beat) const;
+        void paintEnvelope (juce::Graphics&);
+        void drawEnvelopeTo (const juce::MouseEvent&);
+
         void setClip (te::WaveAudioClip*);
         void refresh();
         void changeListenerCallback (juce::ChangeBroadcaster*) override;
         juce::Rectangle<int> waveformArea() const;
+        friend class UiSelfTest;
     };
 }

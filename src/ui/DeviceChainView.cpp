@@ -16,6 +16,8 @@
 #include "ui/BrowserPanel.h"
 #include "model/WavetableSynth.h"
 #include "model/GranularSynth.h"
+#include "model/Spectrum.h"
+#include "ui/SpectrumView.h"
 
 namespace imp
 {
@@ -172,6 +174,12 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
         addAndMakeVisible (*eqGraph);
     }
 
+    if (auto analyser = dynamic_cast<SpectrumPlugin*> (&p))
+    {
+        spectrumView = std::make_unique<SpectrumCard> (state, *analyser);
+        addAndMakeVisible (*spectrumView);
+    }
+
     auto tuner = dynamic_cast<VocalTunerPlugin*> (&p);
     if (tuner != nullptr)
         addTunerControls (*tuner);
@@ -232,6 +240,8 @@ int PluginCard::getPreferredWidth() const
     const int cols = (knobs.size() + rows - 1) / std::max (1, rows);
     const int extra = dynamic_cast<VocalTunerPlugin*> (plugin.get()) != nullptr ? 190
                     : waveform != nullptr ? 110 + 280 : 0;
+    if (spectrumView != nullptr)
+        return spectrumW + 12;
     return std::max (combos.isEmpty() ? 250 : std::max (combos.size(), 2) * 118 + 16 + extra,
                      cols * knobW + 16 + (eqGraph != nullptr ? eqGraphW + 8 : 0));
 }
@@ -375,12 +385,43 @@ namespace
 
     /** The equaliser's response: four draggable points (low shelf, two bells, high shelf).
         Drag to change frequency and gain, scroll to change the width (Q), double-click to flatten. */
-    class EqGraph : public juce::Component, public juce::SettableTooltipClient
+    class EqGraph : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
     {
     public:
         EqGraph (te::EqualiserPlugin& e, juce::UndoManager& u) : eq (&e), um (u)
         {
             setTooltip ("Arraste os pontos; role para a largura (Q); duplo clique zera"_u);
+
+            // The spectrum of what comes out of the EQ, from an analyser right after it
+            spectrumButton.setClickingTogglesState (true);
+            spectrumButton.setTooltip ("Mostrar o espectro da faixa atrás da curva (põe um analisador logo depois do EQ)"_u);
+            spectrumButton.setToggleState (Spectrum::getAfter (e) != nullptr, juce::dontSendNotification);
+            spectrumButton.onClick = [this]
+            {
+                um.beginNewTransaction();
+                if (auto existing = Spectrum::getAfter (*eq))
+                    existing->deleteFromParent();
+                else
+                    Spectrum::addAfter (*eq);
+            };
+            addAndMakeVisible (spectrumButton);
+            startTimerHz (30);
+        }
+
+        void resized() override
+        {
+            spectrumButton.setBounds (4, 4, 62, 18);
+        }
+
+        void timerCallback() override
+        {
+            auto tap = Spectrum::getAfter (*eq);
+            spectrumButton.setToggleState (tap != nullptr, juce::dontSendNotification);
+            if (tap == nullptr || ! isShowing())
+                return;
+            if (! analyser.pull (*tap) && ! eq->edit.getTransport().isPlaying())
+                analyser.decay();
+            repaint();
         }
 
         struct Band { te::AutomatableParameter* freq; te::AutomatableParameter* gain; te::AutomatableParameter* q; };
@@ -453,6 +494,15 @@ namespace
                 g.drawHorizontalLine ((int) yFor (db), 0.0f, r.getRight());
                 g.setColour (Colours::textDim);
                 g.drawText ((db > 0 ? "+" : "") + juce::String ((int) db), 2, (int) yFor (db) - 12, 30, 12, juce::Justification::left);
+            }
+
+            if (Spectrum::getAfter (*eq) != nullptr)
+            {
+                SpectrumDraw::Range range;
+                range.minHz = 20.0f;
+                range.topDb = 0.0f;
+                range.bottomDb = -96.0f;
+                SpectrumDraw::paintCurve (g, r.withTrimmedBottom (12.0f), analyser, range, Colours::accentBlue.withAlpha (0.55f), 0.14f, 1.0f);
             }
 
             const auto bands = getBands();
@@ -581,6 +631,8 @@ namespace
         te::Plugin::Ptr eq;
         juce::UndoManager& um;
         int dragging = -1, hovered = -1;
+        juce::TextButton spectrumButton { "Espectro" };
+        Spectrum::Analyser analyser;
     };
 }
 
@@ -1186,6 +1238,12 @@ void PluginCard::resized()
     if (rackPanel != nullptr)
     {
         rackPanel->setBounds (r);
+        return;
+    }
+
+    if (spectrumView != nullptr)
+    {
+        spectrumView->setBounds (r.withHeight (std::min (r.getHeight(), 2 * knobH)));
         return;
     }
 

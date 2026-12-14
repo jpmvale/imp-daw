@@ -1,6 +1,7 @@
 #include "ui/PianoRoll.h"
 #include "model/Patterns.h"
 #include "model/MidiTools.h"
+#include "model/ClipEnvelopes.h"
 #include "ui/GrooveMenu.h"
 #include "model/MidiEdit.h"
 #include "model/Timeline.h"
@@ -183,7 +184,9 @@ void NoteGrid::paint (juce::Graphics& g)
     g.fillRect (lane);
     g.setColour (Colours::outline);
     g.drawHorizontalLine ((int) gridH, 0.0f, (float) getWidth());
-    if (PianoRoll::isExpressionLane (roll.laneType))
+    if (PianoRoll::isEnvelopeLane (roll.laneType))
+        paintEnvelopeLane (g, *clip, lane, colour);
+    else if (PianoRoll::isExpressionLane (roll.laneType))
         paintExpressionLane (g, *clip, lane, colour);
     else if (roll.laneType != MidiEdit::velocityLane)
         paintControllerLane (g, *clip, lane, colour);
@@ -220,6 +223,56 @@ void NoteGrid::paint (juce::Graphics& g)
         g.setColour (Colours::playhead.withAlpha (0.8f));
         g.drawVerticalLine ((int) ph, 0.0f, (float) getHeight());
     }
+}
+
+float NoteGrid::laneYToEnvelope (float y) const
+{
+    const float laneTop = (float) getHeight() - PianoRoll::velocityHeight;
+    return juce::jlimit (0.0f, 1.0f, 1.0f - (y - laneTop - 6.0f) / (PianoRoll::velocityHeight - 12.0f));
+}
+
+void NoteGrid::paintEnvelopeLane (juce::Graphics& g, te::MidiClip& clip, juce::Rectangle<float> lane, juce::Colour)
+{
+    auto param = roll.getEnvelopeParam();
+    if (param == nullptr)
+        return;
+    auto area = lane.reduced (0.0f, 6.0f);
+    auto valueToY = [&] (float v) { return area.getBottom() - area.getHeight() * v; };
+    const double endBeat = roll.clipLengthBeats();
+    const bool has = ClipEnvelopes::has (clip, *param);
+    const auto colour = has ? Colours::modulation : Colours::textDim;
+
+    // The value over the clip (the parameter's own value, flat, until something is drawn)
+    juce::Path p;
+    const float x0 = std::max (0.0f, roll.beatToX (0.0)), x1 = std::min ((float) getWidth(), roll.beatToX (endBeat));
+    bool started = false;
+    for (float x = x0; x <= x1; x += 3.0f)
+    {
+        const float y = valueToY (ClipEnvelopes::getValueAt (clip, *param, roll.xToBeat (x)));
+        if (! started) { p.startNewSubPath (x, y); started = true; } else p.lineTo (x, y);
+    }
+    juce::Path fill (p);
+    fill.lineTo (x1, area.getBottom());
+    fill.lineTo (x0, area.getBottom());
+    fill.closeSubPath();
+    g.setColour (colour.withAlpha (0.18f));
+    g.fillPath (fill);
+    g.setColour (colour);
+    g.strokePath (p, juce::PathStrokeType (1.5f));
+
+    const auto points = ClipEnvelopes::getPoints (clip, *param);
+    if (points.size() < 64)
+        for (auto& pt : points)
+            g.fillEllipse (roll.beatToX (pt.first) - 2.5f, valueToY (pt.second) - 2.5f, 5.0f, 5.0f);
+
+    juce::String label = ("Envelope: "_u) + ClipEnvelopes::getName (*param);
+    if (hoverValue >= 0)
+        label << "  " << param->valueToString (param->valueRange.convertFrom0to1 (hoverValue / 1000.0f));
+    else if (! has)
+        label << juce::String::fromUTF8 ("  (desenhe com o mouse; botão direito apaga)");
+    g.setColour (Colours::textDim);
+    g.setFont (juce::FontOptions (10.0f));
+    g.drawText (label, lane.reduced (4, 2).toNearestInt(), juce::Justification::topLeft);
 }
 
 void NoteGrid::paintControllerLane (juce::Graphics& g, te::MidiClip& clip, juce::Rectangle<float> lane, juce::Colour colour)
@@ -397,6 +450,13 @@ void NoteGrid::preview (int pitch, int velocity)
 void NoteGrid::mouseMove (const juce::MouseEvent& e)
 {
     const float laneTop = (float) getHeight() - PianoRoll::velocityHeight;
+    if (PianoRoll::isEnvelopeLane (roll.laneType) && e.position.y >= laneTop)
+    {
+        hoverValue = juce::roundToInt (laneYToEnvelope (e.position.y) * 1000.0f);
+        setMouseCursor (juce::MouseCursor::CrosshairCursor);
+        repaint();
+        return;
+    }
     if (PianoRoll::isExpressionLane (roll.laneType) && e.position.y >= laneTop)
     {
         hoverValue = (int) e.position.y;
@@ -428,6 +488,19 @@ void NoteGrid::mouseDown (const juce::MouseEvent& e)
     const float gridH = (float) getHeight() - PianoRoll::velocityHeight;
     roll.undo()->beginNewTransaction();
     mode = Mode::none;
+
+    if (e.position.y >= gridH && PianoRoll::isEnvelopeLane (roll.laneType))
+    {
+        if (roll.getEnvelopeParam() == nullptr)
+            return;
+        mode = (e.mods.isPopupMenu() || e.mods.isCommandDown()) ? Mode::eraseEnvelope : Mode::envelope;
+        lastCtrlBeat = std::max (0.0, roll.xToBeat (e.position.x));
+        if (mode == Mode::envelope && ! e.mods.isAltDown())
+            lastCtrlBeat = std::max (0.0, std::round (lastCtrlBeat / roll.gridBeats) * roll.gridBeats);
+        lastEnvValue = laneYToEnvelope (e.position.y);
+        mouseDrag (e);
+        return;
+    }
 
     if (e.position.y >= gridH && PianoRoll::isExpressionLane (roll.laneType))
     {
@@ -580,6 +653,28 @@ void NoteGrid::mouseDrag (const juce::MouseEvent& e)
         lastCtrlBeat = rel;
         lastExprValue = v;
         hoverValue = (int) e.position.y;
+        repaint();
+        return;
+    }
+
+    if (mode == Mode::envelope || mode == Mode::eraseEnvelope)
+    {
+        auto param = roll.getEnvelopeParam();
+        if (param == nullptr) return;
+        const double beat = juce::jlimit (0.0, roll.clipLengthBeats(), roll.xToBeat (e.position.x));
+        const float value = laneYToEnvelope (e.position.y);
+        if (mode == Mode::eraseEnvelope)
+        {
+            const double slop = 4.0 / roll.pixelsPerBeat;
+            ClipEnvelopes::erase (*clip, *param, std::min (lastCtrlBeat, beat) - slop, std::max (lastCtrlBeat, beat) + slop, roll.undo());
+        }
+        else
+        {
+            ClipEnvelopes::drawLine (*clip, *param, lastCtrlBeat, lastEnvValue, beat, value, roll.undo());
+            lastEnvValue = value;
+        }
+        lastCtrlBeat = beat;
+        hoverValue = juce::roundToInt (value * 1000.0f);
         repaint();
         return;
     }
@@ -924,18 +1019,16 @@ PianoRoll::PianoRoll (AppState& s) : state (s)
     quantiseButton.setTooltip ("Alinha as notas à grade, com força e swing"_u);
     quantiseButton.onClick = [this] { showQuantiseMenu(); };
 
-    for (size_t i = 0; i < MidiEdit::getLanes().size(); ++i)
-        laneBox.addItem (MidiEdit::getLanes()[i].name, (int) i + 1);
-    laneBox.addSeparator();
-    laneBox.addItem (NoteExpression::getName (NoteExpression::Type::pitch), 100);
-    laneBox.addItem (NoteExpression::getName (NoteExpression::Type::pressure), 101);
-    laneBox.addItem (NoteExpression::getName (NoteExpression::Type::timbre), 102);
+    refreshLaneBox();
     laneBox.setSelectedId (1, juce::dontSendNotification);
-    laneBox.setTooltip ("O que a faixa de baixo do piano roll edita: velocidade das notas, pitch bend, um controle MIDI (CC) ou a expressão de cada nota (MPE)"_u);
+    laneBox.setTooltip ("O que a faixa de baixo do piano roll edita: velocidade das notas, pitch bend, um controle MIDI (CC), a expressão de cada nota (MPE) ou um envelope do clipe (volume, pan, qualquer botão dos efeitos)"_u);
+    laneBox.beforePopup = [this] { refreshLaneBox(); };
     laneBox.onChange = [this]
     {
         const int id = laneBox.getSelectedId();
-        if (id >= 100)
+        if (id >= 1000)
+            laneType = envelopeLaneBase - (id - 1000);
+        else if (id >= 100)
             laneType = mpePitchLane - (id - 100);
         else
             laneType = MidiEdit::getLanes()[(size_t) juce::jmax (0, id - 1)].type;
@@ -1006,6 +1099,48 @@ te::MidiClip* PianoRoll::getClip() const
     return clip != nullptr && clip->getTrack() != nullptr ? clip.get() : nullptr;
 }
 
+void PianoRoll::refreshLaneBox()
+{
+    // Keep what the lane shows: an envelope by its parameter, the rest by id
+    auto shown = getEnvelopeParam();
+    const int keepId = laneBox.getSelectedId();
+
+    laneBox.clear (juce::dontSendNotification);
+    for (size_t i = 0; i < MidiEdit::getLanes().size(); ++i)
+        laneBox.addItem (MidiEdit::getLanes()[i].name, (int) i + 1);
+    laneBox.addSeparator();
+    laneBox.addItem (NoteExpression::getName (NoteExpression::Type::pitch), 100);
+    laneBox.addItem (NoteExpression::getName (NoteExpression::Type::pressure), 101);
+    laneBox.addItem (NoteExpression::getName (NoteExpression::Type::timbre), 102);
+
+    envelopeTargets.clear();
+    if (auto c = getClip())
+    {
+        auto targets = ClipEnvelopes::getTargets (*c);
+        if (! targets.isEmpty())
+            laneBox.addSectionHeading ("Envelope do clipe"_u);
+        for (int i = 0; i < targets.size(); ++i)
+        {
+            envelopeTargets.add (targets[i]);
+            const bool used = ClipEnvelopes::has (*c, *targets[i]);
+            laneBox.addItem ((used ? juce::String::fromUTF8 ("\xe2\x97\x8f ") : juce::String()) + ClipEnvelopes::getName (*targets[i]), 1000 + i);
+        }
+    }
+
+    int id = keepId >= 1000 ? 0 : keepId;
+    if (shown != nullptr)
+        for (int i = 0; i < envelopeTargets.size(); ++i)
+            if (envelopeTargets[i].get() == shown) id = 1000 + i;
+    if (id == 0)
+    {
+        id = 1;
+        laneType = MidiEdit::getLanes()[0].type;
+    }
+    else if (id >= 1000)
+        laneType = envelopeLaneBase - (id - 1000);
+    laneBox.setSelectedId (id, juce::dontSendNotification);
+}
+
 void PianoRoll::setClip (te::MidiClip* c)
 {
     if (c == clip.get() && c != nullptr) return;
@@ -1045,6 +1180,7 @@ void PianoRoll::setClip (te::MidiClip* c)
         watcher.watch ({});
     }
 
+    refreshLaneBox();
     updateToolbar();
     updateScrollBars();
     repaint();

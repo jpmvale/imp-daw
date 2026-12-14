@@ -63,8 +63,9 @@ namespace imp
         void addGranularControls (GranularSynth&);
         void addTunerControls (VocalTunerPlugin&);
         std::unique_ptr<juce::Component> eqGraph;           // equaliser: the response curve
+        std::unique_ptr<juce::Component> spectrumView;      // analyser: the track's spectrum
         std::unique_ptr<RackPanel> rackPanel;               // racks: macros, chains, plugins
-        static constexpr int knobW = 66, knobH = 78, eqGraphW = 300;
+        static constexpr int knobW = 66, knobH = 78, eqGraphW = 300, spectrumW = 420;
         int rows = 2;
     };
 
@@ -95,5 +96,6 @@ namespace imp
         void syncSurroundCard();
         void changeListenerCallback (juce::ChangeBroadcaster*) override;
         void timerCallback() override;
+        friend class UiSelfTest;
     };
 }

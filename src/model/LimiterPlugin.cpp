@@ -5,6 +5,7 @@
 #include "model/ImpEffects.h"
 #include "model/VocalEffects.h"
 #include "model/Loudness.h"
+#include "model/Spectrum.h"
 #include "model/WavetableSynth.h"
 #include "model/GranularSynth.h"
 #include "model/Surround.h"
@@ -154,6 +155,7 @@ void registerImpPlugins (te::Engine& engine)
     engine.getPluginManager().createBuiltInType<DeEsserPlugin>();
     engine.getPluginManager().createBuiltInType<GatePlugin>();
     engine.getPluginManager().createBuiltInType<LoudnessMeterPlugin>();
+    engine.getPluginManager().createBuiltInType<SpectrumPlugin>();
     engine.getPluginManager().createBuiltInType<WavetableSynth>();
     engine.getPluginManager().createBuiltInType<GranularSynth>();
     engine.getPluginManager().createBuiltInType<SurroundPanner>();

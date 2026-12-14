@@ -29,6 +29,10 @@
 #include "model/DrumPads.h"
 #include "model/Grooves.h"
 #include "model/MidiTools.h"
+#include "model/AudioWarp.h"
+#include "model/ClipEnvelopes.h"
+#include "model/Spectrum.h"
+#include "model/ClipOps.h"
 #include "model/InstrumentLibrary.h"
 #include "model/Shortcuts.h"
 #include "model/StemSeparator.h"
@@ -46,7 +50,6 @@
 #include "model/AtmosExport.h"
 #include "model/SamplerInstrument.h"
 #include "model/Modulation.h"
-#include "model/ClipOps.h"
 #include "model/ProjectFiles.h"
 #include "model/PluginGuard.h"
 
@@ -1543,6 +1546,367 @@ namespace
         const double sumDb = 10.0 * std::log10 (std::max (1.0e-12, sumErr / ref));
         std::cout << "  soma dos stems vs musica: " << juce::String (sumDb, 1) << " dB de diferenca" << std::endl;
         check (sumDb < -15.0, "os stems somados voltam a musica");
+    }
+
+
+    // Audio that follows the tempo must stay on the beat at any speed, from wherever playback
+    // starts and for the whole song (Tracktion's stretch reader got both wrong: see patches/)
+    void testTempoFollowTiming (te::Engine& engine)
+    {
+        std::cout << "Audio no andamento: no tempo em qualquer BPM" << std::endl;
+        imp::Project p (engine);
+        p.createNew (false);
+        p.setBpm (120.0);
+        const double len = 13.0;
+        const std::vector<double> hits { 0.0, 4.0, 8.0, 12.0 };
+        auto wav = juce::File::createTempFile (".wav");
+        writeWav (wav, len, [&] (double t)
+        {
+            for (auto h : hits)
+                if (t >= h && t < h + 0.03)
+                    return (float) (0.8 * std::sin (juce::MathConstants<double>::twoPi * 1000.0 * (t - h)) * (1.0 - (t - h) / 0.03));
+            return 0.0f;
+        });
+        auto track = p.addAudioTrack ("Loop");
+        auto clip = p.importAudio (*track, wav, te::TimePosition());
+        check (clip != nullptr, "clipe de audio");
+        if (clip == nullptr) return;
+        imp::AudioClips::setFollowTempo (*clip, true, 120.0);
+        imp::AudioClips::setQuality (*clip, imp::AudioClips::Quality::high);
+
+        double sr = 44100.0;
+        for (double bpm : { 100.0, 80.0, 150.0 })
+        {
+            p.setBpm (bpm);
+            for (double startSec : { 0.0, 1.0 })
+            {
+                auto& tr = p.getEdit().getTransport();
+                tr.setLoopRange ({ te::TimePosition::fromSeconds (startSec), te::TimePosition::fromSeconds (len * 120.0 / bpm + 0.5) });
+                juce::AudioBuffer<float> b;
+                tr.stop (false, true);
+                imp::AudioClips::waitUntilPlayable (p.getEdit());
+                imp::Export::renderToBuffer (p, startSec > 0, false, b, sr);
+
+                // Each burst's energy centre against where it belongs (stretching smears the
+                // attack, so a threshold would read pre-echo as an early hit)
+                double worst = 0.0;
+                juce::String got;
+                for (auto h : hits)
+                {
+                    const double want = (h + 0.0075) * 120.0 / bpm;
+                    if (want < startSec + 0.2) continue;
+                    double e = 0, et = 0;
+                    for (int i = std::max (0, (int) ((want - startSec - 0.15) * sr)); i < std::min (b.getNumSamples(), (int) ((want - startSec + 0.15) * sr)); ++i)
+                    {
+                        const double v = b.getSample (0, i);
+                        e += v * v;
+                        et += v * v * (startSec + i / sr);
+                    }
+                    const double err = e > 1e-3 ? et / e - want : 1.0;
+                    worst = std::max (worst, std::abs (err));
+                    got << juce::String (err * 1000.0, 1) << " ";
+                }
+                check (worst < 0.004, "a " + juce::String (bpm, 0) + " BPM, tocando de " + juce::String (startSec, 0)
+                                        + " s, o loop fica no tempo (erro em ms: " + got + ")");
+            }
+        }
+    }
+
+    void testTrackSpectrum (te::Engine& engine)
+    {
+        std::cout << "Analisador de espectro por faixa" << std::endl;
+        imp::Project p (engine);
+        p.createNew (false);
+        p.setBpm (120.0);
+
+        // 80 Hz and 5 kHz together
+        auto wav = juce::File::createTempFile (".wav");
+        writeWav (wav, 3.0, [] (double t)
+        {
+            return (float) (0.3 * std::sin (juce::MathConstants<double>::twoPi * 80.0 * t)
+                          + 0.3 * std::sin (juce::MathConstants<double>::twoPi * 5000.0 * t));
+        });
+        auto track = p.addAudioTrack ("Baixo");
+        auto clip = p.importAudio (*track, wav, te::TimePosition());
+        check (clip != nullptr, "clipe de audio");
+        if (clip == nullptr) return;
+        imp::AudioClips::setFollowTempo (*clip, false);
+
+        bool listed = false;
+        for (auto& e : imp::getBuiltInEffects())
+            listed = listed || e.xmlTypeName == imp::SpectrumPlugin::xmlTypeName;
+        check (listed, "analisador na lista de efeitos");
+
+        auto eq = dynamic_cast<te::EqualiserPlugin*> (p.addEffect (*track, te::EqualiserPlugin::xmlTypeName));
+        check (eq != nullptr, "equalizador");
+        if (eq == nullptr) return;
+        check (imp::Spectrum::getAfter (*eq) == nullptr, "EQ sem analisador");
+        p.getEdit().getUndoManager().beginNewTransaction();
+        auto tap = imp::Spectrum::addAfter (*eq);
+        auto plugins = track->pluginList.getPlugins();
+        check (tap != nullptr && plugins.indexOf (tap) == plugins.indexOf (eq) + 1, "analisador logo depois do EQ");
+        check (imp::Spectrum::addAfter (*eq) == tap, "nao duplica");
+        check (imp::Spectrum::getOnTrack (*track) == tap, "achado na faixa");
+        if (tap == nullptr) return;
+
+        double sr = 44100.0;
+        auto& tr = p.getEdit().getTransport();
+        tr.setLoopRange ({ te::TimePosition(), te::TimePosition::fromSeconds (1.5) });
+        auto measure = [&] (imp::Spectrum::Analyser& a)
+        {
+            juce::AudioBuffer<float> b;
+            tr.stop (false, true);
+            imp::Export::renderToBuffer (p, true, false, b, sr);
+            a.clear();
+            return a.pull (*tap);
+        };
+
+        imp::Spectrum::Analyser flat;
+        check (measure (flat), "o analisador recebe o som no render");
+        const float low = flat.levelAt (80.0f), high = flat.levelAt (5000.0f), gap = flat.levelAt (700.0f);
+        check (low > gap + 30.0f && high > gap + 30.0f,
+               "picos em 80 Hz e 5 kHz (" + juce::String (low, 1) + ", " + juce::String (high, 1) + ", entre eles " + juce::String (gap, 1) + " dB)");
+
+        // The analyser sees what comes out of the EQ: a low shelf lifts 80 Hz and leaves 5 kHz
+        eq->loFreq->setParameter (300.0f, juce::sendNotification);
+        eq->loGain->setParameter (12.0f, juce::sendNotification);
+        imp::Spectrum::Analyser boosted;
+        measure (boosted);
+        const float lift = boosted.levelAt (80.0f) - low, same = boosted.levelAt (5000.0f) - high;
+        check (std::abs (lift - 12.0f) < 2.5f && std::abs (same) < 1.5f,
+               "mostra o som depois do EQ (+" + juce::String (lift, 1) + " dB em 80 Hz, " + juce::String (same, 1) + " dB em 5 kHz)");
+
+        // Compare: another track with its own analyser
+        auto other = p.addAudioTrack ("Bumbo");
+        auto otherTap = dynamic_cast<imp::SpectrumPlugin*> (p.addEffect (*other, imp::SpectrumPlugin::xmlTypeName));
+        check (otherTap != nullptr, "analisador direto na faixa");
+        auto withAnalyser = imp::Spectrum::getTracksWithAnalyser (p.getEdit(), track);
+        check (withAnalyser.size() == 1 && withAnalyser[0] == other, "faixas para comparar");
+        tap->compareTrack = other->itemID.toString();
+
+        // Saved and loaded back
+        auto file = juce::File::createTempFile (".impdaw");
+        check (p.saveAs (file).wasOk(), "salvar");
+        imp::Project q (engine);
+        check (q.load (file).wasOk(), "abrir");
+        te::Track* loaded = nullptr;
+        for (auto t : te::getAudioTracks (q.getEdit()))
+            if (t->getName() == "Baixo") loaded = t;
+        auto loadedTap = loaded != nullptr ? imp::Spectrum::getOnTrack (*loaded) : nullptr;
+        check (loadedTap != nullptr && loadedTap->compareTrack.get() == other->itemID.toString(), "volta ao abrir, com a comparacao");
+
+        // Undo takes the EQ's analyser away
+        p.getEdit().getUndoManager().beginNewTransaction();
+        tap->deleteFromParent();
+        check (imp::Spectrum::getAfter (*eq) == nullptr, "tirar o analisador");
+        p.getEdit().getUndoManager().undo();
+        check (imp::Spectrum::getAfter (*eq) != nullptr, "desfazer traz de volta");
+        file.deleteFile();
+        wav.deleteFile();
+    }
+
+    void testReverseToggle (te::Engine& engine)
+    {
+        // Reversing renders a proxy file on a background job. Turning reverse off (or deleting the clip)
+        // right away used to free the job while the thread pool still had it queued: a crash
+        // ("pure virtual method called") seen once in a full test run.
+        std::cout << "Inverter e desinverter rapido" << std::endl;
+        auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-reverse-toggle");
+        dir.deleteRecursively();
+        dir.createDirectory();
+        juce::Random rnd (7);
+        int done = 0;
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            auto track = p.addAudioTrack ("Inverter");
+            for (int i = 0; i < 60; ++i)
+            {
+                auto f = dir.getChildFile ("som" + juce::String (i) + ".wav");
+                const double hz = 200.0 + 10.0 * i;
+                writeWav (f, 1.0 + 0.05 * (i % 7), [hz] (double t) { return (float) (0.5 * std::sin (juce::MathConstants<double>::twoPi * hz * t)); });
+                auto clip = p.importAudio (*track, f, te::TimePosition::fromSeconds (2.0 * i));
+                if (clip == nullptr)
+                    continue;
+                imp::AudioClips::setReversed (*clip, true);
+                const int wait = rnd.nextInt (4);
+                if (wait > 0)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (wait - 1);
+                if (i % 3 == 0)
+                    clip->removeFromParent();
+                else
+                    imp::AudioClips::setReversed (*clip, false);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (rnd.nextInt (3));
+                ++done;
+            }
+            for (int i = 0; i < 300 && engine.getRenderManager().getNumJobs() > 0; ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        }
+        check (done == 60, "60 vezes sem travar");
+        dir.deleteRecursively();
+    }
+
+    void testWarpAndEnvelopes (te::Engine& engine)
+    {
+        std::cout << "Warp markers e envelopes de clipe" << std::endl;
+        namespace W = imp::AudioWarp;
+        namespace E = imp::ClipEnvelopes;
+        auto near = [] (double a, double b, double tol) { return std::abs (a - b) < tol; };
+
+        imp::Project p (engine);
+        p.createNew (false);
+        p.setBpm (120.0);
+        auto& ts = p.getEdit().tempoSequence;
+        auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-warp-test");
+        folder.deleteRecursively();
+
+        // Four short bursts played a little off the beat (120 BPM: beats at 0.5, 1.0, 1.5 s)
+        const double hits[] = { 0.0, 0.53, 1.04, 1.47 };
+        auto wav = juce::File::createTempFile (".wav");
+        writeWav (wav, 2.0, [&] (double t)
+        {
+            for (auto h : hits)
+                if (t >= h && t < h + 0.03)
+                    return (float) (0.8 * std::sin (juce::MathConstants<double>::twoPi * 1000.0 * (t - h)) * (1.0 - (t - h) / 0.03));
+            return 0.0f;
+        });
+        auto track = p.addAudioTrack ("Voz");
+        auto clip = p.importAudio (*track, wav, te::TimePosition());
+        check (clip != nullptr, "clipe de audio");
+        if (clip == nullptr) return;
+        imp::AudioClips::setFollowTempo (*clip, false);
+
+        double sr = 44100.0;
+        auto render = [&] { juce::AudioBuffer<float> b; p.getEdit().getTransport().stop (false, true); imp::AudioClips::waitUntilPlayable (p.getEdit()); imp::Export::renderToBuffer (p, false, false, b, sr); return b; };
+        auto onsets = [&] (const juce::AudioBuffer<float>& b)
+        {
+            std::vector<double> o;
+            int quietFor = 100000;
+            for (int i = 0; i < b.getNumSamples(); ++i)
+            {
+                const bool loud = std::abs (b.getSample (0, i)) > 0.1f;
+                if (loud && quietFor > (int) (0.1 * sr)) o.push_back (i / sr);
+                quietFor = loud ? 0 : quietFor + 1;
+            }
+            return o;
+        };
+
+        // Defaults: not warped, two markers at the project tempo
+        check (! W::isWarped (*clip) && near (W::getBpm (*clip), 120.0, 1e-6), "sem warp, no andamento do projeto");
+        auto m = W::getMarkers (*clip);
+        check (m.size() == 2 && near (m[1].source, 2.0, 1e-3) && near (m[1].beat, 4.0, 1e-3), "marcadores do inicio e do fim");
+        check (near (W::beatToSource (m, 2.0), 1.0, 1e-9) && near (W::sourceToBeat (m, 1.5), 3.0, 1e-9), "beat <-> fonte, linear");
+
+        // Pin each hit to its beat
+        W::Markers pins { { 0.0, 0.0 }, { 0.53, 1.0 }, { 1.04, 2.0 }, { 1.47, 3.0 }, { 2.0, 4.0 } };
+        check (near (W::beatToSource (pins, 1.5), 0.785, 1e-9) && near (W::sourceToBeat (pins, 0.785), 1.5, 1e-9), "mapa entre marcadores");
+        check (W::apply (*clip, pins, 120.0, folder), "aplicar warp");
+        check (W::isWarped (*clip) && W::getOriginalFile (*clip) == wav && W::getMarkers (*clip).size() == 5, "clipe toca o render, lembra o original");
+        check (imp::AudioClips::isFollowingTempo (*clip) && near (imp::AudioClips::getSourceBpm (*clip), 120.0, 1e-3), "render segue o andamento do projeto");
+        auto b = render();
+        auto o = onsets (b);
+        juce::String got;
+        for (auto x : o) got << juce::String (x, 4) << " ";
+        check (o.size() == 4 && near (o[0], 0.0, 0.004) && near (o[1], 0.5, 0.004) && near (o[2], 1.0, 0.004) && near (o[3], 1.5, 0.004),
+               "cada batida no seu tempo (" + got + ")");
+
+        // Tempo change: the beats follow
+        p.setBpm (100.0);
+        b = render();
+        o = onsets (b);
+        got = {};
+        for (auto x : o) got << juce::String (x, 4) << " ";
+        check (o.size() == 4 && near (o[1], 0.6, 0.006) && near (o[2], 1.2, 0.006) && near (o[3], 1.8, 0.006), "a 100 BPM as batidas acompanham (" + got + ")");
+        p.setBpm (120.0);
+
+        // Move, add, remove
+        check (W::moveMarker (*clip, 2, 2.5, folder) && near (W::getMarkers (*clip)[2].beat, 2.5, 1e-6), "arrastar marcador");
+        check (! W::moveMarker (*clip, 2, 0.5, folder) || W::getMarkers (*clip)[2].beat > W::getMarkers (*clip)[1].beat, "marcador nao passa do vizinho");
+        const int added = W::addMarker (*clip, 3.5, folder);
+        check (added > 0 && W::getMarkers (*clip).size() == 6, "novo marcador");
+        check (W::removeMarker (*clip, added, folder) && W::getMarkers (*clip).size() == 5, "tirar marcador");
+        check (! W::removeMarker (*clip, 0, folder), "o primeiro fica");
+
+        // Undo brings the earlier render back
+        p.getEdit().getUndoManager().beginNewTransaction();
+        W::moveMarker (*clip, 2, 2.0, folder);
+        const auto beforeUndo = clip->getSourceFileReference().getFile();
+        p.getEdit().getUndoManager().beginNewTransaction();
+        W::moveMarker (*clip, 2, 2.25, folder);
+        p.getEdit().getUndoManager().undo();
+        check (clip->getSourceFileReference().getFile() == beforeUndo && near (W::getMarkers (*clip)[2].beat, 2.0, 1e-6), "desfazer volta o render anterior");
+
+        W::revert (*clip);
+        check (! W::isWarped (*clip) && clip->getSourceFileReference().getFile() == wav, "voltar ao original");
+
+        // Warp to the grid: same as pinning by hand
+        check (W::warpToGrid (*clip, 0.5, 1.0f, folder), "warp na grade");
+        b = render();
+        o = onsets (b);
+        got = {};
+        for (auto x : o) got << juce::String (x, 4) << " ";
+        check (o.size() == 4 && near (o[1], 0.5, 0.004) && near (o[2], 1.0, 0.004) && near (o[3], 1.5, 0.004), "warp na grade alinha as batidas (" + got + ")");
+
+        // Saved and opened again
+        auto file = juce::File::createTempFile (".impdaw");
+        check (p.saveAs (file).wasOk(), "salvar com warp");
+        {
+            imp::Project q (engine);
+            check (q.load (file).wasOk(), "abrir com warp");
+            te::WaveAudioClip* qc = nullptr;
+            for (auto t : q.getTracks()) for (auto c : t->getClips()) if (auto w = dynamic_cast<te::WaveAudioClip*> (c)) qc = w;
+            check (qc != nullptr && W::isWarped (*qc) && W::getMarkers (*qc).size() >= 4, "marcadores salvos");
+        }
+        W::revert (*clip);
+
+        //==============================================================================
+        // Clip envelopes: a fade written inside the clip moves with it
+        auto tone = juce::File::createTempFile (".wav");
+        writeWav (tone, 2.0, [] (double t) { return (float) (0.5 * std::sin (juce::MathConstants<double>::twoPi * 440.0 * t)); });
+        auto padTrack = p.addAudioTrack ("Pad");
+        auto pad = p.importAudio (*padTrack, tone, ts.toTime (te::BeatPosition::fromBeats (8.0)));
+        check (pad != nullptr, "clipe do pad");
+        if (pad == nullptr) return;
+        imp::AudioClips::setFollowTempo (*pad, false);
+        for (auto t : p.getTracks()) if (t != padTrack) t->setMute (true);
+
+        auto targets = E::getTargets (*pad);
+        check (targets.size() >= 2, "alvos: volume, pan e plugins (" + juce::String (targets.size()) + ")");
+        auto vol = padTrack->getVolumePlugin() != nullptr ? padTrack->getVolumePlugin()->volParam.get() : nullptr;
+        check (vol != nullptr && targets.contains (vol), "volume da faixa entre os alvos");
+        if (vol == nullptr) return;
+        check (! E::has (*pad, *vol) && E::getUsed (*pad).isEmpty(), "sem envelope");
+
+        E::drawLine (*pad, *vol, 0.0, 1.0f, 2.0, 1.0f, nullptr);
+        E::drawLine (*pad, *vol, 2.0, 1.0f, 2.001, 0.0f, nullptr);
+        E::drawLine (*pad, *vol, 2.001, 0.0f, 4.0, 0.0f, nullptr);
+        check (E::has (*pad, *vol) && E::getUsed (*pad).contains (vol), "envelope de volume no clipe");
+        check (near (E::getValueAt (*pad, *vol, 1.0), 1.0, 1e-3) && near (E::getValueAt (*pad, *vol, 3.0), 0.0, 1e-3), "valores do envelope");
+
+        auto level = [&] (const juce::AudioBuffer<float>& buf, double from, double to)
+        {
+            const int s0 = (int) (from * sr), s1 = std::min (buf.getNumSamples(), (int) (to * sr));
+            return s1 > s0 ? buf.getRMSLevel (0, s0, s1 - s0) : 0.0f;
+        };
+        b = render();
+        check (level (b, 4.1, 4.9) > 0.1f && level (b, 5.1, 5.9) < 0.01f, "envelope corta o som no meio do clipe ("
+               + juce::String (level (b, 4.1, 4.9)) + ", " + juce::String (level (b, 5.1, 5.9)) + ")");
+
+        // Move the clip 4 beats later: the envelope goes with it
+        pad->setStart (ts.toTime (te::BeatPosition::fromBeats (12.0)), false, true);
+        b = render();
+        check (level (b, 6.1, 6.9) > 0.1f && level (b, 7.1, 7.9) < 0.01f, "envelope anda com o clipe");
+
+        // Copy and paste keeps it
+        auto cb = imp::ClipOps::copy ({ pad }, p.getTracks());
+        auto pasted = imp::ClipOps::paste (cb, p.getEdit(), p.getTracks(), p.getTracks().indexOf (padTrack), 24.0);
+        check (pasted.size() == 1 && E::has (*pasted[0], *vol), "copiar e colar leva o envelope");
+
+        E::erase (*pad, *vol, 0.0, 10.0, nullptr);
+        check (! E::has (*pad, *vol), "apagar o envelope");
+        check (E::getName (*vol).isNotEmpty(), "nome do alvo");
+        folder.deleteRecursively();
     }
 
     void testDrumsAndGroove (te::Engine& engine)
@@ -6364,6 +6728,17 @@ int main()
             testPluginGuard();
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "groove")
             testDrumsAndGroove (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "warp")
+        {
+            testTempoFollowTiming (engine);
+            testWarpAndEnvelopes (engine);
+            testTrackSpectrum (engine);
+        }
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "reverse")
+        {
+            for (int round = 0; round < juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ROUNDS", "1").getIntValue(); ++round)
+                testReverseToggle (engine);
+        }
         else
         {
             runTests (engine);
@@ -6383,6 +6758,10 @@ int main()
             testCollectFiles (engine);
             testPluginGuard();
             testDrumsAndGroove (engine);
+            testTempoFollowTiming (engine);
+            testWarpAndEnvelopes (engine);
+            testTrackSpectrum (engine);
+            testReverseToggle (engine);
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;

@@ -1,6 +1,7 @@
 [submodule "libs/tracktion_engine"]
 	path = libs/tracktion_engine
 	url = https://github.com/Tracktion/tracktion_engine.git
+	ignore = dirty
 [submodule "libs/eigen"]
 	path = libs/eigen
 	url = https://gitlab.com/libeigen/eigen.git

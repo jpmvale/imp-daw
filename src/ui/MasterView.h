@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "ui/AppState.h"
 #include "model/Loudness.h"
+#include "model/Spectrum.h"
 
 namespace imp
 {
@@ -26,13 +27,8 @@ namespace imp
     private:
         AppState& state;
 
-        static constexpr int fftOrder = 12, fftSize = 1 << fftOrder;
-        juce::dsp::FFT fft { fftOrder };
-        juce::dsp::WindowingFunction<float> window { (size_t) fftSize, juce::dsp::WindowingFunction<float>::hann, false };
-        std::vector<float> ring = std::vector<float> ((size_t) fftSize, 0.0f), incoming = std::vector<float> (16384, 0.0f);
-        std::vector<float> fftData = std::vector<float> ((size_t) fftSize * 2, 0.0f);
-        std::vector<float> spectrum = std::vector<float> ((size_t) fftSize / 2, -120.0f);
-        int ringPos = 0;
+        Spectrum::Analyser analyser;
+        std::vector<float> incoming = std::vector<float> (16384, 0.0f);
         double sampleRate = 44100.0;
 
         float momentary = -100.0f, shortTerm = -100.0f, integrated = -100.0f, peak = -100.0f;

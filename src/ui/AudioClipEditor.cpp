@@ -4,6 +4,9 @@
 #include "model/AudioClips.h"
 #include "model/ClipEdit.h"
 #include "model/AudioQuantize.h"
+#include "model/AudioWarp.h"
+#include "model/ClipEnvelopes.h"
+#include "ui/WarpView.h"
 
 namespace imp
 {
@@ -151,9 +154,216 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&quantizeButton));
     };
 
-    watcher.onChange = [this] { refresh(); repaint(); };
+    // Warp markers
+    warpView = std::make_unique<WarpView> (state);
+    addChildComponent (*warpView);
+    warpButton.setClickingTogglesState (true);
+    warpButton.setTooltip ("Marcadores de warp: prenda cada batida do áudio no seu tempo e arraste para corrigir o ritmo sem cortar"_u);
+    warpButton.onClick = [this] { setWarpMode (warpButton.getToggleState()); };
+    warpGridButton.setTooltip ("Põe um marcador em cada batida do áudio e puxa para a grade (quantizar esticando, sem cortes)"_u);
+    warpGridButton.onClick = [this]
+    {
+        if (clip == nullptr) return;
+        juce::PopupMenu m;
+        struct Grid { const char* label; double beats; };
+        static const Grid grids[] = { { "1/4", 1.0 }, { "1/8", 0.5 }, { "1/16", 0.25 } };
+        for (auto& g : grids)
+            for (float strength : { 1.0f, 0.5f })
+                m.addItem (juce::String ("Grade de ") + g.label + (strength < 1.0f ? juce::String::fromUTF8 (" (metade do caminho)") : juce::String()),
+                           [this, grid = g.beats, strength]
+                {
+                    if (clip == nullptr) return;
+                    juce::MouseCursor::showWaitCursor();
+                    state.edit().getUndoManager().beginNewTransaction();
+                    te::WaveAudioClip::Ptr keep = clip;
+                    const bool ok = AudioWarp::warpToGrid (*keep, grid, strength, state.project.getAudioFolder());
+                    juce::MouseCursor::hideWaitCursor();
+                    if (! ok)
+                        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Warp na grade",
+                                                                juce::String::fromUTF8 ("Não achei batidas para alinhar neste clipe."));
+                    warpView->syncFromClip();
+                    refresh();
+                    repaint();
+                });
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&warpGridButton));
+    };
+    warpRevertButton.setTooltip ("Volta ao áudio original, sem marcadores"_u);
+    warpRevertButton.onClick = [this]
+    {
+        if (clip == nullptr) return;
+        state.edit().getUndoManager().beginNewTransaction();
+        AudioWarp::revert (*clip);
+        warpView->syncFromClip();
+        refresh();
+        repaint();
+    };
+    for (auto b : { &warpButton, &warpGridButton, &warpRevertButton })
+        addChildComponent (b);
+
+    // Clip envelopes
+    envelopeBox.setTooltip ("Envelope do clipe: um movimento de volume, pan ou de um botão dos efeitos que fica dentro do clipe e anda com ele"_u);
+    envelopeBox.onChange = [this]
+    {
+        const int i = envelopeBox.getSelectedId() - 1000;
+        envelopeParam = juce::isPositiveAndBelow (i, envelopeTargets.size()) ? envelopeTargets[i] : nullptr;
+        repaint();
+    };
+    addChildComponent (envelopeBox);
+
+    watcher.onChange = [this] { refresh(); if (warpMode) warpView->syncFromClip(); repaint(); };
     state.addChangeListener (this);
     changeListenerCallback (nullptr);
+}
+
+void AudioClipEditor::setWarpMode (bool on)
+{
+    warpMode = on && clip != nullptr;
+    warpButton.setToggleState (warpMode, juce::dontSendNotification);
+    warpView->setClip (warpMode ? clip.get() : nullptr);
+    warpView->setVisible (warpMode);
+    selection = {};
+    refresh();
+    resized();
+    repaint();
+}
+
+//==============================================================================
+void AudioClipEditor::refreshEnvelopeBox()
+{
+    auto shown = envelopeParam;
+    envelopeBox.clear (juce::dontSendNotification);
+    envelopeTargets.clear();
+    envelopeBox.addItem ("Envelope do clipe: nenhum"_u, 1);
+    if (clip != nullptr)
+    {
+        auto targets = ClipEnvelopes::getTargets (*clip);
+        for (int i = 0; i < targets.size(); ++i)
+        {
+            envelopeTargets.add (targets[i]);
+            const bool used = ClipEnvelopes::has (*clip, *targets[i]);
+            envelopeBox.addItem (("Envelope: "_u) + (used ? juce::String::fromUTF8 ("\xe2\x97\x8f ") : juce::String()) + ClipEnvelopes::getName (*targets[i]), 1000 + i);
+        }
+    }
+    envelopeParam = nullptr;
+    int id = 1;
+    for (int i = 0; i < envelopeTargets.size(); ++i)
+        if (envelopeTargets[i] == shown) { id = 1000 + i; envelopeParam = shown; }
+    envelopeBox.setSelectedId (id, juce::dontSendNotification);
+}
+
+// The waveform and, under it, the clip envelope lane (when there is room for both)
+static int envelopeLaneHeight (int total)
+{
+    return total >= 100 ? juce::jlimit (36, 64, total * 2 / 5) : 0;
+}
+
+juce::Rectangle<int> AudioClipEditor::envelopeArea() const
+{
+    auto r = getLocalBounds().reduced (10).withTrimmedTop (32).withHeight (std::max (60, getHeight() - 206));
+    const int lane = envelopeLaneHeight (r.getHeight());
+    return lane > 0 ? r.removeFromBottom (lane) : juce::Rectangle<int>();
+}
+
+double AudioClipEditor::beatAtSource (double src) const
+{
+    if (clip == nullptr) return 0.0;
+    auto& ts = state.edit().tempoSequence;
+    const double ratio = A::getSourceSecondsPerEditSecond (*clip);
+    const auto pos = clip->getPosition();
+    const double from = pos.getOffset().inSeconds() * ratio;
+    const auto editTime = pos.getStart() + te::TimeDuration::fromSeconds ((src - from) / ratio);
+    const auto contentStart = pos.getStart() - pos.getOffset();
+    return ts.toBeats (editTime).inBeats() - ts.toBeats (contentStart).inBeats();
+}
+
+double AudioClipEditor::sourceAtBeat (double beat) const
+{
+    if (clip == nullptr) return 0.0;
+    auto& ts = state.edit().tempoSequence;
+    const double ratio = A::getSourceSecondsPerEditSecond (*clip);
+    const auto pos = clip->getPosition();
+    const double from = pos.getOffset().inSeconds() * ratio;
+    const auto contentStart = pos.getStart() - pos.getOffset();
+    const auto editTime = ts.toTime (te::BeatPosition::fromBeats (ts.toBeats (contentStart).inBeats() + beat));
+    return from + (editTime - pos.getStart()).inSeconds() * ratio;
+}
+
+void AudioClipEditor::paintEnvelope (juce::Graphics& g)
+{
+    auto lane = envelopeArea();
+    if (lane.isEmpty() || clip == nullptr)
+        return;
+    g.setColour (Colours::background);
+    g.fillRoundedRectangle (lane.toFloat(), 4.0f);
+    if (envelopeParam == nullptr)
+    {
+        g.setColour (Colours::textDim);
+        g.setFont (juce::FontOptions (10.5f));
+        g.drawText ("Escolha ao lado o que o envelope do clipe move (volume, pan, um efeito) e desenhe aqui"_u, lane.reduced (8, 4), juce::Justification::centredLeft);
+        return;
+    }
+
+    auto area = lane.toFloat().reduced (0.0f, 6.0f);
+    const auto wave = waveformArea();
+    const double secs = A::getSourceSeconds (*clip);
+    if (secs <= 0.0) return;
+    auto xForSource = [&] (double t) { return (float) wave.getX() + (float) (t / secs) * (float) wave.getWidth(); };
+    auto yFor = [&] (float v) { return area.getBottom() - area.getHeight() * v; };
+
+    // Only over the part of the file that plays
+    const double ratio = A::getSourceSecondsPerEditSecond (*clip);
+    const double from = clip->getPosition().getOffset().inSeconds() * ratio;
+    const double to = std::min (secs, from + clip->getPosition().getLength().inSeconds() * ratio);
+    const bool has = ClipEnvelopes::has (*clip, *envelopeParam);
+    const auto colour = has ? Colours::modulation : Colours::textDim;
+    juce::Path p;
+    bool started = false;
+    for (float x = xForSource (from); x <= xForSource (to); x += 3.0f)
+    {
+        const double src = (x - (float) wave.getX()) / (float) wave.getWidth() * secs;
+        const float y = yFor (ClipEnvelopes::getValueAt (*clip, *envelopeParam, beatAtSource (src)));
+        if (! started) { p.startNewSubPath (x, y); started = true; } else p.lineTo (x, y);
+    }
+    g.setColour (colour);
+    if (started)
+    {
+        juce::Path fill (p);
+        fill.lineTo (xForSource (to), area.getBottom());
+        fill.lineTo (xForSource (from), area.getBottom());
+        fill.closeSubPath();
+        g.setColour (colour.withAlpha (0.18f));
+        g.fillPath (fill);
+        g.setColour (colour);
+        g.strokePath (p, juce::PathStrokeType (1.5f));
+    }
+    for (auto& pt : ClipEnvelopes::getPoints (*clip, *envelopeParam))
+        g.fillEllipse (xForSource (sourceAtBeat (pt.first)) - 2.5f, yFor (pt.second) - 2.5f, 5.0f, 5.0f);
+
+    g.setColour (Colours::textDim);
+    g.setFont (juce::FontOptions (10.0f));
+    g.drawText (has ? ClipEnvelopes::getName (*envelopeParam) : ClipEnvelopes::getName (*envelopeParam) + juce::String::fromUTF8 ("  (desenhe com o mouse; botão direito apaga)"),
+                lane.reduced (6, 2), juce::Justification::topLeft);
+}
+
+void AudioClipEditor::drawEnvelopeTo (const juce::MouseEvent& e)
+{
+    if (clip == nullptr || envelopeParam == nullptr) return;
+    auto lane = envelopeArea().toFloat().reduced (0.0f, 6.0f);
+    const double beat = std::max (0.0, beatAtSource (sourceTimeAt ((float) e.x)));
+    const float value = juce::jlimit (0.0f, 1.0f, (lane.getBottom() - e.position.y) / std::max (1.0f, lane.getHeight()));
+    auto* um = &state.edit().getUndoManager();
+    if (erasingEnvelope)
+    {
+        const double slop = 0.05;
+        ClipEnvelopes::erase (*clip, *envelopeParam, std::min (lastEnvBeat, beat) - slop, std::max (lastEnvBeat, beat) + slop, um);
+    }
+    else
+    {
+        ClipEnvelopes::drawLine (*clip, *envelopeParam, lastEnvBeat, lastEnvValue, beat, value, um);
+        lastEnvValue = value;
+    }
+    lastEnvBeat = beat;
+    repaint();
 }
 
 AudioClipEditor::~AudioClipEditor()
@@ -176,7 +386,7 @@ juce::Array<juce::Component*> AudioClipEditor::selectionControls()
 
 bool AudioClipEditor::canSelect() const
 {
-    return clip != nullptr && ! A::isLooping (*clip) && ! A::isReversed (*clip);
+    return clip != nullptr && ! warpMode && ! A::isLooping (*clip) && ! A::isReversed (*clip);
 }
 
 double AudioClipEditor::sourceTimeAt (float x) const
@@ -222,6 +432,18 @@ void AudioClipEditor::applyToSelection (std::function<te::WaveAudioClip* (te::Wa
 
 void AudioClipEditor::mouseDown (const juce::MouseEvent& e)
 {
+    drawingEnvelope = erasingEnvelope = false;
+    if (clip != nullptr && envelopeParam != nullptr && envelopeArea().contains (e.getPosition()))
+    {
+        state.edit().getUndoManager().beginNewTransaction();
+        erasingEnvelope = e.mods.isPopupMenu() || e.mods.isCommandDown();
+        drawingEnvelope = true;
+        auto lane = envelopeArea().toFloat().reduced (0.0f, 6.0f);
+        lastEnvBeat = std::max (0.0, beatAtSource (sourceTimeAt ((float) e.x)));
+        lastEnvValue = juce::jlimit (0.0f, 1.0f, (lane.getBottom() - e.position.y) / std::max (1.0f, lane.getHeight()));
+        drawEnvelopeTo (e);
+        return;
+    }
     dragAnchor = -1.0;
     if (! canSelect() || ! waveformArea().contains (e.getPosition()))
         return;
@@ -232,6 +454,11 @@ void AudioClipEditor::mouseDown (const juce::MouseEvent& e)
 
 void AudioClipEditor::mouseDrag (const juce::MouseEvent& e)
 {
+    if (drawingEnvelope)
+    {
+        drawEnvelopeTo (e);
+        return;
+    }
     if (dragAnchor < 0.0 || clip == nullptr)
         return;
     // Only the part of the file that plays can be selected
@@ -246,6 +473,9 @@ void AudioClipEditor::mouseDrag (const juce::MouseEvent& e)
 
 void AudioClipEditor::mouseUp (const juce::MouseEvent&)
 {
+    if (drawingEnvelope)
+        refreshEnvelopeBox();
+    drawingEnvelope = erasingEnvelope = false;
     dragAnchor = -1.0;
 }
 
@@ -272,8 +502,16 @@ void AudioClipEditor::setClip (te::WaveAudioClip* c)
         comp->setVisible (has);
     for (auto comp : selectionControls())
         comp->setVisible (has);
+    for (juce::Component* comp : std::initializer_list<juce::Component*> { &warpButton, &warpGridButton, &warpRevertButton, &envelopeBox })
+        comp->setVisible (has);
     emptyLabel.setVisible (! has);
     selection = {};
+    if (! has)
+        warpMode = false;
+    warpButton.setToggleState (warpMode, juce::dontSendNotification);
+    warpView->setClip (warpMode ? clip.get() : nullptr);
+    warpView->setVisible (warpMode);
+    refreshEnvelopeBox();
 
     refresh();
     resized();
@@ -322,8 +560,13 @@ void AudioClipEditor::refresh()
         b->setEnabled (hasSelection);
     stripButton.setEnabled (! A::isLooping (c));
     quantizeButton.setEnabled (selectable);
+    warpButton.setEnabled (! A::isReversed (c));
+    warpGridButton.setEnabled (! A::isReversed (c));
+    warpRevertButton.setEnabled (AudioWarp::isWarped (c));
     juce::String sel;
-    if (! selectable)
+    if (warpMode)
+        sel = juce::String::fromUTF8 ("Modo warp: desligue Warp para selecionar trechos");
+    else if (! selectable)
         sel = juce::String::fromUTF8 ("Desligue Repetir e Tocar ao contrário para editar trechos");
     else if (hasSelection)
         sel = juce::String::fromUTF8 ("Seleção: ") + juce::String (selectionInEditTime().getLength().inSeconds(), 2) + " s";
@@ -334,13 +577,20 @@ void AudioClipEditor::refresh()
 
 juce::Rectangle<int> AudioClipEditor::waveformArea() const
 {
-    return getLocalBounds().reduced (10).withTrimmedTop (32).withHeight (std::max (60, getHeight() - 206));
+    auto r = getLocalBounds().reduced (10).withTrimmedTop (32).withHeight (std::max (60, getHeight() - 206));
+    if (const int lane = envelopeLaneHeight (r.getHeight()); lane > 0)
+        r.removeFromBottom (lane + 6);
+    return r;
 }
 
 void AudioClipEditor::paint (juce::Graphics& g)
 {
     g.fillAll (Colours::panel);
     if (clip == nullptr || thumbnail == nullptr)
+        return;
+
+    paintEnvelope (g);
+    if (warpMode)
         return;
 
     auto area = waveformArea();
@@ -402,7 +652,13 @@ void AudioClipEditor::resized()
     titleLabel.setBounds (top);
     emptyLabel.setBounds (getLocalBounds());
 
-    r.removeFromTop (6 + waveformArea().getHeight() + 8);
+    warpView->setBounds (waveformArea());
+    if (auto lane = envelopeArea(); ! lane.isEmpty())
+        envelopeBox.setBounds (lane.getRight() - 236, lane.getY() + 3, 230, std::min (22, lane.getHeight() - 6));
+    else
+        envelopeBox.setBounds ({});
+    r = getLocalBounds().reduced (10).withTrimmedTop (32 + std::max (60, getHeight() - 206));
+    r.removeFromTop (8);
 
     auto row1 = r.removeFromTop (28);
     followButton.setBounds (row1.removeFromLeft (250));
@@ -440,6 +696,12 @@ void AudioClipEditor::resized()
     stripButton.setBounds (row3.removeFromLeft (150).withSizeKeepingCentre (150, 26));
     row3.removeFromLeft (6);
     quantizeButton.setBounds (row3.removeFromLeft (150).withSizeKeepingCentre (150, 26));
+    row3.removeFromLeft (20);
+    warpButton.setBounds (row3.removeFromLeft (70).withSizeKeepingCentre (70, 26));
+    row3.removeFromLeft (6);
+    warpGridButton.setBounds (row3.removeFromLeft (120).withSizeKeepingCentre (120, 26));
+    row3.removeFromLeft (6);
+    warpRevertButton.setBounds (row3.removeFromLeft (120).withSizeKeepingCentre (120, 26));
 
     r.removeFromTop (8);
     auto row4 = r.removeFromTop (28);

@@ -27,13 +27,17 @@ namespace imp
 
     private:
         PianoRoll& roll;
-        enum class Mode { none, move, resize, velocity, controller, eraseController, expression, eraseExpression } mode = Mode::none;
+        enum class Mode { none, move, resize, velocity, controller, eraseController, expression, eraseExpression,
+                          envelope, eraseEnvelope } mode = Mode::none;
         te::MidiNote* dragNote = nullptr;
         te::MidiNote* exprNote = nullptr;     // the note whose MPE expression is being drawn
         float lastExprValue = 0.0f;
         double lastCtrlBeat = 0;
         int lastCtrlValue = 0;
+        float lastEnvValue = 0.0f;
         int hoverValue = -1;
+        void paintEnvelopeLane (juce::Graphics&, te::MidiClip&, juce::Rectangle<float> lane, juce::Colour);
+        float laneYToEnvelope (float y) const;
         void paintControllerLane (juce::Graphics&, te::MidiClip&, juce::Rectangle<float> lane, juce::Colour);
         void paintExpressionLane (juce::Graphics&, te::MidiClip&, juce::Rectangle<float> lane, juce::Colour);
         void paintGhostNotes (juce::Graphics&, te::MidiClip&, float gridH);
@@ -98,6 +102,15 @@ namespace imp
                  : t == mpeTimbreLane   ? NoteExpression::Type::timbre : NoteExpression::Type::pitch;
         }
         static constexpr float pitchLaneRange = 12.0f;   ///< the pitch lane shows +-12 semitones
+        // Clip envelopes: lane envelopeLaneBase - i draws envelopeTargets[i] (a track parameter)
+        static constexpr int envelopeLaneBase = -100;
+        static bool isEnvelopeLane (int t)              { return t <= envelopeLaneBase; }
+        juce::Array<te::AutomatableParameter::Ptr> envelopeTargets;
+        te::AutomatableParameter* getEnvelopeParam() const
+        {
+            const int i = envelopeLaneBase - laneType;
+            return isEnvelopeLane (laneType) && juce::isPositiveAndBelow (i, envelopeTargets.size()) ? envelopeTargets[i].get() : nullptr;
+        }
         double pixelsPerBeat = 80.0;
         float rowHeight = 14.0f;
         double scrollBeats = 0.0;
@@ -154,7 +167,15 @@ namespace imp
         NoteGrid grid { *this };
         PianoKeys keys { *this };
         juce::ScrollBar hScroll { false }, vScroll { true };
-        juce::ComboBox gridBox, laneBox;
+        /** The lane chooser: its list of clip envelopes is refreshed each time it opens. */
+        struct LaneBox : public juce::ComboBox
+        {
+            std::function<void()> beforePopup;
+            void showPopup() override   { if (beforePopup) beforePopup(); juce::ComboBox::showPopup(); }
+        };
+        juce::ComboBox gridBox;
+        LaneBox laneBox;
+        void refreshLaneBox();
         juce::TextButton quantiseButton { "Quantizar" }, lengthButton { "Tamanho" }, chordsButton { "Acordes" },
                          scaleButton { "Escala" }, ghostButton { "Outras faixas" }, mpeButton { "MPE" },
                          grooveButton { "Groove" }, toolsButton { "Ferramentas" };
