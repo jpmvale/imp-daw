@@ -36,3 +36,10 @@ out of the pool before it is let go of; if it is running, the message is retried
 
 Checked by `IMP_TEST_ONLY=reverse` ("inverter e desinverter rapido": 60 quick reverse toggles and
 deletes; `IMP_TEST_ROUNDS=5` repeats it). Without the patch it crashed on every run.
+
+## tracktion-soundtouch-peakfinder.patch
+
+SoundTouch's BPM detection (used when audio is imported) read one value past the end of its
+correlation buffer while looking for the edges of a peak (`PeakFinder::findCrossingLevel`).
+AddressSanitizer stops on it, which hides any other problem in the same run. The loop now stops
+before the last value.

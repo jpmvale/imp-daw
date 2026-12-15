@@ -1,0 +1,13 @@
+diff --git a/modules/tracktion_engine/3rd_party/soundtouch/source/SoundTouch/PeakFinder.cpp b/modules/tracktion_engine/3rd_party/soundtouch/source/SoundTouch/PeakFinder.cpp
+index df3769c..37f31b6 100644
+--- a/modules/tracktion_engine/3rd_party/soundtouch/source/SoundTouch/PeakFinder.cpp
++++ b/modules/tracktion_engine/3rd_party/soundtouch/source/SoundTouch/PeakFinder.cpp
+@@ -142,7 +142,7 @@ int PeakFinder::findCrossingLevel(const float *data, float level, int peakpos, i
+     peaklevel = data[peakpos];
+     assert(peaklevel >= level);
+     pos = peakpos;
+-    while ((pos >= minPos) && (pos < maxPos))
++    while ((pos >= minPos) && (pos < maxPos) && (pos + direction < maxPos))   // Imp: don't read past the buffer
+     {
+         if (data[pos + direction] < level) return pos;   // crossing found
+         pos += direction;
