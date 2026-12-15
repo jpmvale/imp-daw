@@ -156,6 +156,10 @@ set(CORE_SOURCES
     src/model/Templates.cpp
     src/model/InstrumentLibrary.cpp
     src/model/ImpEffects.cpp
+    src/model/MixEffects.cpp
+    src/model/ModEffects.cpp
+    src/model/ConvolutionReverb.cpp
+    src/model/Vocoder.cpp
     src/model/StemSeparator.cpp
     src/model/ImpSynth.cpp
     src/model/WavetableSynth.cpp

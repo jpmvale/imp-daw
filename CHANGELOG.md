@@ -33,6 +33,17 @@
 - **Analisador de espectro** (+ Efeito): mostra as frequências da faixa naquele ponto da cadeia. **Comparar com** põe por cima o espectro de outra faixa que também tenha um analisador, para ver onde dois sons brigam (bumbo e baixo, voz e violão).
 - **Espectro atrás da curva do equalizador**: o botão **Espectro** no gráfico do EQ põe um analisador logo depois dele e mostra o som que sai do EQ enquanto você mexe nos pontos.
 
+### Efeitos
+- **Menu de efeitos por categoria** (+ Efeito e nos racks): EQ e filtros, Dinâmica, Espaço, Modulação, Cor e lo-fi, Voz e Ferramentas.
+- **Multibanda (OTT)**: graves, médios e agudos comprimidos para baixo (o que está alto) e para cima (o que está baixo), o som "na cara" do EDM, trap e pop. Profundidade, tempo, quanto para cima e para baixo, cortes entre as bandas e o ganho de cada banda. Em profundidade baixa, só cola a mixagem.
+- **Transientes**: mais ou menos ataque e sustentação, sem limiar. Deixa o bumbo com mais estalo, a caixa mais curta ou a bateria com mais sala, seja qual for o volume.
+- **Lo-fi**: bits e taxa de amostragem (bitcrusher), wow e flutter de fita, chiado, estalos de vinil, saturação e tom. O efeito atrasa 4 ms e o Imp compensa, então a faixa continua no tempo.
+- **Auto-filtro**: filtro passa-baixa, passa-alta ou passa-banda que abre e fecha no ritmo da música (de 4 compassos a 1/32, com tercinas e pontuadas) ou livre em Hz, com seis formas de onda, ressonância e envelope (o som mais forte abre o filtro, como um wah de funk).
+- **Auto-pan e tremolo**: o som vai de um lado para o outro, ou o volume pulsa, no ritmo da música. Tocando do meio da música, o movimento continua no lugar certo da batida.
+- **Utilidade**: ganho, balanço, largura estéreo (de mono a extra largo), **mono abaixo de** uma frequência (grave sempre no centro), inverter a fase e trocar ou repetir os lados.
+- **Reverb de convolução**: a reverb de um lugar real. Vem com seis espaços (Quarto, Estúdio, Sala, Hall, Igreja e Placa) e aceita qualquer arquivo de resposta de impulso (IR) em wav, aiff ou flac, que entra no "Salvar com todos os sons". Pré-delay, cortes de grave e agudo, largura e mistura. Trocar o espaço com a música tocando não para o som.
+- **Vocoder**: faz outro som "falar" com a sua voz. A portadora pode ser outra faixa (escolha um sintetizador tocando acordes em "Portadora (faixa)"), uma serra numa nota fixa (voz de robô) ou ruído (sussurro). Formante, ataque, release, sibilância (deixa passar os "s" e "t" da voz) e mistura.
+
 ### Web
 - No **Imp LITE** os sons do kit também tocam inteiros e os chimbais se cortam, como no app.
 

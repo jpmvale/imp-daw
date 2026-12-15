@@ -52,6 +52,10 @@
 #include "model/Modulation.h"
 #include "model/ProjectFiles.h"
 #include "model/PluginGuard.h"
+#include "model/MixEffects.h"
+#include "model/ModEffects.h"
+#include "model/ConvolutionReverb.h"
+#include "model/Vocoder.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -1730,6 +1734,658 @@ namespace
         check (imp::Spectrum::getAfter (*eq) != nullptr, "desfazer traz de volta");
         file.deleteFile();
         wav.deleteFile();
+    }
+
+    void testEffects (te::Engine& engine)
+    {
+        std::cout << "Efeitos da Fase 3" << std::endl;
+        imp::Project p (engine);
+        p.createNew (false);
+        static constexpr double rate = 44100.0;
+        const double twoPi = juce::MathConstants<double>::twoPi;
+
+        auto make = [&] (const char* type) { return p.getEdit().getPluginCache().createNewPlugin (type, {}); };
+        auto process = [&] (te::Plugin& fx, juce::AudioBuffer<float>& b, int block, double startSec = 0.0)
+        {
+            fx.initialise ({ te::TimePosition::fromSeconds (startSec), rate, block });
+            for (int start = 0; start < b.getNumSamples(); start += block)
+            {
+                const int n = std::min (block, b.getNumSamples() - start);
+                te::PluginRenderContext fc (&b, start, n, nullptr, 0.0,
+                                            te::TimeRange (te::TimePosition::fromSeconds (startSec + start / rate), te::TimeDuration::fromSeconds (n / rate)),
+                                            true, false, true, false);
+                fx.applyToBuffer (fc);
+            }
+        };
+        auto level = [] (const juce::AudioBuffer<float>& b, int ch, double hz, double from, double len)
+        {
+            const int a = (int) (from * rate), n = (int) (len * rate);
+            const double w = juce::MathConstants<double>::twoPi * hz / rate, k = 2.0 * std::cos (w);
+            double s1 = 0, s2 = 0;
+            for (int i = a; i < a + n; ++i) { const double s0 = b.getSample (ch, i) + k * s1 - s2; s2 = s1; s1 = s0; }
+            return std::sqrt (std::max (0.0, s1 * s1 + s2 * s2 - k * s1 * s2)) * 2.0 / n;
+        };
+        auto rms = [] (const juce::AudioBuffer<float>& b, int ch, double from, double len)
+        {
+            return (double) b.getRMSLevel (ch, (int) (from * rate), (int) (len * rate));
+        };
+        auto dB = [] (double x) { return (double) juce::Decibels::gainToDecibels ((float) x, -200.0f); };
+        auto makeStereo = [&] (double seconds, std::function<std::pair<float, float> (double)> fn)
+        {
+            juce::AudioBuffer<float> b (2, (int) (seconds * rate));
+            for (int i = 0; i < b.getNumSamples(); ++i)
+            {
+                auto [l, r] = fn (i / rate);
+                b.setSample (0, i, l);
+                b.setSample (1, i, r);
+            }
+            return b;
+        };
+        auto sine = [twoPi] (double hz, double t) { return (float) std::sin (twoPi * hz * t); };
+        auto finite = [] (const juce::AudioBuffer<float>& b)
+        {
+            for (int c = 0; c < b.getNumChannels(); ++c)
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                    if (! std::isfinite (b.getSample (c, i))) return false;
+            return true;
+        };
+        auto set = [] (te::AutomatableParameter::Ptr param, float v) { param->setParameter (v, juce::sendNotification); };
+        auto listed = [] (const char* type)
+        {
+            for (auto& e : imp::getBuiltInEffects())
+                if (e.xmlTypeName == type) return e.category.isNotEmpty();
+            return false;
+        };
+
+        // Utilidade
+        {
+            auto plugin = make (imp::UtilityPlugin::xmlTypeName);
+            auto u = dynamic_cast<imp::UtilityPlugin*> (plugin.get());
+            check (u != nullptr && listed (imp::UtilityPlugin::xmlTypeName), "Utilidade criada e no menu");
+            if (u != nullptr)
+            {
+                auto in = makeStereo (1.0, [&] (double t) { return std::pair { 0.3f * sine (440, t), 0.3f * sine (660, t) }; });
+                auto out = in;
+                set (u->widthParam, 0.0f);
+                process (*u, out, 512);
+                float diff = 0.0f;
+                for (int i = 0; i < out.getNumSamples(); ++i) diff = std::max (diff, std::abs (out.getSample (0, i) - out.getSample (1, i)));
+                check (diff < 1.0e-5f, "largura 0% deixa mono (L = R)");
+                check (std::abs (dB (level (out, 0, 440, 0.2, 0.5)) - dB (0.15)) < 0.2, "mono soma os dois lados pela metade");
+
+                // Side-only bass and treble: the bass leaves the sides, the treble stays
+                set (u->widthParam, 1.0f);
+                set (u->monoBelowParam, 120.0f);
+                auto sides = makeStereo (1.0, [&] (double t) { const float a = 0.3f * sine (60, t) + 0.3f * sine (1000, t); return std::pair { a, -a }; });
+                auto sidesOut = sides;
+                process (*u, sidesOut, 512);
+                const double bassCut = dB (level (sidesOut, 0, 60, 0.3, 0.6)) - dB (level (sides, 0, 60, 0.3, 0.6));
+                const double trebleChange = dB (level (sidesOut, 0, 1000, 0.3, 0.6)) - dB (level (sides, 0, 1000, 0.3, 0.6));
+                check (bassCut < -20.0, "mono abaixo de 120 Hz tira o grave dos lados (" + juce::String (bassCut, 1) + " dB)");
+                check (std::abs (trebleChange) < 0.5, "o agudo dos lados fica (" + juce::String (trebleChange, 2) + " dB)");
+
+                auto centre = makeStereo (1.0, [&] (double t) { const float a = 0.3f * sine (60, t); return std::pair { a, a }; });
+                auto centreOut = centre;
+                process (*u, centreOut, 512);
+                check (std::abs (dB (level (centreOut, 0, 60, 0.3, 0.6)) - dB (level (centre, 0, 60, 0.3, 0.6))) < 0.1, "grave no centro nao muda");
+
+                set (u->monoBelowParam, 0.0f);
+                set (u->gainParam, 6.0f);
+                auto loud = in;
+                process (*u, loud, 512);
+                check (std::abs (dB (level (loud, 0, 440, 0.2, 0.5)) - dB (level (in, 0, 440, 0.2, 0.5)) - 6.0) < 0.1, "ganho +6 dB");
+
+                set (u->gainParam, 0.0f);
+                set (u->balanceParam, -1.0f);
+                auto left = in;
+                process (*u, left, 512);
+                check (rms (left, 1, 0.1, 0.8) < 1.0e-6 && std::abs (dB (rms (left, 0, 0.1, 0.8)) - dB (rms (in, 0, 0.1, 0.8))) < 0.1,
+                       "balanco todo para a esquerda cala a direita");
+
+                set (u->balanceParam, 0.0f);
+                set (u->phaseParam, (float) imp::UtilityPlugin::Phase::invertLeft);
+                set (u->channelsParam, (float) imp::UtilityPlugin::Channels::swap);
+                auto swapped = in;
+                process (*u, swapped, 512);
+                bool ok = true;
+                for (int i = 0; i < in.getNumSamples(); ++i)
+                    ok = ok && std::abs (swapped.getSample (0, i) + in.getSample (1, i)) < 1.0e-6f
+                            && std::abs (swapped.getSample (1, i) - in.getSample (0, i)) < 1.0e-6f;
+                check (ok, "trocar E/D e inverter a fase da esquerda");
+            }
+        }
+
+        // Transientes: hits of a 200 Hz tone with an instant start and an 80 ms decay
+        {
+            auto plugin = make (imp::TransientPlugin::xmlTypeName);
+            auto tr = dynamic_cast<imp::TransientPlugin*> (plugin.get());
+            check (tr != nullptr && listed (imp::TransientPlugin::xmlTypeName), "Transientes criado e no menu");
+            if (tr != nullptr)
+            {
+                const double hits[] = { 0.1, 0.8, 1.5 };
+                auto drums = makeStereo (2.2, [&] (double t)
+                {
+                    float x = 0.0f;
+                    for (auto h : hits)
+                        if (t >= h) x += 0.5f * (float) std::exp (-(t - h) / 0.08) * sine (200, t - h);
+                    return std::pair { x, x };
+                });
+                struct Change { double onset = 0, tail = 0; };
+                auto measure = [&] (float attack, float sustain)
+                {
+                    set (tr->attackParam, attack);
+                    set (tr->sustainParam, sustain);
+                    auto out = drums;
+                    process (*tr, out, 256);
+                    Change c;
+                    for (int h = 1; h < 3; ++h)
+                    {
+                        c.onset += (dB (rms (out, 0, hits[h], 0.005)) - dB (rms (drums, 0, hits[h], 0.005))) / 2.0;
+                        c.tail += (dB (rms (out, 0, hits[h] + 0.15, 0.1)) - dB (rms (drums, 0, hits[h] + 0.15, 0.1))) / 2.0;
+                    }
+                    check (finite (out), "Transientes: saida valida");
+                    return c;
+                };
+                auto moreAttack = measure (1.0f, 0.0f);
+                check (moreAttack.onset > 3.0 && std::abs (moreAttack.tail) < 1.5,
+                       "ataque +100%: inicio da batida mais forte, cauda igual (" + juce::String (moreAttack.onset, 1) + " / " + juce::String (moreAttack.tail, 1) + " dB)");
+                auto lessAttack = measure (-1.0f, 0.0f);
+                check (lessAttack.onset < -3.0 && std::abs (lessAttack.tail) < 1.5,
+                       "ataque -100%: inicio mais macio (" + juce::String (lessAttack.onset, 1) + " / " + juce::String (lessAttack.tail, 1) + " dB)");
+                auto moreSustain = measure (0.0f, 1.0f);
+                check (moreSustain.tail > 3.0 && std::abs (moreSustain.onset) < 2.0,
+                       "sustentacao +100%: cauda mais longa (" + juce::String (moreSustain.onset, 1) + " / " + juce::String (moreSustain.tail, 1) + " dB)");
+                auto lessSustain = measure (0.0f, -1.0f);
+                check (lessSustain.tail < -3.0 && std::abs (lessSustain.onset) < 2.0,
+                       "sustentacao -100%: cauda mais curta (" + juce::String (lessSustain.onset, 1) + " / " + juce::String (lessSustain.tail, 1) + " dB)");
+
+                for (double hz : { 1000.0, 50.0 })
+                {
+                    set (tr->attackParam, 1.0f);
+                    set (tr->sustainParam, 1.0f);
+                    auto steady = makeStereo (2.0, [&] (double t) { const float x = 0.3f * sine (hz, t); return std::pair { x, x }; });
+                    auto out = steady;
+                    process (*tr, out, 256);
+                    const double change = dB (level (out, 0, hz, 0.5, 1.0)) - dB (level (steady, 0, hz, 0.5, 1.0));
+                    check (std::abs (change) < 0.5, "som continuo (" + juce::String (hz, 0) + " Hz) nao muda (" + juce::String (change, 2) + " dB)");
+                }
+            }
+        }
+
+        // Multibanda (OTT)
+        {
+            using MB = imp::MultibandPlugin;
+            check (MB::compressionGainDb (-30.0f, 1.0f, 1.0f) == 0.0f, "OTT: entre os limiares nada muda");
+            check (MB::compressionGainDb (-6.0f, 1.0f, 1.0f) < -15.0f && MB::compressionGainDb (-6.0f, 1.0f, 0.0f) == 0.0f, "OTT: alto abaixa (so com Para baixo)");
+            check (MB::compressionGainDb (-56.0f, 1.0f, 1.0f) > 10.0f && MB::compressionGainDb (-56.0f, 0.0f, 1.0f) == 0.0f, "OTT: baixo sobe (so com Para cima)");
+            check (MB::compressionGainDb (-90.0f, 1.0f, 1.0f) == 0.0f, "OTT: silencio nao sobe");
+
+            auto plugin = make (MB::xmlTypeName);
+            auto mb = dynamic_cast<MB*> (plugin.get());
+            check (mb != nullptr && listed (MB::xmlTypeName), "Multibanda criado e no menu");
+            if (mb != nullptr)
+            {
+                auto tone = [&] (double hz, float amp)
+                {
+                    return makeStereo (1.5, [&] (double t) { const float x = amp * sine (hz, t); return std::pair { x, x }; });
+                };
+                auto changeAt = [&] (double hz, float amp)
+                {
+                    auto in = tone (hz, amp), out = in;
+                    process (*mb, out, 512);
+                    return dB (level (out, 0, hz, 0.8, 0.6)) - dB (level (in, 0, hz, 0.8, 0.6));
+                };
+
+                set (mb->depthParam, 0.0f);
+                double worst = 0.0;
+                for (double hz : { 50.0, 120.0, 400.0, 2500.0, 8000.0 })
+                    worst = std::max (worst, std::abs (changeAt (hz, 0.3f)));
+                check (worst < 0.3, "profundidade 0: as tres bandas somam reto (" + juce::String (worst, 2) + " dB)");
+
+                set (mb->bandGainParam[0], 6.0f);
+                const double lowUp = changeAt (50.0, 0.3f), highSame = changeAt (8000.0, 0.3f);
+                check (std::abs (lowUp - 6.0) < 0.4 && std::abs (highSame) < 0.3,
+                       "ganho dos graves so mexe nos graves (" + juce::String (lowUp, 2) + " / " + juce::String (highSame, 2) + " dB)");
+                set (mb->bandGainParam[0], 0.0f);
+
+                set (mb->depthParam, 1.0f);
+                const double loud = changeAt (1000.0, 0.7f);
+                const double quiet = changeAt (1000.0, 0.003f);
+                check (mb->getBandGainDb (1) > 3.0f, "medidor da banda do meio mostra o ganho");
+                const double silence = changeAt (1000.0, 0.00001f);
+                check (loud < -8.0, "OTT: som alto abaixa (" + juce::String (loud, 1) + " dB)");
+                check (quiet > 6.0, "OTT: som baixo sobe (" + juce::String (quiet, 1) + " dB)");
+                check (std::abs (silence) < 1.0, "OTT: quase silencio fica onde esta (" + juce::String (silence, 1) + " dB)");
+
+                auto noise = makeStereo (1.0, [rnd = juce::Random (5)] (double) mutable { const float x = 0.5f * (rnd.nextFloat() * 2.0f - 1.0f); return std::pair { x, x }; });
+                process (*mb, noise, 333);
+                check (finite (noise), "OTT: saida valida com ruido");
+            }
+        }
+
+        // Lo-fi
+        {
+            auto plugin = make (imp::LoFiPlugin::xmlTypeName);
+            auto lf = dynamic_cast<imp::LoFiPlugin*> (plugin.get());
+            check (lf != nullptr && listed (imp::LoFiPlugin::xmlTypeName), "Lo-fi criado e no menu");
+            if (lf != nullptr)
+            {
+                auto neutral = [&]
+                {
+                    set (lf->bitsParam, 16.0f);
+                    set (lf->rateParam, 44100.0f);
+                    for (auto prm : { lf->wowParam, lf->flutterParam, lf->hissParam, lf->crackleParam, lf->driveParam })
+                        set (prm, 0.0f);
+                    set (lf->toneParam, 1.0f);
+                    set (lf->mixParam, 1.0f);
+                };
+                auto in = makeStereo (2.0, [&] (double t) { return std::pair { 0.5f * sine (1000, t), 0.4f * sine (1000, t) }; });
+
+                neutral();
+                auto clean = in;
+                process (*lf, clean, 512);
+                const int lat = lf->getLatencySamples();
+                check (lat > 0 && std::abs (lf->getLatencySeconds() * rate - lat) < 1.0e-6, "Lo-fi informa a latencia (" + juce::String (lat) + " amostras)");
+                float err = 0.0f;
+                for (int c = 0; c < 2; ++c)
+                    for (int i = lat; i < clean.getNumSamples(); ++i)
+                        err = std::max (err, std::abs (clean.getSample (c, i) - in.getSample (c, i - lat)));
+                check (err < 1.0e-4f, "Lo-fi zerado so atrasa pela latencia informada (erro " + juce::String (err, 6) + ")");
+
+                auto errorRms = [&] (const juce::AudioBuffer<float>& b)
+                {
+                    double sum = 0.0;
+                    const int from = (int) (0.2 * rate), to = (int) (1.8 * rate);
+                    for (int i = from; i < to; ++i) { const double d = b.getSample (0, i) - in.getSample (0, i - lat); sum += d * d; }
+                    return std::sqrt (sum / (to - from));
+                };
+                set (lf->bitsParam, 4.0f);
+                auto crushed = in;
+                process (*lf, crushed, 512);
+                const double crushErr = errorRms (crushed);
+                check (crushErr > 0.01 && crushErr < 0.1, "4 bits: degraus no som (" + juce::String (dB (crushErr), 1) + " dB de erro)");
+
+                neutral();
+                set (lf->rateParam, 4000.0f);
+                auto decimated = in;
+                process (*lf, decimated, 512);
+                const double alias = dB (level (decimated, 0, 3000, 0.2, 1.5)) - dB (level (decimated, 0, 1000, 0.2, 1.5));
+                const double cleanAlias = dB (level (clean, 0, 3000, 0.2, 1.5)) - dB (level (clean, 0, 1000, 0.2, 1.5));
+                check (alias > -30.0 && cleanAlias < -80.0, "taxa 4 kHz: aparece o espelho em 3 kHz (" + juce::String (alias, 1) + " dB)");
+
+                // Wow: the pitch of a steady 1 kHz tone wobbles
+                auto pitchRange = [&] (const juce::AudioBuffer<float>& b)
+                {
+                    std::vector<double> crossings;
+                    for (int i = (int) (0.2 * rate); i < b.getNumSamples(); ++i)
+                    {
+                        const float a = b.getSample (0, i - 1), c = b.getSample (0, i);
+                        if (a < 0.0f && c >= 0.0f) crossings.push_back ((i - 1 + a / (a - c)) / rate);
+                    }
+                    double lo = 1.0e9, hi = 0.0;
+                    for (size_t k = 0; k + 50 < crossings.size(); k += 10)
+                    {
+                        const double f = 50.0 / (crossings[k + 50] - crossings[k]);
+                        lo = std::min (lo, f); hi = std::max (hi, f);
+                    }
+                    return hi - lo;
+                };
+                neutral();
+                set (lf->wowParam, 1.0f);
+                auto wobbly = in;
+                process (*lf, wobbly, 512);
+                const double wobble = pitchRange (wobbly), steady = pitchRange (clean);
+                check (wobble > 5.0 && steady < 0.5, "wow: a afinacao balanca (" + juce::String (wobble, 1) + " Hz, sem wow " + juce::String (steady, 2) + " Hz)");
+
+                juce::AudioBuffer<float> silence (2, (int) (2.0 * rate));
+                neutral();
+                set (lf->hissParam, 1.0f);
+                auto hissy = silence;
+                hissy.clear();
+                process (*lf, hissy, 512);
+                const double hissDb = dB (rms (hissy, 0, 0.1, 1.8));
+                check (hissDb > -60.0 && hissDb < -20.0, "chiado de fita no silencio (" + juce::String (hissDb, 1) + " dB)");
+
+                neutral();
+                set (lf->crackleParam, 1.0f);
+                auto vinyl = silence;
+                vinyl.clear();
+                process (*lf, vinyl, 512);
+                int clicks = 0;
+                for (int i = 1; i < vinyl.getNumSamples(); ++i)
+                    if (std::abs (vinyl.getSample (0, i)) > 0.02f && std::abs (vinyl.getSample (0, i - 1)) <= 0.02f) ++clicks;
+                check (clicks > 10 && clicks < 200, "estalos de vinil (" + juce::String (clicks) + " em 2 s)");
+
+                neutral();
+                auto quiet = silence;
+                quiet.clear();
+                process (*lf, quiet, 512);
+                check (quiet.getMagnitude (0, quiet.getNumSamples()) == 0.0f, "sem chiado e sem vinil: silencio continua silencio");
+
+                // The defaults do something audible and stay sane
+                auto defaults = make (imp::LoFiPlugin::xmlTypeName);
+                auto noisy = makeStereo (1.0, [rnd = juce::Random (9)] (double) mutable { const float x = 0.9f * (rnd.nextFloat() * 2.0f - 1.0f); return std::pair { x, -x }; });
+                process (*defaults, noisy, 300);
+                check (finite (noisy) && noisy.getMagnitude (0, noisy.getNumSamples()) < 2.0f, "Lo-fi padrao: saida valida");
+            }
+        }
+
+        // Auto-filtro and auto-pan follow the song's beat
+        {
+            using L = imp::TempoLfo;
+            check (L::getCycleBeats (5, 4) == 1.0 && L::getCycleBeats (3, 4) == 4.0 && L::getCycleBeats (3, 3) == 3.0
+                   && std::abs (L::getCycleBeats (10, 4) - 1.0 / 3.0) < 1.0e-9 && L::getCycleBeats (0, 4) == 0.0, "ritmos do LFO em batidas");
+            check (L::getRateNames().size() == 15 && L::getShapeNames().size() == 6, "nomes de ritmos e formas");
+            check (std::abs (L::shapeValue (L::Shape::sine, 0.25, 0) - 1.0f) < 1.0e-5f && L::shapeValue (L::Shape::square, 0.6, 0) == -1.0f
+                   && std::abs (L::shapeValue (L::Shape::triangle, 0.5, 0) - 0.0f) < 1.0e-5f && L::shapeValue (L::Shape::sawUp, 0.0, 0) == -1.0f,
+                   "formas do LFO");
+            bool repeatable = true, varied = false;
+            for (int k = 0; k < 20; ++k)
+            {
+                const float v = L::shapeValue (L::Shape::random, k + 0.3, k);
+                repeatable = repeatable && v == L::shapeValue (L::Shape::random, k + 0.9, k) && v >= -1.0f && v <= 1.0f;
+                varied = varied || std::abs (v - L::shapeValue (L::Shape::random, 0.3, 0)) > 0.2f;
+            }
+            check (repeatable && varied, "forma aleatoria: um valor por ciclo, igual em cada render");
+
+            p.setBpm (120.0);   // a beat every 0.5 s
+            auto plugin = make (imp::AutoFilterPlugin::xmlTypeName);
+            auto af = dynamic_cast<imp::AutoFilterPlugin*> (plugin.get());
+            check (af != nullptr && listed (imp::AutoFilterPlugin::xmlTypeName), "Auto-filtro criado e no menu");
+            if (af != nullptr)
+            {
+                // Square LFO at 1/4: the first half of each beat open (8 kHz), the second closed (125 Hz)
+                set (af->typeParam, 0.0f);
+                set (af->cutoffParam, 1000.0f);
+                set (af->resonanceParam, 0.0f);
+                set (af->depthParam, 1.0f);
+                set (af->rateParam, 5.0f);
+                set (af->shapeParam, (float) L::Shape::square);
+                auto in = makeStereo (2.0, [&] (double t) { const float x = 0.3f * sine (2000, t); return std::pair { x, x }; });
+                auto halves = [&] (double startSec)
+                {
+                    auto out = in;
+                    process (*af, out, 256, startSec);
+                    double open = 0, closed = 0;
+                    for (int beat = 1; beat < 3; ++beat)
+                    {
+                        // windows in song time, converted to the buffer's time
+                        open += dB (rms (out, 0, beat * 0.5 + 0.08 - startSec, 0.12)) / 2.0;
+                        closed += dB (rms (out, 0, beat * 0.5 + 0.33 - startSec, 0.12)) / 2.0;
+                    }
+                    return open - closed;
+                };
+                const double fromStart = halves (0.0), fromMiddle = halves (0.25);
+                check (fromStart > 20.0, "auto-filtro abre e fecha em cada batida (" + juce::String (fromStart, 1) + " dB)");
+                check (fromMiddle > 20.0, "tocando do meio de uma batida, continua no tempo da musica (" + juce::String (fromMiddle, 1) + " dB)");
+
+                set (af->depthParam, 0.0f);
+                set (af->cutoffParam, 200.0f);
+                auto dull = in;
+                process (*af, dull, 256);
+                set (af->envelopeParam, 1.0f);
+                auto bright = in;
+                process (*af, bright, 256);
+                const double envelopeGain = dB (rms (bright, 0, 0.5, 1.0)) - dB (rms (dull, 0, 0.5, 1.0));
+                check (envelopeGain > 10.0, "envelope: som forte abre o filtro (" + juce::String (envelopeGain, 1) + " dB)");
+                check (af->getCurrentCutoff() > 1000.0f, "corte atual para a tela");
+            }
+
+            auto panPlugin = make (imp::AutoPanPlugin::xmlTypeName);
+            auto ap = dynamic_cast<imp::AutoPanPlugin*> (panPlugin.get());
+            check (ap != nullptr && listed (imp::AutoPanPlugin::xmlTypeName), "Auto-pan criado e no menu");
+            if (ap != nullptr)
+            {
+                set (ap->depthParam, 1.0f);
+                set (ap->rateParam, 5.0f);
+                set (ap->shapeParam, (float) L::Shape::sine);
+                auto in = makeStereo (2.0, [&] (double t) { const float x = 0.3f * sine (500, t); return std::pair { x, x }; });
+                auto out = in;
+                process (*ap, out, 256);
+                // At a quarter of each beat (sine top) the left dips, at three quarters the right does
+                const double leftAtQuarter = dB (rms (out, 0, 1.125 - 0.005, 0.01)), rightAtQuarter = dB (rms (out, 1, 1.125 - 0.005, 0.01));
+                const double leftAtThree = dB (rms (out, 0, 1.375 - 0.005, 0.01)), rightAtThree = dB (rms (out, 1, 1.375 - 0.005, 0.01));
+                check (leftAtQuarter < rightAtQuarter - 25.0 && rightAtThree < leftAtThree - 25.0,
+                       "auto-pan vai de um lado para o outro a cada batida (" + juce::String (leftAtQuarter, 1) + " / " + juce::String (rightAtQuarter, 1) + " dB)");
+
+                set (ap->modeParam, 1.0f);
+                auto trem = in;
+                process (*ap, trem, 256);
+                bool same = true;
+                for (int i = 0; i < trem.getNumSamples(); ++i) same = same && trem.getSample (0, i) == trem.getSample (1, i);
+                const double dip = dB (rms (trem, 0, 1.125 - 0.005, 0.01)), top = dB (rms (trem, 0, 1.375 - 0.005, 0.01));
+                check (same && dip < top - 25.0, "tremolo: os dois lados pulsam juntos (" + juce::String (dip, 1) + " / " + juce::String (top, 1) + " dB)");
+
+                set (ap->depthParam, 0.0f);
+                auto untouched = in;
+                process (*ap, untouched, 256);
+                check (std::abs (dB (rms (untouched, 0, 0.1, 1.8)) - dB (rms (in, 0, 0.1, 1.8))) < 0.01, "profundidade 0 nao muda nada");
+            }
+        }
+
+        // Reverb de convolução
+        {
+            using CR = imp::ConvolutionReverbPlugin;
+            check (CR::getRoomNames().size() == 6, "seis espacos prontos");
+            // Schroeder decay: time from -5 to -25 dB, times 3
+            auto rt60 = [] (const juce::AudioBuffer<float>& ir, double irRate)
+            {
+                std::vector<double> tail ((size_t) ir.getNumSamples() + 1, 0.0);
+                for (int i = ir.getNumSamples() - 1; i >= 0; --i)
+                    tail[(size_t) i] = tail[(size_t) i + 1] + (double) ir.getSample (0, i) * ir.getSample (0, i) + (double) ir.getSample (1, i) * ir.getSample (1, i);
+                int at5 = -1, at25 = -1;
+                for (int i = 0; i < ir.getNumSamples(); ++i)
+                {
+                    const double d = 10.0 * std::log10 (tail[(size_t) i] / tail[0] + 1.0e-30);
+                    if (at5 < 0 && d <= -5.0) at5 = i;
+                    if (at25 < 0 && d <= -25.0) { at25 = i; break; }
+                }
+                return at5 >= 0 && at25 > at5 ? 3.0 * (at25 - at5) / irRate : 0.0;
+            };
+            const double quarto = rt60 (CR::makeRoom (0, 48000.0), 48000.0), sala = rt60 (CR::makeRoom (2, 48000.0), 48000.0),
+                         igreja = rt60 (CR::makeRoom (4, 48000.0), 48000.0);
+            check (quarto > 0.3 && quarto < 0.8 && sala > 1.0 && sala < 2.2 && igreja > 3.2 && igreja < 6.5,
+                   "tempos de reverb: quarto " + juce::String (quarto, 2) + " s, sala " + juce::String (sala, 2) + " s, igreja " + juce::String (igreja, 2) + " s");
+            auto placa = CR::makeRoom (5, 48000.0);
+            bool decorrelated = false;
+            for (int i = 0; i < 2000; ++i) decorrelated = decorrelated || std::abs (placa.getSample (0, i) - placa.getSample (1, i)) > 1.0e-3f;
+            check (decorrelated, "esquerda e direita diferentes (reverb estereo)");
+
+            auto plugin = make (CR::xmlTypeName);
+            auto cr = dynamic_cast<CR*> (plugin.get());
+            check (cr != nullptr && listed (CR::xmlTypeName), "Reverb de convolucao criada e no menu");
+            if (cr != nullptr)
+            {
+                check (cr->getRoom() == 2 && std::abs (cr->getIrSeconds() - 1.8) < 0.01, "comeca na Sala");
+                set (cr->mixParam, 1.0f);
+                set (cr->predelayParam, 0.0f);
+                set (cr->lowCutParam, 20.0f);
+                set (cr->highCutParam, 20000.0f);
+                auto impulseAt = [&] (double seconds, double hit)
+                {
+                    juce::AudioBuffer<float> b (2, (int) (seconds * rate));
+                    b.clear();
+                    b.setSample (0, (int) (hit * rate), 1.0f);
+                    b.setSample (1, (int) (hit * rate), 1.0f);
+                    return b;
+                };
+                auto room = [&] (int index)
+                {
+                    cr->setRoom (index);
+                    auto b = impulseAt (3.0, 0.1);
+                    process (*cr, b, 512);
+                    return b;
+                };
+                auto placaOut = room (5);
+                check (rms (placaOut, 0, 0.0, 0.0995) < 1.0e-7 && rms (placaOut, 0, 0.1, 0.01) > 1.0e-3,
+                       "sem latencia: a reverb comeca junto com o som (" + juce::String (dB (rms (placaOut, 0, 0.0, 0.0995)), 1) + " / "
+                       + juce::String (dB (rms (placaOut, 0, 0.1, 0.01)), 1) + " dB)");
+                check (finite (placaOut), "Reverb: saida valida");
+                auto quartoOut = room (0), igrejaOut = room (4);
+                const double quartoLate = dB (rms (quartoOut, 0, 1.1, 0.3)), igrejaLate = dB (rms (igrejaOut, 0, 1.1, 0.3));
+                check (igrejaLate > quartoLate + 20.0, "igreja soa muito mais longa que o quarto (" + juce::String (igrejaLate, 1) + " / " + juce::String (quartoLate, 1) + " dB)");
+
+                set (cr->predelayParam, 50.0f);
+                auto delayed = room (5);
+                check (rms (delayed, 0, 0.0, 0.149) < 1.0e-7 && rms (delayed, 0, 0.15, 0.01) > 1.0e-3, "pre-delay de 50 ms");
+                set (cr->predelayParam, 0.0f);
+
+                set (cr->mixParam, 0.0f);
+                auto dryOnly = impulseAt (1.0, 0.1);
+                process (*cr, dryOnly, 512);
+                check (dryOnly.getSample (0, (int) (0.1 * rate)) == 1.0f && rms (dryOnly, 0, 0.11, 0.5) == 0.0, "mistura 0%: so o som seco");
+                set (cr->mixParam, 1.0f);
+
+                // An IR file: one echo 100 ms after the hit
+                auto irFile = juce::File::createTempFile (".wav");
+                writeWav (irFile, 0.3, [] (double t) { return t < 1.0 / 44100.0 ? 1.0f : (std::abs (t - 0.1) < 0.5 / 44100.0 ? 0.5f : 0.0f); });
+                check (cr->setIrFile (irFile) && cr->getRoom() == -1 && ! cr->isIrFileMissing() && cr->getIrFile() == irFile, "carrega IR de arquivo");
+                auto echoed = impulseAt (1.0, 0.1);
+                process (*cr, echoed, 512);
+                int loudest = 0;
+                for (int i = (int) (0.15 * rate); i < echoed.getNumSamples(); ++i)
+                    if (std::abs (echoed.getSample (0, i)) > std::abs (echoed.getSample (0, loudest))) loudest = i;
+                check (std::abs (loudest / rate - 0.2) < 0.002, "o eco do arquivo aparece 100 ms depois (" + juce::String (loudest / rate, 3) + " s)");
+                check (! cr->setIrFile (juce::File::createTempFile (".wav")), "arquivo vazio nao vira IR");
+
+                const auto missing = irFile.getSiblingFile ("nao-existe-ir.wav");
+                cr->state.setProperty ("irFile", missing.getFullPathName(), nullptr);
+                check (cr->isIrFileMissing() && std::abs (cr->getIrSeconds() - 1.8) < 0.01, "IR sumiu: toca a Sala e avisa");
+                irFile.deleteFile();
+
+                // Changing the space while playing: picked up by the audio thread without stopping
+                cr->setRoom (0);
+                juce::AudioBuffer<float> live (2, (int) (4.0 * rate));
+                live.clear();
+                live.setSample (0, (int) (2.5 * rate), 1.0f);
+                live.setSample (1, (int) (2.5 * rate), 1.0f);
+                cr->initialise ({ te::TimePosition(), rate, 512 });
+                for (int start = 0; start < live.getNumSamples(); start += 512)
+                {
+                    if (start == (int) (1.0 * rate) / 512 * 512)
+                    {
+                        cr->setRoom (4);
+                        for (int k = 0; k < 50 && cr->getIrSeconds() < 5.0; ++k) juce::Thread::sleep (10);
+                    }
+                    const int n = std::min (512, live.getNumSamples() - start);
+                    te::PluginRenderContext fc (&live, start, n, nullptr, 0.0,
+                                                te::TimeRange (te::TimePosition::fromSeconds (start / rate), te::TimeDuration::fromSeconds (n / rate)),
+                                                true, false, true, false);
+                    cr->applyToBuffer (fc);
+                    if (start > (int) (1.0 * rate) && start < (int) (2.0 * rate))
+                        juce::Thread::sleep (2);   // give JUCE's loader thread time, as a real-time callback would
+                }
+                const double liveLate = dB (rms (live, 0, 3.5, 0.3));
+                check (liveLate > quartoLate + 20.0, "troca de espaco tocando: a igreja entra sem parar (" + juce::String (liveLate, 1) + " dB)");
+                check (finite (live), "troca de espaco: saida valida");
+            }
+        }
+
+        // Vocoder
+        {
+            using V = imp::VocoderPlugin;
+            auto plugin = make (V::xmlTypeName);
+            auto voc = dynamic_cast<V*> (plugin.get());
+            check (voc != nullptr && listed (V::xmlTypeName), "Vocoder criado e no menu");
+            if (voc != nullptr)
+            {
+                check (voc->getInputChannelNames().size() == 3, "vocoder tem entrada de portadora (sidechain)");
+                check (std::abs (V::getBandHz (0) - 100.0f) < 0.01f && std::abs (V::getBandHz (V::numBands - 1) - 8000.0f) < 1.0f, "20 bandas de 100 Hz a 8 kHz");
+
+                auto voice = makeStereo (2.0, [&] (double t) { const float x = 0.3f * sine (1000, t); return std::pair { x, x }; });
+                set (voc->carrierParam, (float) V::Carrier::saw);
+                set (voc->noteParam, 48.0f);   // C3, 130.8 Hz
+                set (voc->sibilanceParam, 0.0f);
+                auto robot = voice;
+                process (*voc, robot, 512);
+                const double h8 = dB (level (robot, 0, 130.81 * 8, 0.5, 1.0)), h30 = dB (level (robot, 0, 130.81 * 30, 0.5, 1.0)),
+                             at1k = dB (level (robot, 0, 1000.0, 0.5, 1.0));
+                check (h8 > h30 + 20.0, "a voz em 1 kHz acende a regiao de 1 kHz da serra (" + juce::String (h8, 1) + " / " + juce::String (h30, 1) + " dB)");
+                check (h8 > at1k + 15.0, "o que sai tem a afinacao da portadora, nao da voz (" + juce::String (h8, 1) + " / " + juce::String (at1k, 1) + " dB)");
+                const double levelChange = dB (rms (robot, 0, 0.5, 1.0)) - dB (rms (voice, 0, 0.5, 1.0));
+                check (std::abs (levelChange) < 5.0, "volume parecido com o da voz (" + juce::String (levelChange, 1) + " dB)");
+                // Noise with a voice-like spectrum (most of it under 3 kHz)
+                auto breath = makeStereo (2.0, [rnd = juce::Random (4), a = 0.0f, b = 0.0f] (double) mutable
+                {
+                    a += 0.35f * (rnd.nextFloat() * 2.0f - 1.0f - a);
+                    b += 0.35f * (a - b);
+                    return std::pair { b, b };
+                });
+                auto breathOut = breath;
+                process (*voc, breathOut, 512);
+                const double breathChange = dB (rms (breathOut, 0, 0.5, 1.0)) - dB (rms (breath, 0, 0.5, 1.0));
+                check (std::abs (breathChange) < 5.0, "volume parecido com som largo (ruido) tambem (" + juce::String (breathChange, 1) + " dB)");
+                check (finite (robot), "Vocoder: saida valida");
+
+                set (voc->formantParam, 1.0f);
+                auto shifted = voice;
+                process (*voc, shifted, 512);
+                check (dB (level (shifted, 0, 130.81 * 16, 0.5, 1.0)) > dB (level (shifted, 0, 130.81 * 8, 0.5, 1.0)) + 6.0, "formante +1 oitava sobe o brilho");
+                set (voc->formantParam, 0.0f);
+
+                juce::AudioBuffer<float> silentVoice (2, (int) (1.0 * rate));
+                silentVoice.clear();
+                set (voc->carrierParam, (float) V::Carrier::noise);
+                process (*voc, silentVoice, 512);
+                check (rms (silentVoice, 0, 0.2, 0.7) < 1.0e-4, "sem voz, sem som");
+
+                // Sidechain carrier: a 220 Hz sawtooth on the third channel
+                juce::AudioBuffer<float> withCarrier (3, voice.getNumSamples());
+                for (int i = 0; i < withCarrier.getNumSamples(); ++i)
+                {
+                    withCarrier.setSample (0, i, voice.getSample (0, i));
+                    withCarrier.setSample (1, i, voice.getSample (1, i));
+                    float saw = 0.0f;
+                    for (int h = 1; h < 40; ++h) saw += 0.3f * sine (220.0 * h, i / rate) / (float) h;
+                    withCarrier.setSample (2, i, saw);
+                }
+                set (voc->carrierParam, (float) V::Carrier::sidechain);
+                process (*voc, withCarrier, 512);
+                check (dB (level (withCarrier, 0, 1100.0, 0.5, 1.0)) > dB (level (withCarrier, 0, 130.81 * 8, 0.5, 1.0)) + 15.0,
+                       "portadora de outra faixa: sai com as notas dela");
+
+                set (voc->mixParam, 0.0f);
+                auto dry = voice;
+                process (*voc, dry, 512);
+                bool same = true;
+                for (int i = 0; i < dry.getNumSamples(); ++i) same = same && dry.getSample (0, i) == voice.getSample (0, i);
+                check (same, "mistura 0%: so a voz");
+
+                // Choosing a carrier track wires the sidechain and switches the carrier to it
+                auto vocalTrack = p.addAudioTrack ("Voz");
+                auto synthTrack = p.addAudioTrack ("Synth");
+                auto added = dynamic_cast<V*> (p.addEffect (*vocalTrack, V::xmlTypeName));
+                check (added != nullptr, "vocoder na faixa");
+                if (added != nullptr)
+                {
+                    p.setSidechainSource (*added, synthTrack);
+                    check (p.getSidechainSource (*added) == synthTrack && juce::roundToInt (added->carrierParam->getCurrentValue()) == (int) V::Carrier::sidechain,
+                           "escolher a faixa portadora liga o sidechain");
+                    p.setSidechainSource (*added, nullptr);
+                    check (p.getSidechainSource (*added) == nullptr && juce::roundToInt (added->carrierParam->getCurrentValue()) == (int) V::Carrier::saw,
+                           "tirar a faixa volta para a serra");
+                }
+            }
+        }
+
+        // Every new effect on a track renders to a valid file
+        {
+            auto track = p.addAudioTrack ("Todos os efeitos");
+            auto wav = juce::File::createTempFile (".wav");
+            writeWav (wav, 2.0, [] (double t) { return (float) (0.4 * std::sin (juce::MathConstants<double>::twoPi * 220.0 * t) * std::exp (-3.0 * std::fmod (t, 0.5))); });
+            p.importAudio (*track, wav, te::TimePosition());
+            for (auto type : { imp::UtilityPlugin::xmlTypeName, imp::TransientPlugin::xmlTypeName, imp::MultibandPlugin::xmlTypeName,
+                               imp::LoFiPlugin::xmlTypeName, imp::AutoFilterPlugin::xmlTypeName, imp::AutoPanPlugin::xmlTypeName,
+                               imp::ConvolutionReverbPlugin::xmlTypeName, imp::VocoderPlugin::xmlTypeName })
+                check (p.addEffect (*track, type) != nullptr, juce::String ("na faixa: ") + type);
+            auto out = juce::File::createTempFile (".wav");
+            const bool rendered = imp::Export::render (p, out, imp::Export::Settings()).wasOk();
+            auto stats = analyse (engine, out);
+            check (rendered && stats.seconds > 1.9 && stats.rms > 0.001f && stats.peak < 4.0f,
+                   "exporta com os 8 efeitos novos (pico " + juce::String (stats.peak, 2) + ", rms " + juce::String (stats.rms, 3) + ")");
+            wav.deleteFile();
+            out.deleteFile();
+        }
     }
 
     void testReverseToggle (te::Engine& engine)
@@ -6761,6 +7417,8 @@ int main()
             testWarpAndEnvelopes (engine);
             testTrackSpectrum (engine);
         }
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "effects")
+            testEffects (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "reverse")
         {
             for (int round = 0; round < juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ROUNDS", "1").getIntValue(); ++round)
@@ -6788,6 +7446,7 @@ int main()
             testTempoFollowTiming (engine);
             testWarpAndEnvelopes (engine);
             testTrackSpectrum (engine);
+            testEffects (engine);
             testReverseToggle (engine);
         }
     }

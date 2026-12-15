@@ -19,15 +19,21 @@ namespace
         return f.isAChildOf (imp) && ! f.isAChildOf (imp.getChildFile ("Audio"));
     }
 
-    bool isPluginWithSound (const juce::ValueTree& v)
+    const juce::Identifier irFileID ("irFile");
+
+    /** The property holding a file for Imp's plugins that play one: the sampler's and the
+        granular synth's sound, the convolution reverb's IR. */
+    juce::Identifier soundPropertyOf (const juce::ValueTree& v)
     {
-        if (! v.hasType (te::IDs::PLUGIN)) return false;
+        if (! v.hasType (te::IDs::PLUGIN)) return {};
         const auto type = v[te::IDs::type].toString();
-        return type == "impSampler" || type == "impGranular";
+        if (type == "impSampler" || type == "impGranular") return soundID;
+        if (type == "impConvolution") return irFileID;
+        return {};
     }
 
     /** Calls fn for every file reference in the edit: clip and take sources, and the sounds of
-        Imp's sampler and granular synth. */
+        Imp's sampler and granular synth, the IR of the convolution reverb. */
     void forEachReference (te::Edit& edit, const std::function<void (juce::ValueTree, const juce::Identifier&, const juce::File&)>& fn)
     {
         std::function<void (juce::ValueTree)> walk = [&] (juce::ValueTree v)
@@ -38,9 +44,9 @@ namespace
                 if (f != juce::File() && (f.existsAsFile() || f.hasFileExtension ("wav;aif;aiff;flac;ogg;mp3")))
                     fn (v, te::IDs::source, f);
             }
-            if (isPluginWithSound (v))
-                if (auto s = v[soundID].toString(); s.isNotEmpty() && juce::File::isAbsolutePath (s))
-                    fn (v, soundID, juce::File (s));
+            if (const auto id = soundPropertyOf (v); id.isValid())
+                if (auto s = v[id].toString(); s.isNotEmpty() && juce::File::isAbsolutePath (s))
+                    fn (v, id, juce::File (s));
             for (auto child : v)
                 walk (child);
         };

@@ -8,6 +8,8 @@
 #include "model/VocalEffects.h"
 #include "model/MidiEffects.h"
 #include "model/VocalTuner.h"
+#include "model/ConvolutionReverb.h"
+#include "model/Vocoder.h"
 #include "model/PitchDetect.h"
 #include "model/InstrumentLibrary.h"
 #include "ui/Theme.h"
@@ -156,8 +158,11 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     if (auto fourOsc = dynamic_cast<te::FourOscPlugin*> (&p))
         addFourOscControls (*fourOsc);
 
-    if (dynamic_cast<te::CompressorPlugin*> (&p) != nullptr)
+    if (dynamic_cast<te::CompressorPlugin*> (&p) != nullptr || dynamic_cast<VocoderPlugin*> (&p) != nullptr)
         addSidechainControl();
+
+    if (auto conv = dynamic_cast<ConvolutionReverbPlugin*> (&p))
+        addConvolutionControls (*conv);
 
     if (auto sampler = dynamic_cast<SamplerInstrument*> (&p))
         addSamplerControls (*sampler);
@@ -1105,8 +1110,10 @@ void PluginCard::addGranularControls (GranularSynth& synth)
 
 void PluginCard::addSidechainControl()
 {
+    const bool vocoder = dynamic_cast<VocoderPlugin*> (plugin.get()) != nullptr;
     sidechainBox = combos.add (new juce::ComboBox());
-    sidechainBox->setTooltip ("Faixa que comanda o compressor: quando ela toca, esta faixa abaixa (ex.: o bumbo abaixando o baixo)");
+    sidechainBox->setTooltip (vocoder ? juce::String::fromUTF8 ("Faixa que dá o som: ela \"fala\" com a voz desta faixa (ex.: um sintetizador tocando acordes)")
+                                      : juce::String ("Faixa que comanda o compressor: quando ela toca, esta faixa abaixa (ex.: o bumbo abaixando o baixo)"));
     sidechainBox->onChange = [this]
     {
         const int i = sidechainBox->getSelectedItemIndex();
@@ -1115,11 +1122,82 @@ void PluginCard::addSidechainControl()
     };
     addAndMakeVisible (sidechainBox);
 
-    auto l = comboLabels.add (new juce::Label ({}, "Sidechain"));
+    auto l = comboLabels.add (new juce::Label ({}, vocoder ? "Portadora (faixa)" : "Sidechain"));
     l->setFont (juce::FontOptions (10.5f));
     l->setColour (juce::Label::textColourId, Colours::textDim);
     addAndMakeVisible (l);
     refreshSidechainBox();
+}
+
+void PluginCard::addConvolutionControls (ConvolutionReverbPlugin& conv)
+{
+    te::Plugin::Ptr keep = &conv;
+    roomBox = combos.add (new juce::ComboBox());
+    roomBox->setTooltip (juce::String::fromUTF8 ("O espaço da reverb. \"Carregar IR...\" usa a resposta de impulso de um lugar real (arquivo wav/aiff/flac)"));
+    roomBox->onChange = [this, keep]
+    {
+        auto c = dynamic_cast<ConvolutionReverbPlugin*> (keep.get());
+        const int id = roomBox->getSelectedId();
+        if (c == nullptr || id <= 0)
+            return;
+        if (id <= ConvolutionReverbPlugin::getRoomNames().size())
+        {
+            if (c->getRoom() != id - 1)
+            {
+                state.edit().getUndoManager().beginNewTransaction();
+                c->setRoom (id - 1);
+            }
+            return;
+        }
+        if (id == 100)
+        {
+            refreshConvolutionBox();   // keep showing the current space while the file chooser is open
+            chooser = std::make_shared<juce::FileChooser> ("Resposta de impulso (IR)", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                           "*.wav;*.aif;*.aiff;*.flac");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                  [this, keep] (const juce::FileChooser& fc)
+            {
+                auto cr = dynamic_cast<ConvolutionReverbPlugin*> (keep.get());
+                if (cr == nullptr || ! fc.getResult().existsAsFile())
+                    return;
+                state.edit().getUndoManager().beginNewTransaction();
+                if (! cr->setIrFile (fc.getResult()))
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Reverb",
+                                                            juce::String::fromUTF8 ("Não deu para ler esse arquivo como resposta de impulso."));
+                refreshConvolutionBox();
+            });
+        }
+    };
+    addAndMakeVisible (roomBox);
+
+    auto l = comboLabels.add (new juce::Label ({}, juce::String::fromUTF8 ("Espaço")));
+    l->setFont (juce::FontOptions (10.5f));
+    l->setColour (juce::Label::textColourId, Colours::textDim);
+    addAndMakeVisible (l);
+    refreshConvolutionBox();
+}
+
+void PluginCard::refreshConvolutionBox()
+{
+    auto c = dynamic_cast<ConvolutionReverbPlugin*> (plugin.get());
+    if (roomBox == nullptr || c == nullptr || roomBox->isPopupActive())
+        return;
+
+    const auto rooms = ConvolutionReverbPlugin::getRoomNames();
+    const auto file = c->getIrFile();
+    const juce::String fileText = file == juce::File() ? juce::String()
+                                : file.getFileNameWithoutExtension() + (c->isIrFileMissing() ? juce::String::fromUTF8 (" (não encontrado)") : juce::String());
+    const int fileItems = fileText.isNotEmpty() ? 1 : 0;
+    if (roomBox->getNumItems() != rooms.size() + 1 + fileItems || (fileItems > 0 && roomBox->getItemText (rooms.size()) != fileText))
+    {
+        roomBox->clear (juce::dontSendNotification);
+        for (int i = 0; i < rooms.size(); ++i)
+            roomBox->addItem (rooms[i], i + 1);
+        if (fileItems > 0)
+            roomBox->addItem (fileText, 99);
+        roomBox->addItem ("Carregar IR...", 100);
+    }
+    roomBox->setSelectedId (c->getRoom() >= 0 ? c->getRoom() + 1 : 99, juce::dontSendNotification);
 }
 
 void PluginCard::refreshSidechainBox()
@@ -1140,7 +1218,8 @@ void PluginCard::refreshSidechainBox()
     {
         sidechainTracks = candidates;
         sidechainBox->clear (juce::dontSendNotification);
-        sidechainBox->addItem ("Nenhum (normal)", 1);
+        sidechainBox->addItem (dynamic_cast<VocoderPlugin*> (plugin.get()) != nullptr ? juce::String::fromUTF8 ("Nenhuma (serra ou ruído)")
+                                                                                     : juce::String ("Nenhum (normal)"), 1);
         for (int i = 0; i < candidates.size(); ++i)
             sidechainBox->addItem (candidates[i]->getName(), i + 2);
     }
@@ -1283,6 +1362,7 @@ void PluginCard::update()
     for (auto k : knobs) k->update();
     if (rackPanel != nullptr) rackPanel->update();
     refreshSidechainBox();
+    refreshConvolutionBox();
     if (waveform != nullptr) waveform->repaint();
     if (eqGraph != nullptr) eqGraph->repaint();
 
@@ -1434,6 +1514,22 @@ void DeviceChainView::syncLfoCards()
     resized();
 }
 
+void addEffectsMenu (juce::PopupMenu& menu, std::function<void (const juce::String&)> onPick)
+{
+    juce::StringArray categories;
+    for (auto& e : getBuiltInEffects())
+        categories.addIfNotAlreadyThere (e.category);
+
+    for (auto& category : categories)
+    {
+        juce::PopupMenu sub;
+        for (auto& e : getBuiltInEffects())
+            if (e.category == category)
+                sub.addItem (e.displayName, [onPick, type = e.xmlTypeName] { onPick (type); });
+        menu.addSubMenu (category, sub);
+    }
+}
+
 void DeviceChainView::showAddMenu()
 {
     if (track == nullptr) return;
@@ -1441,12 +1537,11 @@ void DeviceChainView::showAddMenu()
     te::Track::Ptr t = track;
     const bool isAudioTrack = dynamic_cast<te::AudioTrack*> (t.get()) != nullptr;
 
-    for (auto& e : getBuiltInEffects())
-        m.addItem (juce::String::fromUTF8 (e.displayName.toRawUTF8()), [this, t, type = e.xmlTypeName]
-        {
-            state.edit().getUndoManager().beginNewTransaction();
-            state.project.addEffect (*t, type);
-        });
+    addEffectsMenu (m, [this, t] (const juce::String& type)
+    {
+        state.edit().getUndoManager().beginNewTransaction();
+        state.project.addEffect (*t, type);
+    });
 
     // Ready vocal chains (gate, EQ, compressor, de-esser...)
     if (auto at = dynamic_cast<te::AudioTrack*> (t.get()); at != nullptr && getTrackKind (*at) != TrackKind::returnBus)

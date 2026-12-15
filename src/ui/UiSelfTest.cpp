@@ -6,6 +6,10 @@
 #include "model/AudioClips.h"
 #include "model/Spectrum.h"
 #include "model/Exporter.h"
+#include "model/MixEffects.h"
+#include "model/ModEffects.h"
+#include "model/ConvolutionReverb.h"
+#include "model/Vocoder.h"
 #include "ui/DeviceChainView.h"
 #include "ui/AudioClipEditor.h"
 #include "ui/WarpView.h"
@@ -370,6 +374,63 @@ void UiSelfTest::build()
         envelopeParam = editor->getEnvelopeParam();
         check (envelopeParam != nullptr && ClipEnvelopes::has (*clip, *envelopeParam), "desenhar cria o envelope do clipe de audio");
         snapshot ("17-envelope-audio");
+    } });
+
+    steps.push_back ({ "efeitos novos", [this, &state, &project, findMidi]
+    {
+        juce::PopupMenu menu;
+        int categories = 0, effects = 0;
+        addEffectsMenu (menu, [] (const juce::String&) {});
+        for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+            if (auto sub = it.getItem().subMenu.get())
+            {
+                ++categories;
+                for (juce::PopupMenu::MenuItemIterator inner (*sub); inner.next();) ++effects;
+            }
+        check (categories == 7 && effects == (int) getBuiltInEffects().size(),
+               "menu de efeitos em 7 categorias (" + juce::String (categories) + ", " + juce::String (effects) + " efeitos)");
+
+        auto midi = findMidi();
+        auto track = midi != nullptr ? dynamic_cast<te::AudioTrack*> (midi->getTrack()) : nullptr;
+        if (track == nullptr) { check (false, "faixa para os efeitos novos"); return; }
+        state.selectTrack (track);
+        project.getEdit().getUndoManager().beginNewTransaction();
+        for (auto type : { UtilityPlugin::xmlTypeName, TransientPlugin::xmlTypeName, MultibandPlugin::xmlTypeName, LoFiPlugin::xmlTypeName,
+                           AutoFilterPlugin::xmlTypeName, AutoPanPlugin::xmlTypeName, ConvolutionReverbPlugin::xmlTypeName, VocoderPlugin::xmlTypeName })
+            project.addEffect (*track, type);
+        project.getEdit().getUndoManager().beginNewTransaction();
+        main.tabs->setCurrentTabIndex (MainComponent::devicesTab);
+
+        auto chain = dynamic_cast<DeviceChainView*> (main.tabs->getTabContentComponent (MainComponent::devicesTab));
+        if (chain == nullptr) { check (false, "aba de efeitos"); return; }
+        chain->rebuild();
+        int found = 0;
+        PluginCard* convCard = nullptr;
+        PluginCard* vocCard = nullptr;
+        for (auto card : chain->cards)
+        {
+            const auto type = card->plugin->getPluginType();
+            for (auto t : { UtilityPlugin::xmlTypeName, TransientPlugin::xmlTypeName, MultibandPlugin::xmlTypeName, LoFiPlugin::xmlTypeName,
+                            AutoFilterPlugin::xmlTypeName, AutoPanPlugin::xmlTypeName, ConvolutionReverbPlugin::xmlTypeName, VocoderPlugin::xmlTypeName })
+                if (type == t) ++found;
+            if (type == ConvolutionReverbPlugin::xmlTypeName) convCard = card;
+            if (type == VocoderPlugin::xmlTypeName) vocCard = card;
+        }
+        check (found == 8, "os 8 efeitos novos aparecem na cadeia (" + juce::String (found) + ")");
+        check (convCard != nullptr && convCard->roomBox != nullptr && convCard->roomBox->getText() == "Sala"
+               && ! convCard->knobs.isEmpty(), "reverb de convolucao mostra o espaco (Sala) e os botoes");
+        check (vocCard != nullptr && vocCard->sidechainBox != nullptr && vocCard->sidechainBox->getNumItems() > 1,
+               "vocoder mostra a lista de faixas portadoras");
+        if (convCard != nullptr && convCard->roomBox != nullptr)
+        {
+            convCard->roomBox->setSelectedId (5, juce::sendNotificationSync);   // Igreja
+            auto conv = dynamic_cast<ConvolutionReverbPlugin*> (convCard->plugin.get());
+            check (conv != nullptr && conv->getRoom() == 4, "escolher Igreja na lista troca o espaco");
+            chain->viewport.setViewPosition (std::max (0, convCard->getX() - 8), 0);
+        }
+        snapshot ("18-efeitos-novos");
+        main.runCommand ("undo");
+        main.runCommand ("undo");
     } });
 
     steps.push_back ({ "fim", [this] { finish(); } });

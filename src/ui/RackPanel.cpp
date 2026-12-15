@@ -402,8 +402,7 @@ void RackPanel::showAddPluginMenu()
     };
 
     juce::PopupMenu m;
-    for (auto& e : getBuiltInEffects())
-        m.addItem (juce::String::fromUTF8 (e.displayName.toRawUTF8()), [add, type = e.xmlTypeName] { add (type); });
+    addEffectsMenu (m, [add] (const juce::String& type) { add (type); });
 
     juce::PopupMenu instruments;
     instruments.addItem ("Sintetizador 4OSC", [add] { add (te::FourOscPlugin::xmlTypeName); });

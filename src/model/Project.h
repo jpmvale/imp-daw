@@ -19,7 +19,8 @@ namespace imp
     bool isMidiTrack (const te::AudioTrack&);
 
     /** The built-in effects offered in the UI: display name + Tracktion type name. */
-    struct EffectType { juce::String displayName, xmlTypeName; };
+    struct EffectType { juce::String displayName, xmlTypeName, category; };
+    /** The Imp's own effects, in menu order, each with the submenu it goes in. */
     const std::vector<EffectType>& getBuiltInEffects();
 
     /** Owns the Edit (the song) and implements every editing operation the UI uses,

@@ -7,6 +7,7 @@
 namespace imp
 {
     class VocalTunerPlugin;
+    class ConvolutionReverbPlugin;
     class WavetableSynth;
     class GranularSynth;
     class RackPanel;
@@ -51,7 +52,7 @@ namespace imp
         juce::OwnedArray<juce::ComboBox> combos;   // 4OSC: preset, waves, filter, voices
         juce::OwnedArray<juce::Label> comboLabels;
         void addFourOscControls (te::FourOscPlugin&);
-        juce::ComboBox* sidechainBox = nullptr;           // compressors: which track drives it
+        juce::ComboBox* sidechainBox = nullptr;           // compressors: which track drives it; vocoder: the carrier
         juce::Array<te::AudioTrack::Ptr> sidechainTracks;
         void addSidechainControl();
         void refreshSidechainBox();
@@ -62,14 +63,22 @@ namespace imp
         void addWavetableControls (WavetableSynth&);
         void addGranularControls (GranularSynth&);
         void addTunerControls (VocalTunerPlugin&);
+        void addConvolutionControls (ConvolutionReverbPlugin&);
+        void refreshConvolutionBox();
+        juce::ComboBox* roomBox = nullptr;                 // convolution reverb: the space or IR file
         std::unique_ptr<juce::Component> eqGraph;           // equaliser: the response curve
         std::unique_ptr<juce::Component> spectrumView;      // analyser: the track's spectrum
         std::unique_ptr<RackPanel> rackPanel;               // racks: macros, chains, plugins
         static constexpr int knobW = 66, knobH = 78, eqGraphW = 300, spectrumW = 420;
         int rows = 2;
+        friend class UiSelfTest;
     };
 
     /** Instrument + effects of the selected track, with an "add effect" menu. */
+    /** Fills a menu with the Imp's effects, one submenu per category (EQ e filtros,
+        Dinâmica, Espaço...). onPick gets the plugin's xml type. */
+    void addEffectsMenu (juce::PopupMenu&, std::function<void (const juce::String&)> onPick);
+
     class DeviceChainView : public juce::Component, private juce::ChangeListener, private juce::Timer
     {
     public:

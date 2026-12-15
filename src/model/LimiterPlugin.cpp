@@ -10,6 +10,10 @@
 #include "model/GranularSynth.h"
 #include "model/Surround.h"
 #include "model/DrumPads.h"
+#include "model/MixEffects.h"
+#include "model/ModEffects.h"
+#include "model/ConvolutionReverb.h"
+#include "model/Vocoder.h"
 
 namespace imp
 {
@@ -156,6 +160,14 @@ void registerImpPlugins (te::Engine& engine)
     engine.getPluginManager().createBuiltInType<GatePlugin>();
     engine.getPluginManager().createBuiltInType<LoudnessMeterPlugin>();
     engine.getPluginManager().createBuiltInType<SpectrumPlugin>();
+    engine.getPluginManager().createBuiltInType<UtilityPlugin>();
+    engine.getPluginManager().createBuiltInType<TransientPlugin>();
+    engine.getPluginManager().createBuiltInType<MultibandPlugin>();
+    engine.getPluginManager().createBuiltInType<LoFiPlugin>();
+    engine.getPluginManager().createBuiltInType<AutoFilterPlugin>();
+    engine.getPluginManager().createBuiltInType<AutoPanPlugin>();
+    engine.getPluginManager().createBuiltInType<ConvolutionReverbPlugin>();
+    engine.getPluginManager().createBuiltInType<VocoderPlugin>();
     engine.getPluginManager().createBuiltInType<WavetableSynth>();
     engine.getPluginManager().createBuiltInType<GranularSynth>();
     engine.getPluginManager().createBuiltInType<SurroundPanner>();

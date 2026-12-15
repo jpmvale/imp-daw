@@ -15,6 +15,10 @@
 #include "model/VocalEffects.h"
 #include "model/Loudness.h"
 #include "model/Spectrum.h"
+#include "model/MixEffects.h"
+#include "model/ModEffects.h"
+#include "model/ConvolutionReverb.h"
+#include "model/Vocoder.h"
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
 #include "model/Timeline.h"
@@ -63,22 +67,31 @@ bool isMidiTrack (const te::AudioTrack& t)
 
 const std::vector<EffectType>& getBuiltInEffects()
 {
+    const auto u = [] (const char* text) { return juce::String::fromUTF8 (text); };
     static const std::vector<EffectType> effects {
-        { "Equalizador",     te::EqualiserPlugin::xmlTypeName },
-        { "Compressor",      te::CompressorPlugin::xmlTypeName },
-        { "Reverb",          ImpReverbPlugin::xmlTypeName },
-        { juce::String::fromUTF8 ("Saturação"), SaturatorPlugin::xmlTypeName },
-        { "Delay",           te::DelayPlugin::xmlTypeName },
-        { "Chorus",          te::ChorusPlugin::xmlTypeName },
-        { "Phaser",          te::PhaserPlugin::xmlTypeName },
-        { "Filtro",          te::LowPassPlugin::xmlTypeName },
-        { "Pitch shift",     te::PitchShiftPlugin::xmlTypeName },
-        { "Limiter",         LimiterPlugin::xmlTypeName },
-        { "Analisador de espectro", SpectrumPlugin::xmlTypeName },
-        { "De-esser (voz)",  DeEsserPlugin::xmlTypeName },
-        { "Noise gate",      GatePlugin::xmlTypeName },
-        { "Afinador (voz)",  VocalTunerPlugin::xmlTypeName },
-        { "Reverb simples",  te::ReverbPlugin::xmlTypeName },
+        { "Equalizador",              te::EqualiserPlugin::xmlTypeName,  u ("EQ e filtros") },
+        { "Filtro",                   te::LowPassPlugin::xmlTypeName,    u ("EQ e filtros") },
+        { "Auto-filtro",              AutoFilterPlugin::xmlTypeName,     u ("EQ e filtros") },
+        { "Compressor",               te::CompressorPlugin::xmlTypeName, u ("Dinâmica") },
+        { "Multibanda (OTT)",         MultibandPlugin::xmlTypeName,      u ("Dinâmica") },
+        { "Transientes",              TransientPlugin::xmlTypeName,      u ("Dinâmica") },
+        { "Limiter",                  LimiterPlugin::xmlTypeName,        u ("Dinâmica") },
+        { "Noise gate",               GatePlugin::xmlTypeName,           u ("Dinâmica") },
+        { "De-esser (voz)",           DeEsserPlugin::xmlTypeName,        u ("Dinâmica") },
+        { "Reverb",                   ImpReverbPlugin::xmlTypeName,      u ("Espaço") },
+        { u ("Reverb de convolução"), ConvolutionReverbPlugin::xmlTypeName, u ("Espaço") },
+        { "Delay",                    te::DelayPlugin::xmlTypeName,      u ("Espaço") },
+        { "Reverb simples",           te::ReverbPlugin::xmlTypeName,     u ("Espaço") },
+        { "Chorus",                   te::ChorusPlugin::xmlTypeName,     u ("Modulação") },
+        { "Phaser",                   te::PhaserPlugin::xmlTypeName,     u ("Modulação") },
+        { "Auto-pan e tremolo",       AutoPanPlugin::xmlTypeName,        u ("Modulação") },
+        { u ("Saturação"),            SaturatorPlugin::xmlTypeName,      u ("Cor e lo-fi") },
+        { "Lo-fi",                    LoFiPlugin::xmlTypeName,           u ("Cor e lo-fi") },
+        { "Afinador (voz)",           VocalTunerPlugin::xmlTypeName,     u ("Voz") },
+        { "Vocoder",                  VocoderPlugin::xmlTypeName,        u ("Voz") },
+        { "Pitch shift",              te::PitchShiftPlugin::xmlTypeName, u ("Voz") },
+        { "Utilidade",                UtilityPlugin::xmlTypeName,        u ("Ferramentas") },
+        { "Analisador de espectro",   SpectrumPlugin::xmlTypeName,       u ("Ferramentas") },
     };
     return effects;
 }
@@ -1303,18 +1316,23 @@ void Project::ensureSends()
 void Project::setSidechainSource (te::Plugin& plugin, te::AudioTrack* source)
 {
     auto comp = dynamic_cast<te::CompressorPlugin*> (&plugin);
+    auto vocoder = dynamic_cast<VocoderPlugin*> (&plugin);
 
     if (source == nullptr || source == plugin.getOwnerTrack())
     {
         plugin.setSidechainSourceID ({});
         if (comp != nullptr) comp->useSidechainTrigger = false;
+        if (vocoder != nullptr && juce::roundToInt (vocoder->carrierParam->getCurrentValue()) == (int) VocoderPlugin::Carrier::sidechain)
+            vocoder->carrierParam->setParameter ((float) VocoderPlugin::Carrier::saw, juce::sendNotification);
         return;
     }
 
     plugin.setSidechainSourceID (source->itemID);
     if (plugin.getNumWires() == 0)
-        plugin.guessSidechainRouting();   // main L/R through, source L+R into the trigger input
+        plugin.guessSidechainRouting();   // main L/R through, source L+R into the trigger (or carrier) input
     if (comp != nullptr) comp->useSidechainTrigger = true;
+    if (vocoder != nullptr)   // the other track becomes the sound that talks
+        vocoder->carrierParam->setParameter ((float) VocoderPlugin::Carrier::sidechain, juce::sendNotification);
 }
 
 te::AudioTrack* Project::getSidechainSource (te::Plugin& plugin) const
