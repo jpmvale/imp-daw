@@ -205,7 +205,7 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
     envelopeBox.onChange = [this]
     {
         const int i = envelopeBox.getSelectedId() - 1000;
-        envelopeParam = juce::isPositiveAndBelow (i, envelopeTargets.size()) ? envelopeTargets[i] : nullptr;
+        envelopeTarget = juce::isPositiveAndBelow (i, envelopeTargets.size()) ? envelopeTargets[i] : ClipEnvelopes::Target();
         repaint();
     };
     addChildComponent (envelopeBox);
@@ -213,6 +213,29 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
     watcher.onChange = [this] { refresh(); if (warpMode) warpView->syncFromClip(); repaint(); };
     state.addChangeListener (this);
     changeListenerCallback (nullptr);
+    startTimerHz (4);
+}
+
+void AudioClipEditor::followSelection()
+{
+    auto selected = dynamic_cast<te::WaveAudioClip*> (state.getSelectedClip());
+    if (selected != clip.get())
+        setClip (selected);
+}
+
+void AudioClipEditor::visibilityChanged()
+{
+    if (isShowing())
+        followSelection();
+}
+
+void AudioClipEditor::timerCallback()
+{
+    // Always show the selected audio clip, even if a selection message was missed
+    // (seen on Windows, as in the piano roll: the tab showed no clip while one was selected)
+    if (isShowing())
+        if (auto selected = dynamic_cast<te::WaveAudioClip*> (state.getSelectedClip()); selected != nullptr && selected != clip.get())
+            setClip (selected);
 }
 
 void AudioClipEditor::setWarpMode (bool on)
@@ -228,9 +251,14 @@ void AudioClipEditor::setWarpMode (bool on)
 }
 
 //==============================================================================
+te::AutomatableParameter* AudioClipEditor::getEnvelopeParam() const
+{
+    return clip != nullptr ? ClipEnvelopes::find (*clip, envelopeTarget) : nullptr;
+}
+
 void AudioClipEditor::refreshEnvelopeBox()
 {
-    auto shown = envelopeParam;
+    const auto shown = envelopeTarget;
     envelopeBox.clear (juce::dontSendNotification);
     envelopeTargets.clear();
     envelopeBox.addItem ("Envelope do clipe: nenhum"_u, 1);
@@ -239,15 +267,15 @@ void AudioClipEditor::refreshEnvelopeBox()
         auto targets = ClipEnvelopes::getTargets (*clip);
         for (int i = 0; i < targets.size(); ++i)
         {
-            envelopeTargets.add (targets[i]);
+            envelopeTargets.add (ClipEnvelopes::Target::of (*targets[i]));
             const bool used = ClipEnvelopes::has (*clip, *targets[i]);
             envelopeBox.addItem (("Envelope: "_u) + (used ? juce::String::fromUTF8 ("\xe2\x97\x8f ") : juce::String()) + ClipEnvelopes::getName (*targets[i]), 1000 + i);
         }
     }
-    envelopeParam = nullptr;
+    envelopeTarget = {};
     int id = 1;
     for (int i = 0; i < envelopeTargets.size(); ++i)
-        if (envelopeTargets[i] == shown) { id = 1000 + i; envelopeParam = shown; }
+        if (shown.paramID.isNotEmpty() && envelopeTargets[i] == shown) { id = 1000 + i; envelopeTarget = shown; }
     envelopeBox.setSelectedId (id, juce::dontSendNotification);
 }
 
@@ -295,6 +323,7 @@ void AudioClipEditor::paintEnvelope (juce::Graphics& g)
         return;
     g.setColour (Colours::background);
     g.fillRoundedRectangle (lane.toFloat(), 4.0f);
+    auto envelopeParam = getEnvelopeParam();
     if (envelopeParam == nullptr)
     {
         g.setColour (Colours::textDim);
@@ -347,6 +376,7 @@ void AudioClipEditor::paintEnvelope (juce::Graphics& g)
 
 void AudioClipEditor::drawEnvelopeTo (const juce::MouseEvent& e)
 {
+    auto envelopeParam = getEnvelopeParam();
     if (clip == nullptr || envelopeParam == nullptr) return;
     auto lane = envelopeArea().toFloat().reduced (0.0f, 6.0f);
     const double beat = std::max (0.0, beatAtSource (sourceTimeAt ((float) e.x)));
@@ -373,9 +403,7 @@ AudioClipEditor::~AudioClipEditor()
 
 void AudioClipEditor::changeListenerCallback (juce::ChangeBroadcaster*)
 {
-    auto selected = dynamic_cast<te::WaveAudioClip*> (state.getSelectedClip());
-    if (selected != clip.get())
-        setClip (selected);
+    followSelection();
 }
 
 juce::Array<juce::Component*> AudioClipEditor::selectionControls()
@@ -433,7 +461,7 @@ void AudioClipEditor::applyToSelection (std::function<te::WaveAudioClip* (te::Wa
 void AudioClipEditor::mouseDown (const juce::MouseEvent& e)
 {
     drawingEnvelope = erasingEnvelope = false;
-    if (clip != nullptr && envelopeParam != nullptr && envelopeArea().contains (e.getPosition()))
+    if (clip != nullptr && getEnvelopeParam() != nullptr && envelopeArea().contains (e.getPosition()))
     {
         state.edit().getUndoManager().beginNewTransaction();
         erasingEnvelope = e.mods.isPopupMenu() || e.mods.isCommandDown();

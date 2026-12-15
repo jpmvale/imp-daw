@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
+#include "model/ClipEnvelopes.h"
 
 namespace imp
 {
@@ -10,7 +11,8 @@ namespace imp
     /** Settings for the selected audio clip: follow the project tempo (time-stretch),
         source BPM, transpose, gain, fades, loop, reverse and stretch quality. */
     class AudioClipEditor : public juce::Component,
-                            private juce::ChangeListener
+                            private juce::ChangeListener,
+                            private juce::Timer
     {
     public:
         explicit AudioClipEditor (AppState&);
@@ -18,8 +20,11 @@ namespace imp
 
         void paint (juce::Graphics&) override;
         void resized() override;
+        void visibilityChanged() override;
 
     private:
+        void timerCallback() override;
+        void followSelection();
         AppState& state;
         te::WaveAudioClip::Ptr clip;
         TreeWatcher watcher;
@@ -58,8 +63,10 @@ namespace imp
 
         // Clip envelope lane under the waveform
         juce::ComboBox envelopeBox;
-        juce::Array<te::AutomatableParameter::Ptr> envelopeTargets;
-        te::AutomatableParameter::Ptr envelopeParam;
+        // Kept by identity: holding the parameters would keep them past their plugin
+        juce::Array<ClipEnvelopes::Target> envelopeTargets;
+        ClipEnvelopes::Target envelopeTarget;
+        te::AutomatableParameter* getEnvelopeParam() const;
         double lastEnvBeat = 0.0;
         float lastEnvValue = 0.0f;
         bool drawingEnvelope = false, erasingEnvelope = false;

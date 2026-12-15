@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
+#include "model/ClipEnvelopes.h"
 #include "model/Scales.h"
 #include "model/NoteExpression.h"
 #include "model/MidiEdit.h"
@@ -105,12 +106,9 @@ namespace imp
         // Clip envelopes: lane envelopeLaneBase - i draws envelopeTargets[i] (a track parameter)
         static constexpr int envelopeLaneBase = -100;
         static bool isEnvelopeLane (int t)              { return t <= envelopeLaneBase; }
-        juce::Array<te::AutomatableParameter::Ptr> envelopeTargets;
-        te::AutomatableParameter* getEnvelopeParam() const
-        {
-            const int i = envelopeLaneBase - laneType;
-            return isEnvelopeLane (laneType) && juce::isPositiveAndBelow (i, envelopeTargets.size()) ? envelopeTargets[i].get() : nullptr;
-        }
+        // Kept by identity: holding the parameters would keep them past their plugin
+        juce::Array<ClipEnvelopes::Target> envelopeTargets;
+        te::AutomatableParameter* getEnvelopeParam() const;
         double pixelsPerBeat = 80.0;
         float rowHeight = 14.0f;
         double scrollBeats = 0.0;

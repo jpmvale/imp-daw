@@ -1099,10 +1099,21 @@ te::MidiClip* PianoRoll::getClip() const
     return clip != nullptr && clip->getTrack() != nullptr ? clip.get() : nullptr;
 }
 
+te::AutomatableParameter* PianoRoll::getEnvelopeParam() const
+{
+    const int i = envelopeLaneBase - laneType;
+    if (! isEnvelopeLane (laneType) || ! juce::isPositiveAndBelow (i, envelopeTargets.size()))
+        return nullptr;
+    auto c = getClip();
+    return c != nullptr ? ClipEnvelopes::find (*c, envelopeTargets[i]) : nullptr;
+}
+
 void PianoRoll::refreshLaneBox()
 {
     // Keep what the lane shows: an envelope by its parameter, the rest by id
-    auto shown = getEnvelopeParam();
+    const int shownIndex = envelopeLaneBase - laneType;
+    const auto shown = isEnvelopeLane (laneType) && juce::isPositiveAndBelow (shownIndex, envelopeTargets.size())
+                           ? envelopeTargets[shownIndex] : ClipEnvelopes::Target();
     const int keepId = laneBox.getSelectedId();
 
     laneBox.clear (juce::dontSendNotification);
@@ -1121,16 +1132,16 @@ void PianoRoll::refreshLaneBox()
             laneBox.addSectionHeading ("Envelope do clipe"_u);
         for (int i = 0; i < targets.size(); ++i)
         {
-            envelopeTargets.add (targets[i]);
+            envelopeTargets.add (ClipEnvelopes::Target::of (*targets[i]));
             const bool used = ClipEnvelopes::has (*c, *targets[i]);
             laneBox.addItem ((used ? juce::String::fromUTF8 ("\xe2\x97\x8f ") : juce::String()) + ClipEnvelopes::getName (*targets[i]), 1000 + i);
         }
     }
 
     int id = keepId >= 1000 ? 0 : keepId;
-    if (shown != nullptr)
+    if (shown.paramID.isNotEmpty())
         for (int i = 0; i < envelopeTargets.size(); ++i)
-            if (envelopeTargets[i].get() == shown) id = 1000 + i;
+            if (envelopeTargets[i] == shown) id = 1000 + i;
     if (id == 0)
     {
         id = 1;

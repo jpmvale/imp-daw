@@ -35,6 +35,7 @@ void SpectrumPlugin::applyToBuffer (const te::PluginRenderContext& fc)
             sum += fc.destBuffer->getSample (c, fc.bufferStartSample + i);
         history[(size_t) ((count + (juce::uint64) i) % (juce::uint64) historySize)] = sum * scale;
     }
+    historyRate.store (sampleRate, std::memory_order_relaxed);
     written.store (count + (juce::uint64) fc.bufferNumSamples, std::memory_order_release);
 }
 

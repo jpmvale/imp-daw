@@ -37,7 +37,9 @@ namespace imp
             display does not notice). */
         juce::uint64 copyLatest (float* dest, int numSamples) const;
         juce::uint64 getWriteCount() const              { return written.load(); }
-        double getSampleRate() const                    { return sampleRate; }
+        /** The sample rate of the samples in the history: the rate of the graph that last
+            played through the analyser (an export can run at another rate than the device). */
+        double getSampleRate() const                    { return historyRate.load (std::memory_order_acquire); }
 
         /** Another track whose analyser is drawn over this one (its item ID, "" = none),
             to see where two sounds fight for the same frequencies. */
@@ -46,6 +48,7 @@ namespace imp
     private:
         std::vector<float> history = std::vector<float> ((size_t) historySize, 0.0f);
         std::atomic<juce::uint64> written { 0 };
+        std::atomic<double> historyRate { 44100.0 };
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpectrumPlugin)
     };

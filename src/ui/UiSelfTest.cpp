@@ -324,11 +324,20 @@ void UiSelfTest::build()
         waitBeforeNextStep ([editor, clip] { return editor != nullptr && editor->clip.get() == clip; }, 25);
     } });
 
-    steps.push_back ({ "marcadores de warp", [this]
+    steps.push_back ({ "marcadores de warp", [this, &state]
     {
         auto editor = dynamic_cast<AudioClipEditor*> (main.tabs->getTabContentComponent (MainComponent::audioTab));
         auto clip = editor != nullptr ? editor->clip : nullptr;
-        check (clip != nullptr, "a aba Audio abriu o clipe");
+        juce::String what = "a aba Audio abriu o clipe";
+        if (clip == nullptr)
+        {
+            // Say what is selected, to tell a missed selection from a lost one
+            auto sel = state.getSelectedClip();
+            what << " (selecionado: "
+                 << (sel == nullptr ? juce::String ("nenhum") : sel->getName() + (dynamic_cast<te::WaveAudioClip*> (sel) != nullptr ? " (audio)" : " (nao e audio)"))
+                 << ", aba " << main.tabs->getCurrentTabIndex() << ")";
+        }
+        check (clip != nullptr, what);
         if (clip == nullptr) return;
         editor->setWarpMode (true);
         auto& warp = *editor->warpView;
@@ -354,10 +363,12 @@ void UiSelfTest::build()
         editor->setWarpMode (false);
         editor->envelopeBox.setSelectedId (1000, juce::sendNotificationSync);
         auto lane = editor->envelopeArea();
-        check (editor->envelopeParam != nullptr && ! lane.isEmpty(), "faixa de envelope embaixo da forma de onda");
-        if (editor->envelopeParam == nullptr || lane.isEmpty()) return;
+        auto envelopeParam = editor->getEnvelopeParam();
+        check (envelopeParam != nullptr && ! lane.isEmpty(), "faixa de envelope embaixo da forma de onda");
+        if (envelopeParam == nullptr || lane.isEmpty()) return;
         drag (*editor, { (float) lane.getX() + 20.0f, (float) lane.getBottom() - 8.0f }, { (float) lane.getRight() - 40.0f, (float) lane.getY() + 10.0f });
-        check (ClipEnvelopes::has (*clip, *editor->envelopeParam), "desenhar cria o envelope do clipe de audio");
+        envelopeParam = editor->getEnvelopeParam();
+        check (envelopeParam != nullptr && ClipEnvelopes::has (*clip, *envelopeParam), "desenhar cria o envelope do clipe de audio");
         snapshot ("17-envelope-audio");
     } });
 

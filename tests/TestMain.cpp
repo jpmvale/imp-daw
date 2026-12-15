@@ -1667,6 +1667,13 @@ namespace
         check (low > gap + 30.0f && high > gap + 30.0f,
                "picos em 80 Hz e 5 kHz (" + juce::String (low, 1) + ", " + juce::String (high, 1) + ", entre eles " + juce::String (gap, 1) + " dB)");
 
+        // After an export Tracktion sets the plugins up again at the device's rate (48 kHz on
+        // the macOS CI machine): the history still holds the export's samples, read at their own rate
+        tap->initialise ({ te::TimePosition(), 48000.0, 512 });
+        imp::Spectrum::Analyser later;
+        check (later.pull (*tap) && std::abs (later.levelAt (5000.0f) - high) < 1.0f && std::abs (later.levelAt (80.0f) - low) < 1.0f,
+               "a taxa do som guardado, nao a do dispositivo (" + juce::String (later.levelAt (5000.0f), 1) + " dB em 5 kHz)");
+
         // The analyser sees what comes out of the EQ: a low shelf lifts 80 Hz and leaves 5 kHz
         eq->loFreq->setParameter (300.0f, juce::sendNotification);
         eq->loGain->setParameter (12.0f, juce::sendNotification);

@@ -16,6 +16,20 @@ namespace imp
             parameter of its plugins. */
         juce::Array<te::AutomatableParameter*> getTargets (te::Clip&);
 
+        /** A target by its owner (plugin) and parameter ID, for views to keep: a parameter
+            must not be held past its plugin (deleting a track, undo), so they look it up again. */
+        struct Target
+        {
+            te::EditItemID owner;
+            juce::String paramID;
+
+            static Target of (const te::AutomatableParameter&);
+            bool operator== (const Target& o) const     { return owner == o.owner && paramID == o.paramID; }
+        };
+
+        /** The clip's target with this identity, or nullptr if it is gone. */
+        te::AutomatableParameter* find (te::Clip&, const Target&);
+
         /** Parameters that have an envelope in this clip. */
         juce::Array<te::AutomatableParameter*> getUsed (te::Clip&);
 

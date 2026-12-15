@@ -28,6 +28,21 @@ juce::Array<te::AutomatableParameter*> getTargets (te::Clip& clip)
     return {};
 }
 
+Target Target::of (const te::AutomatableParameter& p)
+{
+    return { p.getOwnerID(), p.paramID };
+}
+
+te::AutomatableParameter* find (te::Clip& clip, const Target& target)
+{
+    if (target.paramID.isEmpty())
+        return nullptr;
+    for (auto p : getTargets (clip))
+        if (Target::of (*p) == target)
+            return p;
+    return nullptr;
+}
+
 juce::Array<te::AutomatableParameter*> getUsed (te::Clip& clip)
 {
     juce::Array<te::AutomatableParameter*> used;
