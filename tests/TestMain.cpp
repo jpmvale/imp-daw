@@ -1668,11 +1668,31 @@ namespace
                "picos em 80 Hz e 5 kHz (" + juce::String (low, 1) + ", " + juce::String (high, 1) + ", entre eles " + juce::String (gap, 1) + " dB)");
 
         // After an export Tracktion sets the plugins up again at the device's rate (48 kHz on
-        // the macOS CI machine): the history still holds the export's samples, read at their own rate
-        tap->initialise ({ te::TimePosition(), 48000.0, 512 });
-        imp::Spectrum::Analyser later;
-        check (later.pull (*tap) && std::abs (later.levelAt (5000.0f) - high) < 1.0f && std::abs (later.levelAt (80.0f) - low) < 1.0f,
-               "a taxa do som guardado, nao a do dispositivo (" + juce::String (later.levelAt (5000.0f), 1) + " dB em 5 kHz)");
+        // the macOS CI machine): the history still holds the export's samples, read at their own
+        // rate. Checked on an analyser outside the song, which the live audio thread can't feed.
+        {
+            auto loose = p.getEdit().getPluginCache().createNewPlugin (imp::SpectrumPlugin::xmlTypeName, {});
+            auto sp = dynamic_cast<imp::SpectrumPlugin*> (loose.get());
+            check (sp != nullptr, "analisador avulso");
+            if (sp != nullptr)
+            {
+                const int n = imp::SpectrumPlugin::historySize;
+                juce::AudioBuffer<float> b (2, n);
+                for (int i = 0; i < n; ++i)
+                    for (int c = 0; c < 2; ++c)
+                        b.setSample (c, i, (float) (0.3 * std::sin (juce::MathConstants<double>::twoPi * 5000.0 * i / 44100.0)));
+                sp->initialise ({ te::TimePosition(), 44100.0, n });
+                te::PluginRenderContext fc (&b, 0, n, nullptr, 0.0, te::TimeRange (te::TimePosition(), te::TimeDuration::fromSeconds (n / 44100.0)),
+                                            true, false, true, false);
+                sp->applyToBuffer (fc);
+                sp->initialise ({ te::TimePosition(), 48000.0, 512 });
+                imp::Spectrum::Analyser later;
+                const bool got = later.pull (*sp);
+                const float at5k = later.levelAt (5000.0f), at700 = later.levelAt (700.0f);
+                check (got && at5k > at700 + 30.0f,
+                       "a taxa do som guardado, nao a do dispositivo (" + juce::String (at5k, 1) + " dB em 5 kHz, " + juce::String (at700, 1) + " dB em 700 Hz)");
+            }
+        }
 
         // The analyser sees what comes out of the EQ: a low shelf lifts 80 Hz and leaves 5 kHz
         eq->loFreq->setParameter (300.0f, juce::sendNotification);
