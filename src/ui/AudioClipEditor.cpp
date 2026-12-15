@@ -285,11 +285,18 @@ static int envelopeLaneHeight (int total)
     return total >= 100 ? juce::jlimit (36, 64, total * 2 / 5) : 0;
 }
 
+bool AudioClipEditor::envelopeOverWaveform() const
+{
+    // Short screens (768 px tall laptops) have no room for a lane: the envelope is drawn over the waveform
+    return envelopeLaneHeight (std::max (60, getHeight() - 206)) == 0;
+}
+
 juce::Rectangle<int> AudioClipEditor::envelopeArea() const
 {
     auto r = getLocalBounds().reduced (10).withTrimmedTop (32).withHeight (std::max (60, getHeight() - 206));
-    const int lane = envelopeLaneHeight (r.getHeight());
-    return lane > 0 ? r.removeFromBottom (lane) : juce::Rectangle<int>();
+    if (envelopeOverWaveform())
+        return getEnvelopeParam() != nullptr ? r : juce::Rectangle<int>();
+    return r.removeFromBottom (envelopeLaneHeight (r.getHeight()));
 }
 
 double AudioClipEditor::beatAtSource (double src) const
@@ -321,8 +328,11 @@ void AudioClipEditor::paintEnvelope (juce::Graphics& g)
     auto lane = envelopeArea();
     if (lane.isEmpty() || clip == nullptr)
         return;
-    g.setColour (Colours::background);
-    g.fillRoundedRectangle (lane.toFloat(), 4.0f);
+    if (! envelopeOverWaveform())
+    {
+        g.setColour (Colours::background);
+        g.fillRoundedRectangle (lane.toFloat(), 4.0f);
+    }
     auto envelopeParam = getEnvelopeParam();
     if (envelopeParam == nullptr)
     {
@@ -617,7 +627,8 @@ void AudioClipEditor::paint (juce::Graphics& g)
     if (clip == nullptr || thumbnail == nullptr)
         return;
 
-    paintEnvelope (g);
+    if (! envelopeOverWaveform())
+        paintEnvelope (g);
     if (warpMode)
         return;
 
@@ -670,21 +681,30 @@ void AudioClipEditor::paint (juce::Graphics& g)
         g.setColour (Colours::textDim);
         g.drawText ("Lendo o arquivo...", area, juce::Justification::centred);
     }
+
+    if (envelopeOverWaveform())
+        paintEnvelope (g);
 }
 
 void AudioClipEditor::resized()
 {
     auto r = getLocalBounds().reduced (10);
     auto top = r.removeFromTop (26);
-    infoLabel.setBounds (top.removeFromRight (360));
+    if (envelopeOverWaveform())
+    {
+        envelopeBox.setBounds (top.removeFromRight (230).withSizeKeepingCentre (230, 22));
+        top.removeFromRight (10);
+    }
+    infoLabel.setBounds (top.removeFromRight (std::min (360, top.getWidth() / 2)));
     titleLabel.setBounds (top);
     emptyLabel.setBounds (getLocalBounds());
 
     warpView->setBounds (waveformArea());
-    if (auto lane = envelopeArea(); ! lane.isEmpty())
+    if (! envelopeOverWaveform())
+    {
+        auto lane = envelopeArea();
         envelopeBox.setBounds (lane.getRight() - 236, lane.getY() + 3, 230, std::min (22, lane.getHeight() - 6));
-    else
-        envelopeBox.setBounds ({});
+    }
     r = getLocalBounds().reduced (10).withTrimmedTop (32 + std::max (60, getHeight() - 206));
     r.removeFromTop (8);
 

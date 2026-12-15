@@ -67,6 +67,7 @@ namespace imp
         juce::Array<ClipEnvelopes::Target> envelopeTargets;
         ClipEnvelopes::Target envelopeTarget;
         te::AutomatableParameter* getEnvelopeParam() const;
+        bool envelopeOverWaveform() const;
         double lastEnvBeat = 0.0;
         float lastEnvValue = 0.0f;
         bool drawingEnvelope = false, erasingEnvelope = false;

@@ -27,7 +27,7 @@
 
 ### Envelopes de clipe
 - **Movimentos que moram dentro do clipe**: volume, pan ou qualquer botão dos efeitos da faixa, desenhados no clipe. Eles andam, copiam e repetem junto com o clipe (diferente da automação da faixa, que fica presa na linha do tempo).
-- No **piano roll**, escolha o envelope na lista da faixa de baixo (seção "Envelope do clipe"); na aba **Áudio**, na faixa de envelope embaixo da forma de onda. Desenhe com o mouse; botão direito apaga. Os envelopes em uso aparecem com ● na lista.
+- No **piano roll**, escolha o envelope na lista da faixa de baixo (seção "Envelope do clipe"); na aba **Áudio**, na faixa de envelope embaixo da forma de onda (em telas baixas, como notebooks de 768 px, o envelope aparece por cima da forma de onda e a lista vai para o título). Desenhe com o mouse; botão direito apaga. Os envelopes em uso aparecem com ● na lista.
 
 ### Espectro
 - **Analisador de espectro** (+ Efeito): mostra as frequências da faixa naquele ponto da cadeia. **Comparar com** põe por cima o espectro de outra faixa que também tenha um analisador, para ver onde dois sons brigam (bumbo e baixo, voz e violão).
