@@ -2,6 +2,7 @@
 #include "SandboxOS.h"
 #include "PluginGuard.h"
 #include <map>
+#include <mutex>
 #include <new>
 #include <thread>
 
@@ -1010,10 +1011,16 @@ namespace
 
     Shared* sharedForCrashHandler = nullptr;
 
-    void childCrashed (void*)
+    void childCrashed (void* info)
     {
         if (sharedForCrashHandler != nullptr)
             sharedForCrashHandler->crashed = 1;
+       #if ! JUCE_WINDOWS
+        PluginSandbox::childLog ("crash, signal " + juce::String ((int) (juce::pointer_sized_int) info) + "\n" + juce::SystemStats::getStackBacktrace());
+       #else
+        juce::ignoreUnused (info);
+        PluginSandbox::childLog ("crash\n" + juce::SystemStats::getStackBacktrace());
+       #endif
         sandbox::exitNow (3);
     }
 
@@ -1039,6 +1046,7 @@ namespace
 
         void handleConnectionMade() override   // the pipe's thread
         {
+            PluginSandbox::childLog ("connected");
             juce::ValueTree hello ("hello");
             hello.setProperty ("pid", sandbox::currentProcessId(), nullptr);
             send (hello);
@@ -1046,6 +1054,7 @@ namespace
 
         void handleConnectionLost() override   // the Imp closed this process or is gone
         {
+            PluginSandbox::childLog ("connection lost");
             std::thread ([] { std::this_thread::sleep_for (std::chrono::seconds (3)); sandbox::exitNow (0); }).detach();
             juce::MessageManager::callAsync ([]
             {
@@ -1158,6 +1167,7 @@ namespace
         {
             auto fail = [this, v] (const juce::String& error)
             {
+                PluginSandbox::childLog ("load failed: " + error);
                 juce::ValueTree answer ("loaded");
                 answer.setProperty ("ok", false, nullptr);
                 answer.setProperty ("error", error, nullptr);
@@ -1180,6 +1190,7 @@ namespace
             juce::PluginDescription d;
             if (auto xml = juce::parseXML (v["desc"].toString()))
                 d.loadFromXml (*xml);
+            PluginSandbox::childLog ("load " + d.pluginFormatName + " " + d.fileOrIdentifier);
 
             if (formats.getNumFormats() == 0)
                 juce::addDefaultFormatsToManager (formats);
@@ -1260,6 +1271,7 @@ namespace
             answer.appendChild (list, nullptr);
             reply (v, answer);
             startTimerHz (30);
+            PluginSandbox::childLog ("loaded, " + juce::String (numParams) + " params");
         }
 
         void prepare (double rate, int block)
@@ -1491,20 +1503,36 @@ namespace PluginSandbox
         juce::Process::setDockIconVisible (false);
        #endif
 
+        childLog ("started: " + commandLine);
         auto c = std::make_unique<SandboxChild> (quit);
         SandboxChild::current() = c.get();
         if (c->initialiseFromCommandLine (commandLine, commandLineID, 10000))
             childInstance() = std::move (c);
         else
         {
+            childLog ("could not connect");
             SandboxChild::current() = nullptr;
             juce::MessageManager::callAsync (quit);
         }
         return true;
     }
 
+    juce::File& childLogFile()   { static juce::File f; return f; }
+
+    void setChildLog (const juce::File& f)   { childLogFile() = f; }
+
+    void childLog (const juce::String& text)
+    {
+        static std::mutex lock;
+        const std::scoped_lock sl (lock);
+        if (childLogFile() != juce::File())
+            childLogFile().appendText (juce::Time::getCurrentTime().toString (false, true, true, true)
+                                       + " [" + juce::String (sandbox::currentProcessId()) + "] " + text + "\n");
+    }
+
     void stopChild()
     {
+        childLog ("closing");
         SandboxChild::current() = nullptr;
         if (auto& c = childInstance())
         {

@@ -140,6 +140,9 @@ namespace imp
         bool isChildCommandLine (const juce::String& commandLine);
         /** Closes the plugin of a child process (from the app's shutdown). */
         void stopChild();
+        /** Child processes write what they do to this file (tests, for diagnosing CI). */
+        void setChildLog (const juce::File&);
+        void childLog (const juce::String&);
 
         /** Whether new third-party plugins run in their own process (default on). Kept in
             Imp's settings folder. */

@@ -65,6 +65,12 @@
 using namespace std::literals;
 namespace te = tracktion;
 
+/** What the test's plugin processes did (printed when the sandbox test fails). */
+static juce::File sandboxTestLog()
+{
+    return juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-sandbox-test.log");
+}
+
 namespace
 {
     int failures = 0, checks = 0;
@@ -2617,6 +2623,8 @@ namespace
             return done();
         };
 
+        sandboxTestLog().deleteFile();
+        const int failuresBefore = failures;
         auto settings = juce::File::createTempFile (".xml");
         PS::setSettingsFile (settings);
         check (PS::isEnabled(), "plugins de terceiros isolados vem ligado");
@@ -2673,7 +2681,10 @@ namespace
         const bool started = sp->waitUntilStarted (60000);
         check (started, "o plugin abre no seu proprio processo " + sp->getProblem());
         if (! started)
+        {
+            std::cout << "  processo do plugin:\n" << sandboxTestLog().loadFileAsString() << std::endl;
             return;
+        }
         pids.add (sp->getProcessId());
         check (sp->getProcessId() > 0 && sp->getProcessId() != imp::sandbox::currentProcessId(), "num processo separado do Imp (pid " + juce::String (sp->getProcessId()) + ")");
         check (PS::isIsolated (*sp) && PS::isThirdParty (*sp) && sp->getName() == "Imp Teste", "conta como plugin de terceiros isolado");
@@ -2859,6 +2870,8 @@ namespace
         settings.deleteFile();
         imp::PluginGuard::setFolder (oldGuard);
         guardDir.deleteRecursively();
+        if (failures > failuresBefore)
+            std::cout << "  processos dos plugins:\n" << sandboxTestLog().loadFileAsString() << std::endl;
     }
 
     void testBigProject (te::Engine& engine)
@@ -7947,8 +7960,13 @@ int main (int argc, char** argv)
     if (imp::PluginSandbox::isChildCommandLine (commandLine))
     {
         juce::ScopedJuceInitialiser_GUI init;
-        if (imp::PluginSandbox::startChildIfRequested (commandLine, [] { juce::MessageManager::getInstance()->stopDispatchLoop(); }))
-            juce::MessageManager::getInstance()->runDispatchLoop();
+        imp::PluginSandbox::setChildLog (sandboxTestLog());
+        // Not runDispatchLoop: on macOS it runs NSApp, which a program without
+        // JUCEApplication doesn't have, so it returned at once and the child closed
+        static std::atomic<bool> quit { false };
+        if (imp::PluginSandbox::startChildIfRequested (commandLine, [] { quit = true; }))
+            while (! quit.load())
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
         imp::PluginSandbox::stopChild();
         return 0;
     }
