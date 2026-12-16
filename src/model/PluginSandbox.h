@@ -93,6 +93,8 @@ namespace imp
         juce::ReferenceCountedObjectPtr<Process> process;
         std::atomic<Status> status { Status::starting };
         std::atomic<bool> acceptsMidi { false }, editorShowing { false }, hangReported { false }, editorWanted { false };
+        bool wasInEdit = false, closedOutOfEdit = false;   // message thread
+        int ticksOutOfEdit = 0;
         std::atomic_flag processing = ATOMIC_FLAG_INIT;
         std::atomic<int> latencySamples { 0 }, missedBlocks { 0 };
         std::atomic<double> preparedRate { 0.0 };

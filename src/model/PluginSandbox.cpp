@@ -632,6 +632,34 @@ void SandboxedPlugin::handleAsyncUpdate()
 
 void SandboxedPlugin::timerCallback()
 {
+    // Taken out of the project (deleted, or swapped by setIsolated) but still kept by the
+    // undo history or the audio graph: its process isn't needed any more. Undo brings
+    // the same object back, which then opens it again.
+    const bool inEdit = state.getParent().isValid();
+    if (inEdit)
+    {
+        wasInEdit = true;
+        ticksOutOfEdit = 0;
+        if (std::exchange (closedOutOfEdit, false))
+            restart();
+    }
+    else if (wasInEdit && ! closedOutOfEdit && ++ticksOutOfEdit >= 8)
+    {
+        const auto s = status.load();
+        if (s == Status::running || s == Status::starting)
+        {
+            closedOutOfEdit = true;
+            if (s == Status::running)
+                if (auto mb = fetchState (2000); mb.getSize() > 0)
+                    savedState = mb;
+            editorWanted = false;
+            editorShowing = false;
+            process->stopChild (false);
+            setStatus (Status::off, {});
+        }
+        return;
+    }
+
     // On Windows the pipe doesn't tell when the other side dies (JUCE waits for it to
     // reconnect), so the process itself is watched
     const auto s = status.load();

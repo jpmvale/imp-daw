@@ -2813,6 +2813,7 @@ namespace
                     g->setParameter (0.3f, juce::sendNotification);
                 pump (100);
                 const auto id = isolated->itemID;
+                const int swappedPid = isolated->getProcessId();
                 edit.getUndoManager().beginNewTransaction();
                 auto inside = PS::setIsolated (*isolated, false);
                 onTrack = nullptr;
@@ -2823,6 +2824,8 @@ namespace
                     waitFor ([&] { return ext->getAudioPluginInstance() != nullptr; }, 10000);
                     auto g = param (*ext, "Gain");
                     check (g != nullptr && near (g->getCurrentValue(), 0.3f), "com o mesmo ajuste dentro do Imp");
+                    // The undo history still holds the isolated one, but not its process
+                    check (waitFor ([&] { return ! imp::sandbox::isProcessRunning (swappedPid); }, 10000), "o processo do plugin que saiu do projeto fecha");
                     edit.getUndoManager().beginNewTransaction();
                     auto back = PS::setIsolated (*ext, true);
                     inside = nullptr;
