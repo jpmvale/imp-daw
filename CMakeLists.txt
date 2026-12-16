@@ -140,6 +140,8 @@ set(CORE_SOURCES
     src/model/ClipOps.cpp
     src/model/ProjectFiles.cpp
     src/model/PluginGuard.cpp
+    src/model/PluginSandbox.cpp
+    src/model/SandboxOS.cpp
     src/model/MidiEdit.cpp
     src/model/Timeline.cpp
     src/model/Shortcuts.cpp
@@ -235,8 +237,32 @@ if (IMP_BUILD_TESTS)
     juce_generate_juce_header(ImpTests)
     target_sources(ImpTests PRIVATE ${CORE_SOURCES} tests/TestMain.cpp)
     target_link_libraries(ImpTests PRIVATE ImpAssets)
-    target_compile_definitions(ImpTests PRIVATE IMP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_definitions(ImpTests PRIVATE IMP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}" IMP_BINARY_DIR="${CMAKE_BINARY_DIR}")
     imp_configure(ImpTests)
+
+    # A VST3 that crashes and hangs on purpose, for the plugin sandbox test
+    juce_add_plugin(ImpTestPlugin
+        PRODUCT_NAME "Imp Teste"
+        COMPANY_NAME "Imp"
+        BUNDLE_ID "io.github.jpmvale.imp.teste"
+        PLUGIN_MANUFACTURER_CODE Impd
+        PLUGIN_CODE ImpT
+        FORMATS VST3
+        IS_SYNTH FALSE
+        NEEDS_MIDI_INPUT TRUE
+        NEEDS_MIDI_OUTPUT FALSE
+        VST3_CATEGORIES Fx
+        COPY_PLUGIN_AFTER_BUILD FALSE)
+    target_sources(ImpTestPlugin PRIVATE tests/TestPlugin/TestPlugin.cpp)
+    target_compile_features(ImpTestPlugin PRIVATE cxx_std_20)
+    target_compile_definitions(ImpTestPlugin PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
+    target_link_libraries(ImpTestPlugin PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+    add_dependencies(ImpTests ImpTestPlugin_VST3)
     enable_testing()
     add_test(NAME ImpTests COMMAND ImpTests)
 endif()

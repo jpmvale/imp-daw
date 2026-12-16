@@ -54,6 +54,9 @@ namespace imp
         juce::TextButton enableButton { "On" }, removeButton { "X" }, editorButton { "Abrir" },
                          leftButton { "<" }, rightButton { ">" };
         juce::OwnedArray<ParamKnob> knobs;
+        void addParamKnobs();
+        std::unique_ptr<juce::TextButton> reloadButton;   // isolated plugins that crashed or hung
+        int sandboxStatus = -1;
         juce::OwnedArray<juce::ComboBox> combos;   // 4OSC: preset, waves, filter, voices
         juce::OwnedArray<juce::Label> comboLabels;
         void addFourOscControls (te::FourOscPlugin&);

@@ -58,6 +58,9 @@
 #include "model/UndoHistory.h"
 #include "model/CpuUsage.h"
 #include "model/Vocoder.h"
+#include "model/PluginSandbox.h"
+#include "model/SandboxOS.h"
+#include "model/PluginGuard.h"
 
 using namespace std::literals;
 namespace te = tracktion;
@@ -2589,6 +2592,275 @@ namespace
 
     /** Builds a production-sized song (128 tracks, ~1000 clips, ~10000 notes) and times what
         users wait for: creating, saving, opening, undo and the render of a stretch. */
+    /** The VST3 built next to the tests (tests/TestPlugin). */
+    static juce::File findTestPlugin()
+    {
+        juce::File best;
+        for (auto& f : juce::File (IMP_BINARY_DIR).getChildFile ("ImpTestPlugin_artefacts")
+                           .findChildFiles (juce::File::findFilesAndDirectories, true, "Imp Teste.vst3"))
+            if (best == juce::File() || f.getFullPathName().length() < best.getFullPathName().length())
+                best = f;
+        return best;
+    }
+
+    void testPluginSandbox (te::Engine& engine)
+    {
+        std::cout << "Plugins isolados (fora do processo)" << std::endl;
+        using SP = imp::SandboxedPlugin;
+        namespace PS = imp::PluginSandbox;
+        auto pump = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        auto waitFor = [&] (std::function<bool()> done, int timeoutMs)
+        {
+            const auto end = juce::Time::getMillisecondCounterHiRes() + timeoutMs;
+            while (! done() && juce::Time::getMillisecondCounterHiRes() < end)
+                pump (10);
+            return done();
+        };
+
+        auto settings = juce::File::createTempFile (".xml");
+        PS::setSettingsFile (settings);
+        check (PS::isEnabled(), "plugins de terceiros isolados vem ligado");
+        auto guardDir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-sandbox-guard");
+        const auto oldGuard = imp::PluginGuard::getFolder();
+        imp::PluginGuard::setFolder (guardDir);
+
+        auto file = findTestPlugin();
+        juce::VST3PluginFormat vst3;
+        juce::OwnedArray<juce::PluginDescription> found;
+        if (file.exists())
+            vst3.findAllTypesForFile (found, file.getFullPathName());
+        if (found.isEmpty())
+        {
+            check (false, "plugin de teste (Imp Teste.vst3) compilado e lido: " + file.getFullPathName());
+            return;
+        }
+        const auto desc = *found[0];
+
+        imp::Project p (engine);
+        p.createNew (false);
+        auto& edit = p.getEdit();
+        juce::Array<int> pids;
+
+        auto param = [] (te::Plugin& plugin, const juce::String& name) -> te::AutomatableParameter*
+        {
+            for (auto a : plugin.getAutomatableParameters())
+                if (a->getParameterName() == name)
+                    return a;
+            return nullptr;
+        };
+
+        double songTime = 0.0;
+        auto run = [&] (te::Plugin& plugin, float input, bool rendering, te::MidiMessageArray* midi = nullptr)
+        {
+            juce::AudioBuffer<float> b (2, 512);
+            for (int c = 0; c < 2; ++c)
+                juce::FloatVectorOperations::fill (b.getWritePointer (c), input, 512);
+            te::MidiMessageArray none;
+            const auto start = te::TimePosition::fromSeconds (songTime);
+            te::PluginRenderContext rc (&b, 0, 512, midi != nullptr ? midi : &none, 0.0,
+                                        { start, start + te::TimeDuration::fromSeconds (512 / 44100.0) },
+                                        true, false, rendering, false);
+            plugin.applyToBuffer (rc);
+            songTime += 512 / 44100.0;
+            return b;
+        };
+        auto near = [] (float a, float b) { return std::abs (a - b) < 1.0e-3f; };
+
+        // A plugin on its own (not on a track: nothing else plays it)
+        te::Plugin::Ptr holder = edit.getPluginCache().createNewPlugin (SP::create (desc));
+        auto sp = dynamic_cast<SP*> (holder.get());
+        if (sp == nullptr) { check (false, "plugin isolado criado"); return; }
+        const bool started = sp->waitUntilStarted (60000);
+        check (started, "o plugin abre no seu proprio processo " + sp->getProblem());
+        if (! started)
+            return;
+        pids.add (sp->getProcessId());
+        check (sp->getProcessId() > 0 && sp->getProcessId() != imp::sandbox::currentProcessId(), "num processo separado do Imp (pid " + juce::String (sp->getProcessId()) + ")");
+        check (PS::isIsolated (*sp) && PS::isThirdParty (*sp) && sp->getName() == "Imp Teste", "conta como plugin de terceiros isolado");
+
+        auto gain = param (*sp, "Gain");
+        auto tempo = param (*sp, "Tempo");
+        auto autoParam = param (*sp, "Auto");
+        auto crash = param (*sp, "Crash");
+        auto hang = param (*sp, "Hang");
+        if (gain == nullptr || tempo == nullptr || autoParam == nullptr || crash == nullptr || hang == nullptr)
+        {
+            check (false, "parametros do plugin chegam ao Imp (" + juce::String (sp->getAutomatableParameters().size()) + ")");
+            return;
+        }
+        check (near (gain->getCurrentValue(), 0.5f), "Gain comeca no valor do plugin (0.5)");
+        check (gain->getCurrentValueAsString().isNotEmpty() && gain->getCurrentValueAsString() != "50%", "texto do valor vem do plugin: " + gain->getCurrentValueAsString());
+
+        sp->baseClassInitialise ({ te::TimePosition(), 44100.0, 512 });
+        auto out = run (*sp, 0.25f, true);
+        check (near (out.getSample (0, 100), 0.5f) && near (out.getSample (1, 400), 0.5f), "o som passa pelo outro processo (0.25 x 2 = " + juce::String (out.getSample (0, 100)) + ")");
+
+        gain->setParameter (1.0f, juce::sendNotification);
+        out = run (*sp, 0.25f, true);
+        check (near (out.getSample (0, 100), 1.0f), "mexer no parametro no Imp muda o som (" + juce::String (out.getSample (0, 100)) + ")");
+
+        te::MidiMessageArray midi;
+        midi.addMidiMessage (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 200 / 44100.0, te::createUniqueMPESourceID());
+        out = run (*sp, 0.25f, true, &midi);
+        check (near (out.getSample (0, 190), 1.0f) && near (out.getSample (0, 210), 1.25f), "as notas MIDI chegam na hora certa");
+        check (midi.isEmpty(), "o plugin consome as notas, como os outros");
+
+        tempo->setParameter (1.0f, juce::sendNotification);
+        out = run (*sp, 0.25f, true);
+        const double bpm = edit.tempoSequence.getTempoAt (te::TimePosition()).getBpm();
+        check (near (out.getSample (1, 100), (float) (bpm / 1000.0)), "o plugin sabe o andamento da musica (" + juce::String (out.getSample (1, 100) * 1000.0f) + " BPM)");
+        tempo->setParameter (0.0f, juce::sendNotification);
+
+        autoParam->setParameter (1.0f, juce::sendNotification);
+        run (*sp, 0.25f, true);
+        check (waitFor ([&] { return near (gain->getCurrentValue(), 0.9f); }, 5000), "o plugin mexe no proprio botao e o Imp acompanha (" + juce::String (gain->getCurrentValue()) + ")");
+        autoParam->setParameter (0.0f, juce::sendNotification);
+        out = run (*sp, 0.25f, true);
+        check (near (out.getSample (0, 100), 0.9f), "e o som segue o valor novo");
+
+        // The project keeps its settings
+        check (sp->fetchState().getSize() > 0, "o Imp pega o estado do plugin");
+        sp->flushPluginStateToValueTree();
+        check (sp->state.hasProperty (te::IDs::state) && sp->state.hasProperty ("impDesc"), "estado e descricao guardados no projeto");
+        {
+            auto copy = sp->state.createCopy();
+            edit.createNewItemID().writeID (copy, nullptr);
+            te::Plugin::Ptr again = edit.getPluginCache().createNewPlugin (copy);
+            auto sp2 = dynamic_cast<SP*> (again.get());
+            check (sp2 != nullptr && sp2->waitUntilStarted (60000), "abrir o projeto de novo abre o plugin");
+            if (sp2 != nullptr)
+            {
+                pids.add (sp2->getProcessId());
+                auto g2 = param (*sp2, "Gain");
+                check (g2 != nullptr && near (g2->getCurrentValue(), 0.9f), "com o ajuste que tinha (Gain 0.9)");
+                sp2->baseClassInitialise ({ te::TimePosition(), 44100.0, 512 });
+                out = run (*sp2, 0.25f, true);
+                check (near (out.getSample (0, 100), 0.9f), "e o mesmo som");
+                sp2->baseClassDeinitialise();
+                const int pid2 = sp2->getProcessId();
+                again = nullptr;
+                check (waitFor ([&] { return ! imp::sandbox::isProcessRunning (pid2); }, 8000), "apagar o plugin fecha o seu processo");
+            }
+        }
+
+        // A crash takes only the plugin's process
+        crash->setParameter (1.0f, juce::sendNotification);
+        const int missedBefore = sp->getMissedBlocks();
+        const int crashedPid = sp->getProcessId();
+        out = run (*sp, 0.25f, true);
+        check (near (out.getSample (0, 100), 0.0f), "o bloco em que o plugin travou sai em silencio");
+        check (waitFor ([&] { return sp->getStatus() == SP::Status::crashed; }, 8000), "o Imp percebe que o plugin travou e continua de pe");
+        check (sp->getProblem().isNotEmpty() && sp->getMissedBlocks() > missedBefore, "o cartao diz o que houve: " + sp->getProblem());
+        check (waitFor ([&] { return ! imp::sandbox::isProcessRunning (crashedPid); }, 5000), "o processo do plugin acabou");
+        out = run (*sp, 0.25f, true);
+        check (near (out.getSample (0, 100), 0.25f), "depois do travamento o som passa direto (sem o plugin)");
+
+        crash->setParameter (0.0f, juce::sendNotification);
+        sp->restart();
+        check (sp->waitUntilStarted (60000), "Recarregar abre o plugin de novo " + sp->getProblem());
+        pids.add (sp->getProcessId());
+        out = run (*sp, 0.25f, true);
+        check (near (out.getSample (0, 100), 0.9f), "com o ultimo estado salvo (" + juce::String (out.getSample (0, 100)) + ")");
+
+        // A plugin that stops answering is closed
+        hang->setParameter (1.0f, juce::sendNotification);
+        const int hungPid = sp->getProcessId();
+        const auto hangStart = juce::Time::getMillisecondCounterHiRes();
+        bool silent = true;
+        while (sp->getStatus() == SP::Status::running && juce::Time::getMillisecondCounterHiRes() - hangStart < 15000)
+        {
+            out = run (*sp, 0.25f, false);
+            silent = silent && out.getMagnitude (0, 512) < 1.0e-6f;
+            pump (5);
+        }
+        const auto hangMs = juce::Time::getMillisecondCounterHiRes() - hangStart;
+        check (sp->getStatus() == SP::Status::hung, "um plugin que congela e fechado (" + juce::String (juce::roundToInt (hangMs)) + " ms)");
+        check (silent, "enquanto isso o audio do Imp segue (blocos em silencio, sem esperar o plugin)");
+        check (waitFor ([&] { return ! imp::sandbox::isProcessRunning (hungPid); }, 5000), "o processo congelado foi encerrado");
+
+        hang->setParameter (0.0f, juce::sendNotification);
+        sp->restart();
+        check (sp->waitUntilStarted (60000), "e volta com Recarregar " + sp->getProblem());
+        pids.add (sp->getProcessId());
+        out = run (*sp, 0.25f, true);
+        check (near (out.getSample (0, 100), 0.9f), "tocando de novo");
+        sp->baseClassDeinitialise();
+
+        // In and out of isolation, keeping the settings and the place in the chain
+        engine.getPluginManager().knownPluginList.addType (desc);
+        auto track = p.addAudioTrack ("Isolada");
+        if (track != nullptr)
+        {
+            edit.getUndoManager().beginNewTransaction();
+            auto onTrack = track->pluginList.insertPlugin (SP::create (desc), 0);
+            auto isolated = dynamic_cast<SP*> (onTrack.get());
+            check (isolated != nullptr && isolated->waitUntilStarted (60000), "plugin isolado numa faixa");
+            if (isolated != nullptr)
+            {
+                pids.add (isolated->getProcessId());
+                if (auto g = param (*isolated, "Gain"))
+                    g->setParameter (0.3f, juce::sendNotification);
+                pump (100);
+                const auto id = isolated->itemID;
+                edit.getUndoManager().beginNewTransaction();
+                auto inside = PS::setIsolated (*isolated, false);
+                onTrack = nullptr;
+                auto ext = dynamic_cast<te::ExternalPlugin*> (inside.get());
+                check (ext != nullptr && track->pluginList.indexOf (inside.get()) == 0 && inside->itemID == id, "tirar do isolamento: mesmo lugar e mesmo plugin");
+                if (ext != nullptr)
+                {
+                    waitFor ([&] { return ext->getAudioPluginInstance() != nullptr; }, 10000);
+                    auto g = param (*ext, "Gain");
+                    check (g != nullptr && near (g->getCurrentValue(), 0.3f), "com o mesmo ajuste dentro do Imp");
+                    edit.getUndoManager().beginNewTransaction();
+                    auto back = PS::setIsolated (*ext, true);
+                    inside = nullptr;
+                    auto again = dynamic_cast<SP*> (back.get());
+                    check (again != nullptr && again->waitUntilStarted (60000) && track->pluginList.indexOf (back.get()) == 0, "e isolar de novo");
+                    if (again != nullptr)
+                    {
+                        pids.add (again->getProcessId());
+                        auto g3 = param (*again, "Gain");
+                        check (g3 != nullptr && near (g3->getCurrentValue(), 0.3f), "o ajuste atravessa as duas mudancas");
+                        imp::sandbox::killProcess (again->getProcessId());
+                        check (waitFor ([&] { return PS::getStopped (edit).contains (again); }, 8000), "um plugin da faixa que travou fica na lista para recarregar");
+                    }
+                }
+            }
+        }
+        engine.getPluginManager().knownPluginList.removeType (desc);
+
+        PS::setEnabled (false);
+        {
+            auto plain = PS::createPlugin (edit, desc);
+            check (! PS::isEnabled() && dynamic_cast<te::ExternalPlugin*> (plain.get()) != nullptr, "desligado, plugins novos rodam dentro do Imp");
+        }
+        PS::setEnabled (true);
+        {
+            auto boxed = PS::createPlugin (edit, desc);
+            check (dynamic_cast<SP*> (boxed.get()) != nullptr, "ligado, rodam isolados");
+            if (auto b = dynamic_cast<SP*> (boxed.get()); b != nullptr && b->waitUntilStarted (60000))
+                pids.add (b->getProcessId());
+        }
+
+        holder = nullptr;
+        for (auto t : te::getAudioTracks (edit))
+            for (auto pl : t->pluginList.getPlugins())
+                if (PS::isThirdParty (*pl))
+                    pl->deleteFromParent();
+        edit.getUndoManager().clearUndoHistory();
+        pump (2500);   // the plugin cache lets go of removed plugins after a second
+        bool allClosed = true;
+        for (auto pid : pids)
+            allClosed = allClosed && waitFor ([pid] { return ! imp::sandbox::isProcessRunning (pid); }, 8000);
+        check (allClosed, "nenhum processo de plugin fica para tras (" + juce::String (pids.size()) + " abertos no teste)");
+
+        PS::setSettingsFile ({});
+        settings.deleteFile();
+        imp::PluginGuard::setFolder (oldGuard);
+        guardDir.deleteRecursively();
+    }
+
     void testBigProject (te::Engine& engine)
     {
         std::cout << "Projeto grande (128 faixas)" << std::endl;
@@ -7666,8 +7938,22 @@ namespace
 
 }
 
-int main()
+int main (int argc, char** argv)
 {
+    // Started by the plugin sandbox test to host one plugin
+    juce::String commandLine;
+    for (int i = 1; i < argc; ++i)
+        commandLine << (i > 1 ? " " : "") << argv[i];
+    if (imp::PluginSandbox::isChildCommandLine (commandLine))
+    {
+        juce::ScopedJuceInitialiser_GUI init;
+        if (imp::PluginSandbox::startChildIfRequested (commandLine, [] { juce::MessageManager::getInstance()->stopDispatchLoop(); }))
+            juce::MessageManager::getInstance()->runDispatchLoop();
+        imp::PluginSandbox::stopChild();
+        return 0;
+    }
+    imp::PluginSandbox::setExecutable (juce::File::getSpecialLocation (juce::File::currentExecutableFile));
+
     juce::ScopedJuceInitialiser_GUI init;
     {
         auto behaviour = std::make_unique<imp::EngineBehaviour>();
@@ -7744,6 +8030,8 @@ int main()
             testCpuAndPowerSaving (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "big")
             testBigProject (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "sandbox")
+            testPluginSandbox (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "reverse")
         {
             for (int round = 0; round < juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ROUNDS", "1").getIntValue(); ++round)
@@ -7775,6 +8063,7 @@ int main()
             testUndoHistory (engine);
             testCpuAndPowerSaving (engine);
             testBigProject (engine);
+            testPluginSandbox (engine);
             testReverseToggle (engine);
         }
     }

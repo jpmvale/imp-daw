@@ -21,6 +21,7 @@
 #include "model/GranularSynth.h"
 #include "model/Spectrum.h"
 #include "ui/SpectrumView.h"
+#include "model/PluginSandbox.h"
 
 namespace imp
 {
@@ -122,7 +123,13 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
             plugin->deleteFromParent();
     };
     editorButton.setTooltip ("Abrir a interface do plugin");
-    editorButton.onClick = [this] { plugin->showWindowExplicitly(); };
+    editorButton.onClick = [this]
+    {
+        if (auto s = dynamic_cast<SandboxedPlugin*> (plugin.get()))
+            s->isEditorShowing() ? s->hideEditor() : s->showEditor();
+        else
+            plugin->showWindowExplicitly();
+    };
 
     auto move = [this] (int delta)
     {
@@ -153,8 +160,22 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     for (auto* b : { &enableButton, &removeButton, &leftButton, &rightButton })
         addAndMakeVisible (b);
 
-    if (dynamic_cast<te::ExternalPlugin*> (&p) != nullptr)
+    if (PluginSandbox::isThirdParty (p))
         addAndMakeVisible (editorButton);
+
+    if (auto s = dynamic_cast<SandboxedPlugin*> (&p))
+    {
+        // A crashed or hung plugin: the card says so and offers to reload it
+        reloadButton = std::make_unique<juce::TextButton> ("Recarregar");
+        reloadButton->setTooltip (juce::String::fromUTF8 ("Abre o plugin de novo num processo novo, com o último ajuste salvo"));
+        reloadButton->onClick = [this]
+        {
+            if (auto sp = dynamic_cast<SandboxedPlugin*> (plugin.get()))
+                sp->restart();
+        };
+        addChildComponent (*reloadButton);
+        sandboxStatus = (int) s->getStatus();
+    }
 
     if (auto fourOsc = dynamic_cast<te::FourOscPlugin*> (&p))
         addFourOscControls (*fourOsc);
@@ -199,9 +220,15 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
         return;
     }
 
+    addParamKnobs();
+}
+
+void PluginCard::addParamKnobs()
+{
     // Built-in plugins get knobs for their parameters; external plugins show their own UI
-    auto params = p.getAutomatableParameters();
-    const int maxKnobs = dynamic_cast<te::ExternalPlugin*> (&p) != nullptr ? 16 : 200;
+    auto tuner = dynamic_cast<VocalTunerPlugin*> (plugin.get());
+    auto params = plugin->getAutomatableParameters();
+    const int maxKnobs = PluginSandbox::isThirdParty (*plugin) ? 16 : 200;
     for (auto param : params)
     {
         if (knobs.size() >= maxKnobs) break;
@@ -233,6 +260,15 @@ void PluginCard::mouseDown (const juce::MouseEvent& e)
         {
             state.edit().getUndoManager().beginNewTransaction();
             Racks::wrap (state.project, *plugin);
+        });
+    }
+    if (PluginSandbox::isThirdParty (*plugin) && plugin->getOwnerList() != nullptr)
+    {
+        const bool isolated = PluginSandbox::isIsolated (*plugin);
+        m.addItem (juce::String::fromUTF8 ("Rodar isolado (se o plugin travar, o Imp continua)"), true, isolated, [this, isolated]
+        {
+            state.edit().getUndoManager().beginNewTransaction();
+            PluginSandbox::setIsolated (*plugin, ! isolated);
         });
     }
     if (m.getNumItems() > 0)
@@ -1297,6 +1333,41 @@ void PluginCard::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
     g.drawText (plugin->getName(), header, juce::Justification::centredLeft);
 
+    if (auto s = dynamic_cast<SandboxedPlugin*> (plugin.get()))
+    {
+        const auto st = s->getStatus();
+        const bool running = st == SandboxedPlugin::Status::running;
+        auto body = getLocalBounds().withTrimmedTop (30).reduced (10, 6);
+        if (st == SandboxedPlugin::Status::starting)
+        {
+            g.setColour (Colours::textDim);
+            g.setFont (juce::FontOptions (12.0f));
+            g.drawFittedText (juce::String::fromUTF8 ("Abrindo o plugin num processo próprio..."), body, juce::Justification::centred, 2);
+            return;
+        }
+        if (running)
+        {
+            // Below the knobs, when there is room
+            int lowest = 0;
+            for (auto k : knobs)
+                lowest = std::max (lowest, k->getBottom());
+            if (lowest < getHeight() - 22)
+            {
+                g.setColour (Colours::textDim);
+                g.setFont (juce::FontOptions (11.0f));
+                g.drawText (juce::String::fromUTF8 ("Isolado: se travar, o Imp continua"), body.removeFromBottom (14), juce::Justification::centredLeft);
+            }
+        }
+        else
+        {
+            body.removeFromBottom (30);   // the reload button
+            g.setColour (st == SandboxedPlugin::Status::off ? Colours::textDim : juce::Colour (0xffe07a5f));
+            g.setFont (juce::FontOptions (12.0f));
+            g.drawFittedText (s->getProblem(), body, juce::Justification::centredLeft, 4);
+            return;
+        }
+    }
+
     if (knobs.isEmpty() && rackPanel == nullptr)
     {
         g.setColour (Colours::textDim);
@@ -1360,6 +1431,9 @@ void PluginCard::resized()
         r.removeFromLeft (8);
     }
 
+    if (reloadButton != nullptr)
+        reloadButton->setBounds (r.getX(), r.getBottom() - 26, 100, 24);
+
     rows = std::max (1, r.getHeight() / knobH);
     for (int i = 0; i < knobs.size(); ++i)
         knobs[i]->setBounds (r.getX() + (i / rows) * knobW, r.getY() + (i % rows) * knobH, knobW, knobH);
@@ -1367,6 +1441,26 @@ void PluginCard::resized()
 
 void PluginCard::update()
 {
+    if (auto s = dynamic_cast<SandboxedPlugin*> (plugin.get()))
+    {
+        // The plugin's own process tells its parameters once it has opened
+        if (const int st = (int) s->getStatus(); st != sandboxStatus)
+        {
+            sandboxStatus = st;
+            const bool stopped = s->getStatus() != SandboxedPlugin::Status::running && s->getStatus() != SandboxedPlugin::Status::starting;
+            if (knobs.isEmpty() && s->getStatus() == SandboxedPlugin::Status::running)
+                addParamKnobs();
+            for (auto k : knobs)
+                k->setVisible (! stopped);
+            reloadButton->setVisible (stopped && s->getStatus() != SandboxedPlugin::Status::failed);
+            editorButton.setEnabled (! stopped);
+            resized();
+            repaint();
+            if (auto view = findParentComponentOfClass<DeviceChainView>())
+                view->resized();   // the card may be wider now
+        }
+    }
+
     if (++cpuTicks >= PowerSaving::uiRate (15) / 2)
     {
         cpuTicks = 0;
@@ -1681,7 +1775,7 @@ void DeviceChainView::showAddMenu()
         external.addItem (desc.manufacturerName + " - " + desc.name + " (" + desc.pluginFormatName + ")", [this, t, desc]
         {
             state.edit().getUndoManager().beginNewTransaction();
-            if (auto p = state.edit().getPluginCache().createNewPlugin (te::ExternalPlugin::xmlTypeName, desc))
+            if (auto p = PluginSandbox::createPlugin (state.edit(), desc))
             {
                 // Instruments go first, effects before the volume
                 if (desc.isInstrument)

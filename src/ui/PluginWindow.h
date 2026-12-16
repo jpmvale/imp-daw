@@ -3,6 +3,7 @@
 // with Tracktion Engine (GPLv3), simplified for Imp.
 #include <JuceHeader.h>
 #include "model/EngineBehaviour.h"
+#include "model/PluginSandbox.h"
 
 namespace imp
 {
@@ -30,6 +31,13 @@ namespace imp
 
         static std::unique_ptr<juce::Component> create (te::Plugin& plugin)
         {
+            // An isolated plugin opens its editor in its own process
+            if (auto s = dynamic_cast<SandboxedPlugin*> (&plugin))
+            {
+                s->showEditor();
+                return nullptr;
+            }
+
             if (auto ext = dynamic_cast<te::ExternalPlugin*> (&plugin))
                 if (ext->getAudioPluginInstance() == nullptr)
                     return nullptr;

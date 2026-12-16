@@ -14,6 +14,7 @@
 #include "model/ModEffects.h"
 #include "model/ConvolutionReverb.h"
 #include "model/Vocoder.h"
+#include "model/PluginSandbox.h"
 
 namespace imp
 {
@@ -172,5 +173,6 @@ void registerImpPlugins (te::Engine& engine)
     engine.getPluginManager().createBuiltInType<GranularSynth>();
     engine.getPluginManager().createBuiltInType<SurroundPanner>();
     engine.getPluginManager().createBuiltInType<SurroundMonitor>();
+    engine.getPluginManager().createBuiltInType<SandboxedPlugin>();
 }
 }

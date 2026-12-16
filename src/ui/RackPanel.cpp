@@ -5,6 +5,7 @@
 #include "ui/Strings.h"
 #include "model/Racks.h"
 #include "model/Modulation.h"
+#include "model/PluginSandbox.h"
 #include "model/MidiEffects.h"
 #include "model/WavetableSynth.h"
 #include "model/GranularSynth.h"
@@ -439,7 +440,7 @@ void RackPanel::showAddPluginMenu()
         external.addItem (desc.manufacturerName + " - " + desc.name + " (" + desc.pluginFormatName + ")", [t, chain, &edit, desc]
         {
             edit.getUndoManager().beginNewTransaction();
-            if (auto p = edit.getPluginCache().createNewPlugin (te::ExternalPlugin::xmlTypeName, desc))
+            if (auto p = PluginSandbox::createPlugin (edit, desc))
                 if (Racks::addPlugin (*t, chain, p))
                     p->showWindowExplicitly();
         });

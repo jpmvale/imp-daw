@@ -16,6 +16,8 @@
 #include "ui/UndoHistoryPanel.h"
 #include "ui/CpuMenu.h"
 #include "model/UndoHistory.h"
+#include "model/PluginSandbox.h"
+#include "model/SandboxOS.h"
 
 namespace imp
 {
@@ -560,6 +562,106 @@ void UiSelfTest::build()
         for (int i = 0; i < 5; ++i)
             juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
         check (project.getTracks().size() == before, "desfazer tira as 100 faixas de uma vez (" + juce::String ((now() - t0) / 1000.0, 1) + " s)");
+    } });
+
+    // A third-party plugin in its own process: the test VST3 built next to the tests
+    // (tests/TestPlugin). Its process is killed to see the Imp stay up and the card offer
+    // to reload it. Skipped when the plugin isn't built.
+    auto sandboxed = std::make_shared<te::Plugin::Ptr>();
+    auto sandboxCard = [this, sandboxed]() -> PluginCard*
+    {
+        auto chain = dynamic_cast<DeviceChainView*> (main.tabs->getTabContentComponent (MainComponent::devicesTab));
+        if (chain == nullptr)
+            return nullptr;
+        chain->rebuild();
+        for (auto c : chain->cards)
+            if (c->plugin == *sandboxed)
+            {
+                c->update();
+                return c;
+            }
+        return nullptr;
+    };
+
+    steps.push_back ({ "plugin isolado", [this, &project, &state, sandboxed]
+    {
+        juce::File vst3;
+        for (auto dir = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+             dir.getParentDirectory() != dir && vst3 == juce::File(); dir = dir.getParentDirectory())
+            if (auto artefacts = dir.getChildFile ("ImpTestPlugin_artefacts"); artefacts.isDirectory())
+                for (auto& f : artefacts.findChildFiles (juce::File::findFilesAndDirectories, true, "Imp Teste.vst3"))
+                    if (vst3 == juce::File() || f.getFullPathName().length() < vst3.getFullPathName().length())
+                        vst3 = f;
+        if (! vst3.exists())
+        {
+            std::cout << "    (plugin de teste nao compilado: passo pulado)" << std::endl;
+            return;
+        }
+        juce::VST3PluginFormat format;
+        juce::OwnedArray<juce::PluginDescription> found;
+        format.findAllTypesForFile (found, vst3.getFullPathName());
+        if (found.isEmpty()) { check (false, "plugin de teste lido: " + vst3.getFullPathName()); return; }
+
+        auto track = project.addAudioTrack ("Isolado");
+        if (track == nullptr) { check (false, "faixa para o plugin isolado"); return; }
+        state.selectTrack (track);
+        project.getEdit().getUndoManager().beginNewTransaction();
+        auto plugin = PluginSandbox::createPlugin (project.getEdit(), *found[0]);
+        check (dynamic_cast<SandboxedPlugin*> (plugin.get()) != nullptr, "plugins de terceiros novos rodam isolados");
+        track->pluginList.insertPlugin (plugin, 0, nullptr);
+        *sandboxed = plugin;
+        main.tabs->setCurrentTabIndex (MainComponent::devicesTab);
+        waitBeforeNextStep ([sandboxed]
+        {
+            auto s = dynamic_cast<SandboxedPlugin*> (sandboxed->get());
+            return s == nullptr || s->getStatus() != SandboxedPlugin::Status::starting;
+        }, 75);
+    } });
+
+    steps.push_back ({ "plugin isolado no cartao", [this, sandboxed, sandboxCard]
+    {
+        auto s = dynamic_cast<SandboxedPlugin*> (sandboxed->get());
+        if (s == nullptr)
+            return;
+        check (s->getStatus() == SandboxedPlugin::Status::running, "o plugin abriu num processo do Imp " + s->getProblem());
+        check (s->getProcessId() > 0 && s->getProcessId() != sandbox::currentProcessId(), "processo separado (pid " + juce::String (s->getProcessId()) + ")");
+        auto card = sandboxCard();
+        check (card != nullptr && card->knobs.size() >= 5 && card->editorButton.isVisible(),
+               "o cartao mostra os botoes do plugin (" + juce::String (card != nullptr ? card->knobs.size() : 0) + ") e Abrir");
+        snapshot ("22-plugin-isolado");
+        // Its process dies, as if the plugin crashed
+        sandbox::killProcess (s->getProcessId());
+        waitBeforeNextStep ([s] { return s->getStatus() != SandboxedPlugin::Status::running; }, 25);
+    } });
+
+    steps.push_back ({ "plugin isolado travou", [this, sandboxed, sandboxCard]
+    {
+        auto s = dynamic_cast<SandboxedPlugin*> (sandboxed->get());
+        if (s == nullptr)
+            return;
+        check (s->getStatus() == SandboxedPlugin::Status::crashed, "o Imp continua e sabe que o plugin travou");
+        auto card = sandboxCard();
+        check (card != nullptr && card->reloadButton != nullptr && card->reloadButton->isVisible()
+               && card->reloadButton->getBottom() <= card->getHeight(), "o cartao diz o que houve e mostra Recarregar");
+        snapshot ("23-plugin-travou");
+        if (card != nullptr && card->reloadButton != nullptr)
+            card->reloadButton->onClick();
+        waitBeforeNextStep ([s] { return s->getStatus() != SandboxedPlugin::Status::starting; }, 75);
+    } });
+
+    steps.push_back ({ "plugin isolado recarregado", [this, &project, sandboxed, sandboxCard]
+    {
+        auto s = dynamic_cast<SandboxedPlugin*> (sandboxed->get());
+        if (s == nullptr)
+            return;
+        check (s->getStatus() == SandboxedPlugin::Status::running, "Recarregar abre o plugin de novo " + s->getProblem());
+        auto card = sandboxCard();
+        check (card != nullptr && ! card->reloadButton->isVisible() && ! card->knobs.isEmpty() && card->knobs[0]->isVisible(),
+               "o cartao volta ao normal");
+        project.getEdit().getUndoManager().beginNewTransaction();
+        if (auto t = dynamic_cast<te::AudioTrack*> (s->getOwnerTrack()))
+            project.deleteTrack (*t);
+        *sandboxed = nullptr;
     } });
 
     steps.push_back ({ "fim", [this] { finish(); } });

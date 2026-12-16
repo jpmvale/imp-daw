@@ -3,6 +3,7 @@
 #include <BinaryData.h>
 #include "model/Project.h"
 #include "model/LimiterPlugin.h"
+#include "model/PluginSandbox.h"
 #include "ui/MainComponent.h"
 #include "ui/UiSelfTest.h"
 #include "ui/PluginWindow.h"
@@ -62,8 +63,9 @@ public:
     const juce::String getApplicationVersion() override { return ProjectInfo::versionString; }
     bool moreThanOneInstanceAllowed() override
     {
-        // The plugin scanner runs as a second copy of Imp
-        return getCommandLineParameters().contains ("PluginScan");
+        // The plugin scanner and each isolated plugin run as another copy of Imp
+        return getCommandLineParameters().contains ("PluginScan")
+            || imp::PluginSandbox::isChildCommandLine (getCommandLineParameters());
     }
 
     void initialise (const juce::String& commandLine) override
@@ -71,6 +73,12 @@ public:
         // A plugin scan child process: scans what Imp asks and nothing else
         if (te::PluginManager::startChildProcessPluginScan (commandLine))
             return;
+        // An isolated plugin: hosts one third-party plugin for the Imp that started it
+        if (imp::PluginSandbox::startChildIfRequested (commandLine, [] { juce::JUCEApplication::quit(); }))
+        {
+            sandboxChild = true;
+            return;
+        }
         scanChild = false;
 
         // A plugin that crashed Imp while loading last time stays off from now on
@@ -108,7 +116,11 @@ public:
 
     void shutdown() override
     {
-        if (scanChild) return;
+        if (scanChild)
+        {
+            imp::PluginSandbox::stopChild();
+            return;
+        }
         selfTest = nullptr;
         window = nullptr;
         project = nullptr;
@@ -119,6 +131,8 @@ public:
 
     void systemRequestedQuit() override
     {
+        if (sandboxChild)
+            return;   // closes when the Imp that started it closes it
         if (window != nullptr && window->main != nullptr)
             window->main->confirmDiscardChanges ([] { juce::JUCEApplication::quit(); });
         else
@@ -133,7 +147,7 @@ public:
     }
 
 private:
-    bool scanChild = true;
+    bool scanChild = true, sandboxChild = false;
     std::unique_ptr<imp::UiSelfTest> selfTest;
     Theme theme;
     std::unique_ptr<te::Engine> engine;

@@ -86,7 +86,7 @@ namespace imp
             std::function<void()> callback;
             void timerCallback() override   { if (callback) callback(); }
         };
-        LambdaTimer autosaveTimer;
+        LambdaTimer autosaveTimer, pluginWatch;
         bool offerRecovery();   // true if a recovery copy was offered
 
         std::unique_ptr<WelcomeScreen> welcome;

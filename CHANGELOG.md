@@ -57,6 +57,12 @@
 ### Projetos grandes
 - Testado com **128 faixas** (900 clipes, 8 mil notas): nos testes, abre em menos de meio segundo, salva em 0,1 s e a tela continua desenhando em poucos milissegundos. Esse projeto agora roda nos testes automáticos de cada versão.
 
+### Plugins isolados
+- **Plugins VST3/AU de terceiros rodam cada um no seu próprio processo.** Se um plugin trava ou congela, só ele para: o Imp continua tocando, o som passa direto por onde ele estava e o cartão do plugin diz o que houve, com o botão **Recarregar** (abre de novo com o último ajuste salvo). Um aviso aparece uma vez quando isso acontece.
+- A interface do plugin abre numa janela do processo dele, por cima do Imp. Automação, LFOs, MIDI, andamento e compasso da música chegam ao plugin como antes, e o que você mexe na janela do plugin volta para os botões do Imp.
+- Botão direito no título do cartão: **Rodar isolado** liga e desliga por plugin, sem perder o ajuste nem a automação. Menu Plugins: escolher se plugins novos entram isolados (vem ligado), isolar ou trazer de volta todos os plugins do projeto e recarregar os que travaram.
+- Projetos antigos continuam abrindo com os plugins dentro do Imp, como eram; use o menu Plugins para isolá-los.
+
 ### Web
 - No **Imp LITE** os sons do kit também tocam inteiros e os chimbais se cortam, como no app.
 

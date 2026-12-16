@@ -14,6 +14,7 @@
 #include "model/ClipEdit.h"
 #include "model/ProjectFiles.h"
 #include "model/PluginGuard.h"
+#include "model/PluginSandbox.h"
 #include "model/Timeline.h"
 #include "ui/ShortcutEditor.h"
 
@@ -50,6 +51,21 @@ MainComponent::MainComponent (te::Engine& e, Project& p) : engine (e), project (
     browserVisible = engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("browser-hidden.txt").loadFileAsString().trim() != "1";
     buildViews();
     setSize (1400, 880);
+
+    // An isolated plugin that crashed or hung: say so once (the Imp keeps playing)
+    pluginWatch.callback = []
+    {
+        auto reports = PluginSandbox::takeReports();
+        if (reports.isEmpty() || juce::SystemStats::getEnvironmentVariable ("IMP_UI_SELFTEST", {}).isNotEmpty())
+            return;
+        juce::String text;
+        for (auto& r : reports)
+            text << r.plugin << (r.track.isNotEmpty() ? " (faixa " + r.track + ")" : juce::String()) << ": " << r.problem << "\n";
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+            reports.size() == 1 ? "Um plugin travou" : "Plugins travaram",
+            text + "\n" + "Ele rodava isolado, então só ele parou. O cartão do plugin (aba Instrumento e efeitos) tem o botão Recarregar."_u);
+    };
+    pluginWatch.startTimer (500);
 
     // Crash recovery: a copy every minute while unsaved; offer copies left by a session that crashed
     autosaveTimer.callback = [this] { project.writeRecoveryCopy(); };
@@ -750,9 +766,39 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             {
                 PluginGuard::setSafeMode (false);
                 for (auto p : te::getAllPlugins (project.getEdit(), true))
+                {
                     if (auto ext = dynamic_cast<te::ExternalPlugin*> (p))
                         ext->forceFullReinitialise();
+                    else if (auto s = dynamic_cast<SandboxedPlugin*> (p); s != nullptr && s->getStatus() == SandboxedPlugin::Status::off)
+                        s->restart();
+                }
             });
+        m.addItem (juce::String::fromUTF8 ("Rodar plugins novos isolados (se um travar, o Imp continua)"), true, PluginSandbox::isEnabled(),
+                   [] { PluginSandbox::setEnabled (! PluginSandbox::isEnabled()); });
+        {
+            auto stopped = PluginSandbox::getStopped (project.getEdit());
+            if (! stopped.isEmpty())
+                item ("Recarregar plugins que travaram (" + juce::String (stopped.size()) + ")", {}, [this]
+                {
+                    for (auto s : PluginSandbox::getStopped (project.getEdit()))
+                        s->restart();
+                });
+            int inside = 0, isolated = 0;
+            for (auto p : te::getAllPlugins (project.getEdit(), false))
+                if (p->getOwnerList() != nullptr)
+                    (PluginSandbox::isIsolated (*p) ? isolated : inside) += PluginSandbox::isThirdParty (*p) ? 1 : 0;
+            auto moveAll = [this] (bool isolate)
+            {
+                project.getUndoManager().beginNewTransaction();
+                for (auto p : te::getAllPlugins (project.getEdit(), false))
+                    if (PluginSandbox::isThirdParty (*p) && PluginSandbox::isIsolated (*p) != isolate && p->getOwnerList() != nullptr)
+                        PluginSandbox::setIsolated (*p, isolate);
+            };
+            if (inside > 0)
+                item ("Isolar os plugins deste projeto (" + juce::String (inside) + ")", {}, [moveAll] { moveAll (true); });
+            if (isolated > 0)
+                item ("Trazer os plugins isolados para dentro do Imp (" + juce::String (isolated) + ")", {}, [moveAll] { moveAll (false); });
+        }
         juce::PopupMenu blocked;
         for (auto& e : PluginGuard::getBlocked())
             blocked.addItem ("Ligar de novo: " + e.name, [this, id = e.id]
