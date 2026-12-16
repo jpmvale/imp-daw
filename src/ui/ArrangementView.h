@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "ui/UiTimer.h"
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
 #include "ui/MidiLearnUI.h"
@@ -121,7 +122,7 @@ namespace imp
     };
 
     class ArrangementView : public juce::Component,
-                            private juce::Timer,
+                            private UiTimer,
                             private juce::ChangeListener,
                             private juce::ScrollBar::Listener
     {

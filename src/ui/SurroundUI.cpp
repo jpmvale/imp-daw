@@ -333,7 +333,7 @@ SurroundMasterPanel::SurroundMasterPanel (AppState& s) : state (s)
     addAndMakeVisible (room);
 
     refresh();
-    startTimerHz (20);
+    startUiTimer (20);
 }
 
 void SurroundMasterPanel::refresh()

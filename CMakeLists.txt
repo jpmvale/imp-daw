@@ -160,6 +160,8 @@ set(CORE_SOURCES
     src/model/ModEffects.cpp
     src/model/ConvolutionReverb.cpp
     src/model/Vocoder.cpp
+    src/model/UndoHistory.cpp
+    src/model/CpuUsage.cpp
     src/model/StemSeparator.cpp
     src/model/ImpSynth.cpp
     src/model/WavetableSynth.cpp
@@ -187,6 +189,7 @@ set(UI_SOURCES
     src/ui/MasterView.cpp
     src/ui/SpectrumView.cpp
     src/ui/WarpView.cpp
+    src/ui/UndoHistoryPanel.cpp
     src/ui/TransportBar.cpp
     src/ui/ArrangementView.cpp
     src/ui/SessionView.cpp

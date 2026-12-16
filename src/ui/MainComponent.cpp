@@ -1,4 +1,5 @@
 #include "ui/MainComponent.h"
+#include "ui/CpuMenu.h"
 #include "model/Surround.h"
 #include "model/AtmosExport.h"
 #include "ui/PitchEditorView.h"
@@ -21,6 +22,7 @@ namespace imp
 MainComponent::MainComponent (te::Engine& e, Project& p) : engine (e), project (p)
 {
     setWantsKeyboardFocus (true);
+    PowerSaving::restore (engine);
     link = std::make_unique<LinkSync> (project);
     link->load (LinkSync::getDefaultSettingsFile());
     controllers = std::make_unique<ControllerHub> (project);
@@ -177,6 +179,7 @@ MainComponent::~MainComponent()
     engine.getDeviceManager().removeChangeListener (this);
     project.onEditChanged = nullptr;
     project.onEditAboutToChange = nullptr;
+    historyWindow = nullptr;
     releaseViews();
     state = nullptr;
     controllers = nullptr;
@@ -549,6 +552,7 @@ bool MainComponent::runCommand (const juce::String& id)
     else if (id == "nextMarker") jumpToMarker (true);
     else if (id == "undo")       project.getUndoManager().undo();
     else if (id == "redo")       project.getUndoManager().redo();
+    else if (id == "history")    showUndoHistory();
     else if (id == "duplicate")  duplicateSelection();
     else if (id == "copy")       copySelection (false);
     else if (id == "cut")        copySelection (true);
@@ -574,6 +578,26 @@ bool MainComponent::runCommand (const juce::String& id)
     }
     else return false;
     return true;
+}
+
+void MainComponent::showUndoHistory()
+{
+    if (historyWindow == nullptr)
+    {
+        historyWindow = std::make_unique<UndoHistoryWindow> (project);
+        if (auto* top = getTopLevelComponent())
+        {
+            // Beside the main window's right edge, inside the screen
+            auto area = top->getScreenBounds();
+            auto bounds = historyWindow->getBounds().withPosition (area.getRight() - historyWindow->getWidth() - 24, area.getY() + 90);
+            if (auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (area))
+                bounds = bounds.constrainedWithin (display->userArea);
+            historyWindow->setBounds (bounds);
+        }
+    }
+    historyWindow->getPanel().refresh();
+    historyWindow->setVisible (true);
+    historyWindow->toFront (true);
 }
 
 void MainComponent::showShortcutEditor()
@@ -630,6 +654,12 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         item ("Importar partitura (MusicXML)...", {}, [this] { NotationView::chooseScoreToImport (*state, chooser); });
         m.addSeparator();
         item ("Configurações de áudio e MIDI..."_u, {}, [this] { showAudioSettings(); });
+        {
+            juce::PopupMenu::Item eco ("Modo econômico (buffer maior, menos CPU)"_u);
+            eco.setTicked (PowerSaving::isOn());
+            eco.setAction ([this] { setPowerSaving (engine, ! PowerSaving::isOn()); });
+            m.addItem (eco);
+        }
        #if ! JUCE_MAC
         m.addSeparator();
         item ("Sair", {}, [] { juce::JUCEApplication::getInstance()->systemRequestedQuit(); });
@@ -640,6 +670,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         auto& um = project.getUndoManager();
         item ("Desfazer", shortcuts.describe ("undo"), [&um] { um.undo(); }, um.canUndo());
         item ("Refazer", shortcuts.describe ("redo"), [&um] { um.redo(); }, um.canRedo());
+        item ("Histórico de ações..."_u, shortcuts.describe ("history"), [this] { showUndoHistory(); });
         m.addSeparator();
         const bool hasClip = state->getSelectedClip() != nullptr;
         const int n = state->getSelectedClips().size();

@@ -75,7 +75,7 @@ MasterView::MasterView (AppState& s) : state (s)
     addAndMakeVisible (*surroundPanel);
 
     updateButtons();
-    startTimerHz (30);
+    startUiTimer (30);
 }
 
 MasterView::~MasterView() = default;

@@ -22,6 +22,7 @@ const std::vector<Shortcuts::Command>& Shortcuts::getCommands()
 
         { "undo",         u ("Desfazer"),                          "Editar",     KP ('z', cmd, 0) },
         { "redo",         u ("Refazer"),                           "Editar",     KP ('z', cmd | shift, 0) },
+        { "history",      u ("Histórico de ações"),                "Editar",     KP ('h', cmd | shift, 0) },
         { "copy",         u ("Copiar"),                            "Editar",     KP ('c', cmd, 0) },
         { "cut",          u ("Recortar"),                          "Editar",     KP ('x', cmd, 0) },
         { "paste",        u ("Colar na agulha"),                   "Editar",     KP ('v', cmd, 0) },

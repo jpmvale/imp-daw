@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "ui/UiTimer.h"
 #include "ui/MidiLearnUI.h"
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
@@ -43,8 +44,12 @@ namespace imp
         void update();
         int getPreferredWidth() const;
         te::Plugin::Ptr plugin;
+        juce::String getCpuText() const   { return cpuText; }
 
     private:
+        juce::String cpuText;   // this plugin's share of the CPU, updated twice a second
+        double cpuUsage = 0.0;
+        int cpuTicks = 0;
         AppState& state;
         juce::TextButton enableButton { "On" }, removeButton { "X" }, editorButton { "Abrir" },
                          leftButton { "<" }, rightButton { ">" };
@@ -79,7 +84,7 @@ namespace imp
         Dinâmica, Espaço...). onPick gets the plugin's xml type. */
     void addEffectsMenu (juce::PopupMenu&, std::function<void (const juce::String&)> onPick);
 
-    class DeviceChainView : public juce::Component, private juce::ChangeListener, private juce::Timer
+    class DeviceChainView : public juce::Component, private juce::ChangeListener, private UiTimer
     {
     public:
         explicit DeviceChainView (AppState&);
@@ -97,7 +102,8 @@ namespace imp
         juce::Viewport viewport;
         juce::Component content;
         juce::TextButton addButton { "+ Efeito" }, addLfoButton { "+ LFO" };
-        juce::Label title, emptyLabel;
+        juce::Label title, emptyLabel, cpuLabel;
+        int cpuTicks = 0;
         TreeWatcher watcher;
 
         void showAddMenu();

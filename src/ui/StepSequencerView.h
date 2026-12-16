@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "ui/UiTimer.h"
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
 
@@ -7,7 +8,7 @@ namespace imp
 {
     /** Drum-machine style editor for a step clip: one row per kit sound, 16/32 steps. */
     class StepSequencerView : public juce::Component, public juce::FileDragAndDropTarget, public juce::DragAndDropTarget,
-                              private juce::ChangeListener, private juce::Timer
+                              private juce::ChangeListener, private UiTimer
     {
     public:
         explicit StepSequencerView (AppState&);

@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "ui/UiTimer.h"
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
 #include "ui/MidiLearnUI.h"
@@ -50,9 +51,14 @@ namespace imp
         juce::Array<int> sendBusses;
         te::VolumeAndPanPlugin* getVolume() const;
         void rebuildSends();
+        // This track's share of the CPU (the master shows the whole audio callback)
+        juce::String cpuText;
+        double cpuUsage = 0.0;
+        int cpuTicks = 0;
+        void updateCpu();
     };
 
-    class MixerView : public juce::Component, private juce::Timer, private juce::ChangeListener
+    class MixerView : public juce::Component, private UiTimer, private juce::ChangeListener
     {
     public:
         explicit MixerView (AppState&);

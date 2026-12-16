@@ -1725,7 +1725,7 @@ ArrangementView::ArrangementView (AppState& s) : state (s)
         ruler.repaint();
     };
     rebuild();
-    startTimerHz (30);
+    startUiTimer (30);
 }
 
 ArrangementView::~ArrangementView()

@@ -1,6 +1,7 @@
 #include "ui/MixerView.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
+#include "ui/CpuMenu.h"
 #include "model/LimiterPlugin.h"
 #include "model/ImpEffects.h"
 
@@ -188,6 +189,7 @@ void ChannelStrip::update()
     }
     meter.update();
     updateMidiLearn();
+    updateCpu();
 }
 
 void ChannelStrip::updateMidiLearn()
@@ -259,12 +261,52 @@ void ChannelStrip::paint (juce::Graphics& g)
         }
     }
 
+    auto bottom = getLocalBounds().removeFromBottom (18).reduced (4, 0);
     if (track != nullptr)
     {
-        g.setColour (Colours::textDim);
-        g.setFont (juce::FontOptions (10.0f));
         auto n = state.project.getUserPlugins (*track).size();
-        g.drawText (juce::String (n) + (n == 1 ? " plugin" : " plugins"), getLocalBounds().removeFromBottom (18), juce::Justification::centred);
+        const auto plugins = juce::String (n) + (n == 1 ? " plugin" : " plugins");
+        g.setFont (juce::FontOptions (10.0f));
+        if (cpuText.isNotEmpty())
+        {
+            // "2 plugins · 12%": the CPU part coloured when heavy
+            const auto cpu = juce::String::fromUTF8 (" \xc2\xb7 ") + cpuText;
+            juce::GlyphArrangement ga;
+            ga.addLineOfText (g.getCurrentFont(), plugins, 0, 0);
+            const int wPlugins = (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
+            ga.clear();
+            ga.addLineOfText (g.getCurrentFont(), cpu, 0, 0);
+            const int wCpu = (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
+            auto line = bottom.withSizeKeepingCentre (std::min (bottom.getWidth(), wPlugins + wCpu + 2), bottom.getHeight());
+            g.setColour (Colours::textDim);
+            g.drawText (plugins, line.removeFromLeft (wPlugins + 1), juce::Justification::centredLeft, false);
+            g.setColour (CpuUsage::severity (cpuUsage) > 0 ? cpuColour (cpuUsage) : Colours::textDim);
+            g.drawText (cpu, line, juce::Justification::centredLeft, false);
+        }
+        else
+        {
+            g.setColour (Colours::textDim);
+            g.drawText (plugins, bottom, juce::Justification::centred);
+        }
+    }
+    else
+    {
+        g.setColour (CpuUsage::severity (cpuUsage) > 0 ? cpuColour (cpuUsage) : Colours::textDim);
+        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        g.drawText ("CPU " + (cpuText.isNotEmpty() ? cpuText : juce::String ("-")) + (PowerSaving::isOn() ? " eco" : ""), bottom, juce::Justification::centred);
+    }
+}
+
+void ChannelStrip::updateCpu()
+{
+    if (++cpuTicks < PowerSaving::uiRate (25) / 2)
+        return;
+    cpuTicks = 0;
+    cpuUsage = track != nullptr ? CpuUsage::ofTrack (*track) : CpuUsage::total (state.edit().engine);
+    if (auto text = CpuUsage::describe (cpuUsage); text != cpuText)
+    {
+        cpuText = text;
+        repaint (getLocalBounds().removeFromBottom (18));
     }
 }
 
@@ -296,7 +338,7 @@ void ChannelStrip::resized()
         limiterButton.setBounds (r.removeFromTop (22).withSizeKeepingCentre (72, 22));
     }
     r.removeFromTop (4);
-    r.removeFromBottom (track != nullptr ? 16 : 2);
+    r.removeFromBottom (16);
     dbLabel.setBounds (r.removeFromBottom (16));
     auto faderArea = r;
     meter.setBounds (faderArea.removeFromRight (12).reduced (0, 6));
@@ -305,6 +347,11 @@ void ChannelStrip::resized()
 
 void ChannelStrip::mouseDown (const juce::MouseEvent& e)
 {
+    if (track == nullptr && e.y >= getHeight() - 18)
+    {
+        showCpuMenu (state, *this);
+        return;
+    }
     if (auto at = audioTrack())
         state.selectTrack (at);
     else if (auto group = groupTrack())
@@ -370,7 +417,7 @@ MixerView::MixerView (AppState& s) : state (s)
     watcher.onChange = [this] { rebuild(); };
     state.addChangeListener (this);
     rebuild();
-    startTimerHz (25);
+    startUiTimer (25);
 }
 
 MixerView::~MixerView()

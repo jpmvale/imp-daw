@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "ui/UiTimer.h"
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
 #include "model/ScoreLayout.h"
@@ -11,7 +12,7 @@ namespace imp
         drag it or use the arrows to move it, Delete to remove. Exports PDF and MusicXML. */
     class NotationView : public juce::Component,
                          private juce::ChangeListener,
-                         private juce::Timer
+                         private UiTimer
     {
     public:
         explicit NotationView (AppState&);

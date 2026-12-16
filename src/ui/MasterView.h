@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "ui/UiTimer.h"
 #include "ui/AppState.h"
 #include "model/Loudness.h"
 #include "model/Spectrum.h"
@@ -12,7 +13,7 @@ namespace imp
         short-term, integrated, peak) next to the target, a spectrum analyzer, and the
         one-click "Masterizar" that gets the song to the chosen loudness. */
     class MasterView : public juce::Component,
-                       private juce::Timer
+                       private UiTimer
     {
     public:
         explicit MasterView (AppState&);

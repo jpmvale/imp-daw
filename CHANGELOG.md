@@ -44,6 +44,19 @@
 - **Reverb de convolução**: a reverb de um lugar real. Vem com seis espaços (Quarto, Estúdio, Sala, Hall, Igreja e Placa) e aceita qualquer arquivo de resposta de impulso (IR) em wav, aiff ou flac, que entra no "Salvar com todos os sons". Pré-delay, cortes de grave e agudo, largura e mistura. Trocar o espaço com a música tocando não para o som.
 - **Vocoder**: faz outro som "falar" com a sua voz. A portadora pode ser outra faixa (escolha um sintetizador tocando acordes em "Portadora (faixa)"), uma serra numa nota fixa (voz de robô) ou ruído (sussurro). Formante, ataque, release, sibilância (deixa passar os "s" e "t" da voz) e mistura.
 
+### Desfazer
+- **Histórico de ações** (Editar, ou Cmd/Ctrl + Shift + H): a lista de tudo o que foi feito, com nomes ("Nova faixa: Baixo", "3 notas adicionadas", "Clipe movido", "Efeito: Reverb de convolução", "Andamento"...). Clique num passo para voltar até ele, ou num passo apagado (em cinza) para refazer até ali.
+- O Imp agora guarda **200 passos** para desfazer (antes eram 30).
+
+### CPU
+- **Botão CPU** na barra de cima: quanto o áudio está usando do processador. Clique para ver os plugins mais pesados de agora (clique num para abrir a faixa dele) e ligar o modo econômico. Também aparece embaixo do Master no mixer.
+- **CPU de cada faixa** no mixer ("2 plugins · 12%") e na aba Instrumento e efeitos, e **de cada efeito** no canto do cartão dele, para saber o que congelar antes do som falhar. Fica laranja acima de 25% e vermelho acima de 60%.
+- **Modo econômico** (Arquivo, ou no botão CPU): buffer de áudio maior (1024 amostras), metade dos núcleos para o áudio e telas redesenhadas menos vezes. Bom para notebook na bateria e projetos pesados; aumenta a latência ao tocar ao vivo. Desligando, o buffer volta ao de antes.
+- Em telas estreitas (notebooks de 1024 px), a barra de cima encolhe os botões para tudo caber.
+
+### Projetos grandes
+- Testado com **128 faixas** (900 clipes, 8 mil notas): nos testes, abre em menos de meio segundo, salva em 0,1 s e a tela continua desenhando em poucos milissegundos. Esse projeto agora roda nos testes automáticos de cada versão.
+
 ### Web
 - No **Imp LITE** os sons do kit também tocam inteiros e os chimbais se cortam, como no app.
 

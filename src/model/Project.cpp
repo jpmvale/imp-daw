@@ -19,6 +19,7 @@
 #include "model/ModEffects.h"
 #include "model/ConvolutionReverb.h"
 #include "model/Vocoder.h"
+#include "model/UndoHistory.h"
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
 #include "model/Timeline.h"
@@ -169,6 +170,7 @@ Project::Project (te::Engine& e) : engine (e)
 Project::~Project()
 {
     freezeGuard.reset();
+    undoHistory.reset();
     if (edit != nullptr)
     {
         edit->getTransport().removeListener (recordingListener.get());
@@ -184,6 +186,7 @@ void Project::releaseEdit()
 
     edit->getTransport().removeListener (recordingListener.get());
     freezeGuard.reset();
+    undoHistory.reset();
     edit->getTransport().stop (false, true);
     if (onEditAboutToChange)
         onEditAboutToChange();
@@ -204,6 +207,9 @@ void Project::setEdit (std::unique_ptr<te::Edit> newEdit)
     prepareEdit();
     edit->getTransport().addListener (recordingListener.get());
     freezeGuard = std::make_unique<FreezeGuard> (*this, edit->state);
+    undoHistory = std::make_unique<UndoHistory> (*edit);
+    // At least 200 steps to go back (Tracktion keeps 30)
+    edit->getUndoManager().setMaxNumberOfStoredUnits (1000 * 200, 200);
     edit->resetChangedStatus();   // preparing a freshly opened Edit is not a change of the user's
 
     if (onEditChanged)

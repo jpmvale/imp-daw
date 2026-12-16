@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "ui/UiTimer.h"
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
 #include "model/ClipEnvelopes.h"
@@ -76,7 +77,7 @@ namespace imp
 
     class PianoRoll : public juce::Component,
                       private juce::ChangeListener,
-                      private juce::Timer,
+                      private UiTimer,
                       private juce::ScrollBar::Listener
     {
     public:

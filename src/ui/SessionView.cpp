@@ -722,7 +722,7 @@ SessionView::SessionView (AppState& s) : state (s), grid (s)
     state.addChangeListener (this);
 
     refreshControls();
-    startTimerHz (20);
+    startUiTimer (20);
 }
 
 SessionView::~SessionView()

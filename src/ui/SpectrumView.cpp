@@ -81,7 +81,7 @@ SpectrumCard::SpectrumCard (AppState& s, SpectrumPlugin& p) : state (s), plugin 
     };
     addAndMakeVisible (compareBox);
     refreshCompareBox();
-    startTimerHz (30);
+    startUiTimer (30);
 }
 
 SpectrumCard::~SpectrumCard() = default;

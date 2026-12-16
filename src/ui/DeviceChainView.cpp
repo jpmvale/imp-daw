@@ -14,6 +14,7 @@
 #include "model/InstrumentLibrary.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
+#include "ui/CpuMenu.h"
 #include "model/SynthPresets.h"
 #include "ui/BrowserPanel.h"
 #include "model/WavetableSynth.h"
@@ -390,7 +391,7 @@ namespace
 
     /** The equaliser's response: four draggable points (low shelf, two bells, high shelf).
         Drag to change frequency and gain, scroll to change the width (Q), double-click to flatten. */
-    class EqGraph : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+    class EqGraph : public juce::Component, public juce::SettableTooltipClient, private UiTimer
     {
     public:
         EqGraph (te::EqualiserPlugin& e, juce::UndoManager& u) : eq (&e), um (u)
@@ -410,7 +411,7 @@ namespace
                     Spectrum::addAfter (*eq);
             };
             addAndMakeVisible (spectrumButton);
-            startTimerHz (30);
+            startUiTimer (30);
         }
 
         void resized() override
@@ -1285,9 +1286,16 @@ void PluginCard::paint (juce::Graphics& g)
     g.setColour (plugin->isEnabled() ? Colours::accent : Colours::outline);
     g.drawRoundedRectangle (r, 6.0f, 1.0f);
 
+    auto header = getLocalBounds().removeFromTop (30).reduced (10, 0).withTrimmedRight (150);
+    if (cpuText.isNotEmpty())
+    {
+        g.setColour (cpuColour (cpuUsage));
+        g.setFont (juce::FontOptions (11.0f));
+        g.drawText (cpuText, header.removeFromRight (34), juce::Justification::centredRight);
+    }
     g.setColour (plugin->isEnabled() ? Colours::text : Colours::textDim);
     g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-    g.drawText (plugin->getName(), getLocalBounds().removeFromTop (30).reduced (10, 0).withTrimmedRight (150), juce::Justification::centredLeft);
+    g.drawText (plugin->getName(), header, juce::Justification::centredLeft);
 
     if (knobs.isEmpty() && rackPanel == nullptr)
     {
@@ -1359,6 +1367,16 @@ void PluginCard::resized()
 
 void PluginCard::update()
 {
+    if (++cpuTicks >= PowerSaving::uiRate (15) / 2)
+    {
+        cpuTicks = 0;
+        cpuUsage = CpuUsage::ofPlugin (*plugin);
+        if (auto text = CpuUsage::describe (cpuUsage); text != cpuText)
+        {
+            cpuText = text;
+            repaint (getLocalBounds().removeFromTop (30));
+        }
+    }
     for (auto k : knobs) k->update();
     if (rackPanel != nullptr) rackPanel->update();
     refreshSidechainBox();
@@ -1425,11 +1443,14 @@ DeviceChainView::DeviceChainView (AppState& s) : state (s)
     emptyLabel.setJustificationType (juce::Justification::centred);
     emptyLabel.setColour (juce::Label::textColourId, Colours::textDim);
     addChildComponent (emptyLabel);
+    cpuLabel.setFont (juce::FontOptions (12.0f));
+    cpuLabel.setTooltip ("Quanto esta faixa usa do processador; o número em cada efeito mostra qual pesa mais"_u);
+    addAndMakeVisible (cpuLabel);
 
     watcher.onChange = [this] { rebuild(); };
     state.addChangeListener (this);
     rebuild();
-    startTimerHz (15);
+    startUiTimer (15);
 }
 
 DeviceChainView::~DeviceChainView()
@@ -1684,6 +1705,15 @@ void DeviceChainView::showAddMenu()
 
 void DeviceChainView::timerCallback()
 {
+    if (++cpuTicks >= PowerSaving::uiRate (15) / 2)
+    {
+        cpuTicks = 0;
+        const double usage = track != nullptr ? CpuUsage::ofTrack (*track) : 0.0;
+        const auto text = usage > 0.0 ? "CPU da faixa: "_u + CpuUsage::describe (usage) : juce::String();
+        if (cpuLabel.getText() != text)
+            cpuLabel.setText (text, juce::dontSendNotification);
+        cpuLabel.setColour (juce::Label::textColourId, cpuColour (usage));
+    }
     for (auto c : cards) c->update();
     syncLfoCards();
     for (auto c : lfoCards) c->update();
@@ -1704,6 +1734,8 @@ void DeviceChainView::resized()
     addButton.setBounds (top.removeFromLeft (90).reduced (0, 2));
     top.removeFromLeft (6);
     addLfoButton.setBounds (top.removeFromLeft (70).reduced (0, 2));
+    top.removeFromLeft (10);
+    cpuLabel.setBounds (top.removeFromLeft (160));
     r.removeFromTop (4);
     emptyLabel.setBounds (r);
     viewport.setBounds (r);

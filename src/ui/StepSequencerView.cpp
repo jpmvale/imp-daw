@@ -127,7 +127,7 @@ StepSequencerView::StepSequencerView (AppState& s) : state (s)
     state.addChangeListener (this);
     setClip (nullptr);
     changeListenerCallback (nullptr);
-    startTimerHz (30);
+    startUiTimer (30);
 }
 
 StepSequencerView::~StepSequencerView()

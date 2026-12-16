@@ -230,7 +230,7 @@ NotationView::NotationView (AppState& s) : state (s)
 
     state.addChangeListener (this);
     setClip (state.getSelectedClip());
-    startTimerHz (30);
+    startUiTimer (30);
 }
 
 NotationView::~NotationView()

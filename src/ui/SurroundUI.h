@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "ui/UiTimer.h"
 #include "ui/AppState.h"
 #include "model/Surround.h"
 
@@ -64,7 +65,7 @@ namespace imp
 
     /** In the Master tab: the project's speaker format, how you listen while mixing, and the
         room with each speaker's level. */
-    class SurroundMasterPanel : public juce::Component, private juce::Timer
+    class SurroundMasterPanel : public juce::Component, private UiTimer
     {
     public:
         explicit SurroundMasterPanel (AppState&);

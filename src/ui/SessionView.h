@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "ui/UiTimer.h"
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
 
@@ -62,7 +63,7 @@ namespace imp
     /** Session View: Ableton-style clip launching. */
     class SessionView : public juce::Component,
                         private juce::ChangeListener,
-                        private juce::Timer
+                        private UiTimer
     {
     public:
         explicit SessionView (AppState&);

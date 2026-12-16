@@ -13,6 +13,9 @@
 #include "ui/DeviceChainView.h"
 #include "ui/AudioClipEditor.h"
 #include "ui/WarpView.h"
+#include "ui/UndoHistoryPanel.h"
+#include "ui/CpuMenu.h"
+#include "model/UndoHistory.h"
 
 namespace imp
 {
@@ -431,6 +434,132 @@ void UiSelfTest::build()
         snapshot ("18-efeitos-novos");
         main.runCommand ("undo");
         main.runCommand ("undo");
+    } });
+
+    steps.push_back ({ "historico", [this, &project, findMidi]
+    {
+        main.runCommand ("history");
+        auto* window = main.historyWindow.get();
+        check (window != nullptr && window->isVisible(), "Editar > Historico abre a janela");
+        if (window == nullptr) return;
+        auto& panel = window->getPanel();
+        panel.refresh();
+        auto& history = project.getUndoHistory();
+        const auto names = history.getSteps();
+        const int effectsStep = names.indexOf (juce::String::fromUTF8 ("8 efeitos adicionados"));
+        int unnamedSteps = 0;
+        for (auto& n : names) if (n == UndoHistory::unnamed()) ++unnamedSteps;
+        check (panel.getNumSteps() == names.size() && names.size() >= 5 && unnamedSteps * 2 < names.size(),
+               "a lista tem os passos do teste com nomes (" + juce::String (names.size()) + " passos, " + juce::String (unnamedSteps) + " sem nome)");
+        check (effectsStep > history.getCurrentIndex(), "os efeitos desfeitos aparecem adiante, para refazer");
+        std::cout << "    passos: " << names.joinIntoString (" | ") << std::endl;
+
+        // Clicking the step redoes up to it
+        auto midi = findMidi();
+        auto track = midi != nullptr ? dynamic_cast<te::AudioTrack*> (midi->getTrack()) : nullptr;
+        const int pluginsBefore = track != nullptr ? track->pluginList.size() : 0;
+        auto& list = panel.getList();
+        auto clickRow = [this, &list] (int row)
+        {
+            list.scrollToEnsureRowIsOnscreen (row);
+            const auto centre = list.getRowPosition (row, true).getCentre();
+            auto* rc = list.getComponentAt (centre);
+            if (rc == nullptr || rc == &list || list.getRowContainingPosition (centre.x, centre.y) != row)
+                return false;
+            const auto at = rc->getLocalPoint (&list, centre).toFloat();
+            rc->mouseDown (mouse (*rc, at, at, juce::ModifierKeys::leftButtonModifier, false));
+            rc->mouseUp (mouse (*rc, at, at, {}, false));
+            return true;
+        };
+        const int before = history.getCurrentIndex();
+        if (effectsStep >= 0 && clickRow (effectsStep + 1))
+        {
+            check (history.getCurrentIndex() == effectsStep && track != nullptr && track->pluginList.size() == pluginsBefore + 8,
+                   "clicar no passo refaz ate ele (os 8 efeitos voltam)");
+            check (panel.getCurrentRow() == effectsStep + 1, "o passo clicado fica marcado");
+            auto image = window->createComponentSnapshot (window->getLocalBounds(), true, 1.0f);
+            juce::PNGImageFormat png;
+            auto file = folder.getChildFile ("19-historico.png");
+            file.deleteFile();
+            juce::FileOutputStream out (file);
+            check (out.openedOk() && png.writeImageToStream (image, out), "tela 19-historico desenhada");
+            out.flush();
+            clickRow (before + 1);
+            check (history.getCurrentIndex() == before && track->pluginList.size() == pluginsBefore, "clicar no passo de antes desfaz de novo");
+        }
+        else
+            check (false, "linha do passo dos efeitos na lista (lista " + list.getBounds().toString() + ", janela " + window->getBounds().toString()
+                          + ", linhas " + juce::String (list.getNumRowsOnScreen()) + ", passo " + juce::String (effectsStep) + ")");
+        window->closeButtonPressed();
+        check (! window->isVisible(), "fechar esconde a janela");
+    } });
+
+    steps.push_back ({ "cpu e modo economico", [this]
+    {
+        auto& tb = *main.transport;
+        tb.updateCpuButton();
+        check (tb.cpuButton.isVisible() && tb.cpuButton.getButtonText().startsWith ("CPU"), "o transporte mostra a CPU (" + tb.cpuButton.getButtonText() + ")");
+        check (tb.cpuButton.getX() >= tb.sessionViewButton.getRight() && tb.settingsButton.getRight() <= tb.getWidth()
+                && tb.cpuButton.getRight() <= tb.settingsButton.getX(),
+               "a barra cabe na janela de " + juce::String (tb.getWidth()) + " px (Sessao termina em " + juce::String (tb.sessionViewButton.getRight())
+               + ", CPU em " + juce::String (tb.cpuButton.getX()) + ")");
+        setPowerSaving (main.engine, true);
+        tb.updateCpuButton();
+        check (PowerSaving::isOn() && tb.getTimerInterval() == 100, "modo economico: telas 10 vezes por segundo (" + juce::String (tb.getTimerInterval()) + " ms)");
+        check (tb.cpuButton.getButtonText().endsWith ("eco"), "o botao avisa que esta no economico");
+        main.tabs->setCurrentTabIndex (MainComponent::mixerTab);
+        snapshot ("20-cpu-economico");
+        setPowerSaving (main.engine, false);
+        tb.updateCpuButton();
+        check (! PowerSaving::isOn() && tb.getTimerInterval() == 33 && ! tb.cpuButton.getButtonText().endsWith ("eco"),
+               "desligar volta a 30 por segundo");
+    } });
+
+    steps.push_back ({ "projeto grande", [this, &project, shared]
+    {
+        // 100 more tracks in one step (like opening a template or a big project): the views
+        // must keep up, and drawing everything must stay quick
+        auto now = [] { return juce::Time::getMillisecondCounterHiRes(); };
+        auto& um = project.getUndoManager();
+        const int before = project.getTracks().size();
+        double t0 = now();
+        um.beginNewTransaction();
+        for (int i = 0; i < 100; ++i)
+            if (auto t = project.addInstrumentTrack ("Grande " + juce::String (i + 1)))
+                if (auto c = project.addMidiClip (*t, te::BeatPosition::fromBeats ((i % 8) * 4.0), te::BeatDuration::fromBeats (4.0)))
+                    for (int n = 0; n < 8; ++n)
+                        c->getSequence().addNote (60 + n, te::BeatPosition::fromBeats (n * 0.5), te::BeatDuration::fromBeats (0.5), 90, 0, &um);
+        const double tAdd = now() - t0;
+        t0 = now();
+        for (int i = 0; i < 10; ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        const double tSettle = now() - t0 - 200.0;
+        check (project.getTracks().size() == before + 100, "100 faixas a mais (" + juce::String (project.getTracks().size()) + ")");
+
+        auto* top = main.getTopLevelComponent();
+        auto paintMs = [&]
+        {
+            const double start = now();
+            juce::ignoreUnused (top->createComponentSnapshot (top->getLocalBounds(), true, 1.0f));
+            return now() - start;
+        };
+        main.tabs->setCurrentTabIndex (MainComponent::mixerTab);
+        const double tMixer = paintMs();
+        main.tabs->setCurrentTabIndex (MainComponent::pianoRollTab);
+        const double tArrange = paintMs();
+        std::cout << "    criar 100 faixas: " << juce::roundToInt (tAdd) << " ms, telas se ajustando: " << juce::roundToInt (tSettle)
+                  << " ms, desenhar com o mixer: " << juce::roundToInt (tMixer) << " ms, com o piano roll: " << juce::roundToInt (tArrange) << " ms" << std::endl;
+        check (tAdd < 15000.0, "criar 100 faixas com a tela aberta leva " + juce::String (tAdd / 1000.0, 1) + " s");
+        check (tMixer < 1500.0 && tArrange < 1500.0, "desenhar a janela com 100+ faixas: mixer " + juce::String (juce::roundToInt (tMixer)) + " ms, arranjo "
+               + juce::String (juce::roundToInt (tArrange)) + " ms");
+        main.tabs->setCurrentTabIndex (MainComponent::mixerTab);
+        snapshot ("21-projeto-grande");
+        main.tabs->setCurrentTabIndex (MainComponent::pianoRollTab);
+        t0 = now();
+        main.runCommand ("undo");
+        for (int i = 0; i < 5; ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        check (project.getTracks().size() == before, "desfazer tira as 100 faixas de uma vez (" + juce::String ((now() - t0) / 1000.0, 1) + " s)");
     } });
 
     steps.push_back ({ "fim", [this] { finish(); } });

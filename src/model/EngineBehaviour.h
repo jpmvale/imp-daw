@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "model/PluginGuard.h"
+#include "model/CpuUsage.h"
 
 namespace imp
 {
@@ -57,6 +58,12 @@ namespace imp
             l.maxNumMasterPlugins = 16;
             l.maxPluginsOnTrack = 24;
             return l;
+        }
+
+        /** Power saving plays on half the cores. */
+        int getNumberOfCPUsToUseForAudio() override
+        {
+            return PowerSaving::numAudioThreads (juce::SystemStats::getNumCpus());
         }
 
         /** A plugin that crashed Imp while loading stays off; safe mode loads none. */

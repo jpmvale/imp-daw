@@ -126,7 +126,7 @@ PitchEditorView::PitchEditorView (AppState& s) : state (s)
 
     state.addChangeListener (this);
     changeListenerCallback (nullptr);
-    startTimerHz (30);
+    startUiTimer (30);
 }
 
 PitchEditorView::~PitchEditorView()

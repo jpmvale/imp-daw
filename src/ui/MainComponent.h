@@ -16,6 +16,7 @@
 #include "ui/MixerView.h"
 #include "ui/DeviceChainView.h"
 #include "ui/WelcomeScreen.h"
+#include "ui/UndoHistoryPanel.h"
 
 namespace imp
 {
@@ -110,6 +111,8 @@ namespace imp
         void addMarkerAtPlayhead();
         bool runCommand (const juce::String& id);
         void showShortcutEditor();
+        void showUndoHistory();
+        std::unique_ptr<UndoHistoryWindow> historyWindow;
         Shortcuts shortcuts;
         void updateMainView();
         void toggleBrowser();

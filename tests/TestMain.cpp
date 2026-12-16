@@ -55,6 +55,8 @@
 #include "model/MixEffects.h"
 #include "model/ModEffects.h"
 #include "model/ConvolutionReverb.h"
+#include "model/UndoHistory.h"
+#include "model/CpuUsage.h"
 #include "model/Vocoder.h"
 
 using namespace std::literals;
@@ -2386,6 +2388,323 @@ namespace
             wav.deleteFile();
             out.deleteFile();
         }
+    }
+
+    void testUndoHistory (te::Engine& engine)
+    {
+        std::cout << "Historico do desfazer" << std::endl;
+        imp::Project p (engine);
+        p.createNew (false);
+        auto& edit = p.getEdit();
+        auto& um = edit.getUndoManager();
+        auto& history = p.getUndoHistory();
+        um.clearUndoHistory();
+        auto last = [&] { history.flush(); auto s = history.getSteps(); return s.isEmpty() ? juce::String() : s[history.getCurrentIndex()]; };
+        auto u = [] (const char* s) { return juce::String::fromUTF8 (s); };
+
+        um.beginNewTransaction();
+        auto baixo = p.addInstrumentTrack ("Baixo");
+        check (baixo != nullptr && last() == "Nova faixa: Baixo", "nova faixa ganha o nome dela (" + last() + ")");
+        const int tracksAfterFirst = p.getTracks().size();
+
+        um.beginNewTransaction();
+        auto clip = p.addMidiClip (*baixo, te::BeatPosition(), te::BeatDuration::fromBeats (4.0));
+        check (clip != nullptr && last() == "Clipe criado", "clipe criado (" + last() + ")");
+        if (clip == nullptr) return;
+
+        um.beginNewTransaction();
+        for (int i = 0; i < 3; ++i)
+            clip->getSequence().addNote (60 + i, te::BeatPosition::fromBeats (i), te::BeatDuration::fromBeats (0.5), 100, 0, &um);
+        check (last() == u ("3 notas adicionadas"), "tres notas num passo (" + last() + ")");
+
+        um.beginNewTransaction();
+        clip->setStart (te::TimePosition::fromSeconds (2.0), false, true);
+        check (last() == "Clipe movido", "mover o clipe (" + last() + ")");
+
+        um.beginNewTransaction();
+        auto other = p.addInstrumentTrack ("Teclas");
+        check (last() == "Nova faixa: Teclas", "segunda faixa (" + last() + ")");
+        um.beginNewTransaction();
+        const auto clipId = clip->itemID;
+        clip->moveTo (*other);
+        clip = dynamic_cast<te::MidiClip*> (te::findClipForID (edit, clipId));
+        if (clip == nullptr) { check (false, "clipe achado depois de mudar de faixa"); return; }
+        check (last() == "Clipe movido", "clipe para outra faixa e movido, nao apagado e criado (" + last() + ")");
+
+        um.beginNewTransaction();
+        p.addEffect (*other, imp::ConvolutionReverbPlugin::xmlTypeName);
+        check (last() == u ("Efeito: Reverb de convolução"), "efeito com o nome do menu (" + last() + ")");
+
+        um.beginNewTransaction();
+        p.setBpm (97.0);
+        check (last() == "Andamento", "andamento (" + last() + ")");
+
+        other->setMute (true);   // not undoable in Tracktion: no step, no name
+        um.beginNewTransaction();
+        other->setName ("Piano");
+        check (last() == "Renomear" && history.getSteps().size() == 9, "renomear; mudo nao e passo (" + last() + ")");
+
+        um.beginNewTransaction (u ("Quantizar"));
+        clip->getSequence().getNotes()[0]->setStartAndLength (te::BeatPosition::fromBeats (0.25), te::BeatDuration::fromBeats (0.5), &um);
+        check (last() == "Quantizar", "passo com nome proprio fica com ele (" + last() + ")");
+
+        // The real path: the name comes with the undo manager's message, without flush
+        um.beginNewTransaction();
+        clip->getSequence().removeNote (*clip->getSequence().getNotes()[1], &um);
+        for (int i = 0; i < 20; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        check (um.getUndoDescription() == "Nota apagada", "nome chega sozinho pela mensagem do desfazer (" + um.getUndoDescription() + ")");
+
+        // A drag: many changes in one step
+        um.beginNewTransaction();
+        for (int i = 1; i <= 10; ++i)
+        {
+            clip->setStart (te::TimePosition::fromSeconds (2.0 + i * 0.1), false, true);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+        }
+        check (last() == "Clipe movido" && history.getSteps().size() == 12, "arrastar e um passo so (" + juce::String (history.getSteps().size()) + " passos)");
+
+        const auto steps = history.getSteps();
+        check (steps.size() == 12 && history.getCurrentIndex() == 11, "12 passos, o ultimo em efeito");
+
+        // Jump back to after the first step and forward again
+        history.goTo (0);
+        check (history.getCurrentIndex() == 0 && p.getTracks().size() == tracksAfterFirst && baixo->getClips().isEmpty(),
+               "voltar ao primeiro passo desfaz o resto");
+        check (history.getSteps() == steps, "os nomes continuam na lista para refazer");
+        history.goTo (-1);
+        check (history.getCurrentIndex() == -1 && ! um.canUndo() && p.getTracks().size() == tracksAfterFirst - 1, "voltar ao inicio");
+        history.goTo (steps.size() - 1);
+        auto redone = dynamic_cast<te::MidiClip*> (te::findClipForID (edit, clipId));
+        check (history.getCurrentIndex() == steps.size() - 1 && std::abs (p.getBpm() - 97.0) < 1.0e-6 && redone != nullptr
+                && redone->getSequence().getNumNotes() == 2, "ir ao fim refaz tudo (passo " + juce::String (history.getCurrentIndex()) + ", " + juce::String (p.getBpm())
+                + " BPM, " + juce::String (redone != nullptr ? redone->getSequence().getNumNotes() : -1) + " notas)");
+        check (history.getSteps() == steps, "mesmos nomes depois de desfazer e refazer");
+
+        // A new step after going back drops the ones ahead
+        history.goTo (5);
+        um.beginNewTransaction();
+        p.setBpm (110.0);
+        check (history.getSteps().size() == 7 && last() == "Andamento", "passo novo depois de voltar corta os da frente");
+
+        // Two steps before the undo manager's message: the second keeps its own name
+        um.beginNewTransaction();
+        p.addAudioTrack ("Voz");
+        um.beginNewTransaction();
+        p.setBpm (120.0);
+        check (last() == "Andamento", "dois passos seguidos: o segundo nao herda o nome do primeiro (" + last() + ")");
+
+        // More steps than Tracktion's 30
+        um.clearUndoHistory();
+        for (int i = 0; i < 60; ++i)
+        {
+            um.beginNewTransaction();
+            p.setBpm (100.0 + i);
+        }
+        check (history.getSteps().size() == 60, "guarda 60 passos (" + juce::String (history.getSteps().size()) + ")");
+    }
+
+    void testCpuAndPowerSaving (te::Engine& engine)
+    {
+        std::cout << "CPU por faixa e modo economico" << std::endl;
+        namespace PS = imp::PowerSaving;
+        namespace CU = imp::CpuUsage;
+        check (PS::chooseBufferSize ({ 64, 128, 256, 512, 1024, 2048 }, 256) == 1024, "economico: buffer de 1024");
+        check (PS::chooseBufferSize ({ 64, 128, 256, 512 }, 128) == 512, "sem 1024 na lista: o maior que houver");
+        check (PS::chooseBufferSize ({ 480, 960, 1440, 1920 }, 480) == 1440, "o menor de pelo menos 1024 (1440)");
+        check (PS::chooseBufferSize ({ 256, 1024, 2048 }, 2048) == 2048, "nunca diminui o buffer");
+        check (CU::describe (0.0).isEmpty() && CU::describe (0.004) == "<1%" && CU::describe (0.123) == "12%", "texto da CPU");
+        check (CU::severity (0.1) == 0 && CU::severity (0.3) == 1 && CU::severity (0.7) == 2, "cores: leve, pesado, demais");
+
+        auto settings = juce::File::createTempFile (".xml");
+        PS::setSettingsFile (settings);
+        auto* device = engine.getDeviceManager().deviceManager.getCurrentAudioDevice();
+        const int bufferBefore = device != nullptr ? device->getCurrentBufferSizeSamples() : 0;
+        PS::setOn (engine, true);
+        check (PS::isOn() && PS::numAudioThreads (8) == 4 && PS::numAudioThreads (1) == 1 && PS::uiRate (30) == 10, "economico: metade dos nucleos, telas a um terco");
+        auto xml = juce::XmlDocument::parse (settings);
+        check (xml != nullptr && xml->getBoolAttribute ("on"), "economico fica guardado");
+        if (device != nullptr)
+        {
+            const auto sizes = device->getAvailableBufferSizes();
+            const int expected = PS::chooseBufferSize (sizes, bufferBefore);
+            check (device->getCurrentBufferSizeSamples() == expected, "buffer do aparelho " + juce::String (bufferBefore) + " -> "
+                   + juce::String (device->getCurrentBufferSizeSamples()) + " (esperado " + juce::String (expected) + ")");
+        }
+        PS::setOn (engine, false);
+        check (! PS::isOn() && PS::numAudioThreads (8) == 8 && PS::uiRate (30) == 30, "desligar volta ao normal");
+        if (device != nullptr)
+            check (device->getCurrentBufferSizeSamples() == bufferBefore, "buffer volta ao de antes (" + juce::String (device->getCurrentBufferSizeSamples()) + ")");
+        PS::setOn (engine, true);
+        PS::setOn (engine, false);
+        xml = juce::XmlDocument::parse (settings);
+        check (xml != nullptr && ! xml->getBoolAttribute ("on", true), "desligado fica guardado");
+        PS::setSettingsFile ({});
+        settings.deleteFile();
+
+        // Who weighs: a long convolution reverb against the utility
+        imp::Project p (engine);
+        p.createNew (false);
+        auto heavy = p.addInstrumentTrack ("Pesada");
+        auto light = p.addInstrumentTrack ("Leve");
+        if (heavy == nullptr || light == nullptr) { check (false, "faixas para medir a CPU"); return; }
+        for (auto t : { heavy, light })
+            if (auto c = p.addMidiClip (*t, te::BeatPosition(), te::BeatDuration::fromBeats (16.0)))
+                c->getSequence().addNote (60, te::BeatPosition(), te::BeatDuration::fromBeats (8.0), 100, 0, nullptr);
+        auto conv = dynamic_cast<imp::ConvolutionReverbPlugin*> (p.addEffect (*heavy, imp::ConvolutionReverbPlugin::xmlTypeName));
+        auto util = p.addEffect (*light, imp::UtilityPlugin::xmlTypeName);
+        if (conv == nullptr || util == nullptr) { check (false, "efeitos para medir a CPU"); return; }
+        conv->setRoom (4);   // Igreja, 4.5 s
+        // In the app the playback keeps the plugins running (and measured); here, without an
+        // audio device, the render is the only playback: keep them initialised past its end
+        juce::Array<te::Plugin::Ptr> held;
+        for (auto t : { heavy, light })
+            for (auto pl : t->pluginList.getPlugins())
+            {
+                if (! pl->shouldMeasureCpuUsage())
+                    continue;
+                pl->baseClassInitialise ({ te::TimePosition(), 44100.0, 512 });
+                held.add (pl);
+            }
+        auto out = juce::File::createTempFile (".wav");
+        check (imp::Export::render (p, out, imp::Export::Settings()).wasOk(), "tocar para medir");
+        out.deleteFile();
+        // The live audio thread (if any) keeps measuring: give it a moment
+        for (int i = 0; i < 10; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+
+        const double uConv = CU::ofPlugin (*conv), uUtil = CU::ofPlugin (*util);
+        check (uConv > 0.0, "a convolucao foi medida (" + juce::String (uConv * 100.0, 2) + "%)");
+        check (uConv > uUtil, "convolucao pesa mais que a utilidade (" + juce::String (uConv * 100.0, 2) + "% x " + juce::String (uUtil * 100.0, 3) + "%)");
+        check (CU::ofTrack (*heavy) >= uConv && CU::ofTrack (*heavy) > CU::ofTrack (*light), "a faixa soma os plugins dela ("
+               + juce::String (CU::ofTrack (*heavy) * 100.0, 2) + "% x " + juce::String (CU::ofTrack (*light) * 100.0, 2) + "%)");
+        auto top = CU::heaviest (p.getEdit(), 3, 0.0);
+        check (! top.empty() && top[0].plugin == conv && top[0].track == heavy, "a lista dos mais pesados comeca pela convolucao");
+        heavy->setMute (true);
+        check (CU::ofTrack (*heavy) == 0.0, "faixa muda nao toca os plugins: 0");
+        bool listed = false;
+        for (auto& l : CU::heaviest (p.getEdit(), 10, 0.0)) listed = listed || l.track == heavy;
+        check (! listed, "faixa muda sai da lista");
+        for (auto pl : held)
+            pl->baseClassDeinitialise();
+    }
+
+    /** Builds a production-sized song (128 tracks, ~1000 clips, ~10000 notes) and times what
+        users wait for: creating, saving, opening, undo and the render of a stretch. */
+    void testBigProject (te::Engine& engine)
+    {
+        std::cout << "Projeto grande (128 faixas)" << std::endl;
+        auto seconds = [] (double startMs) { return (juce::Time::getMillisecondCounterHiRes() - startMs) / 1000.0; };
+        auto say = [] (const juce::String& what, double s) { std::cout << "    " << what << ": " << juce::String (s, 2) << " s" << std::endl; };
+        auto wavFile = juce::File::createTempFile (".wav");
+        writeWav (wavFile, 4.0, [] (double t) { return (float) (0.3 * std::sin (juce::MathConstants<double>::twoPi * 110.0 * t) * std::exp (-3.0 * std::fmod (t, 0.5))); });
+
+        auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-grande").getChildFile ("grande").withFileExtension (imp::Project::fileExtension);
+        file.getParentDirectory().deleteRecursively();
+        file.getParentDirectory().createDirectory();
+
+        int numClips = 0, numNotes = 0;
+        double tCreate = 0.0;
+        {
+            imp::Project p (engine);
+            p.createNew (false);
+            auto& um = p.getUndoManager();
+            const double start = juce::Time::getMillisecondCounterHiRes();
+            for (int i = 0; i < 128; ++i)
+            {
+                um.beginNewTransaction();
+                const int kind = i % 4;
+                te::AudioTrack* t = kind == 0 ? p.addAudioTrack ("Audio " + juce::String (i))
+                                  : kind == 1 ? p.addDrumTrack ("Bateria " + juce::String (i))
+                                              : p.addInstrumentTrack ("Synth " + juce::String (i));
+                if (t == nullptr) { check (false, "faixa " + juce::String (i)); return; }
+                for (int c = 0; c < 8; ++c)
+                {
+                    const auto at = te::BeatPosition::fromBeats (c * 16.0);
+                    if (kind == 0)
+                    {
+                        if (c < 4 && p.importAudio (*t, wavFile, p.getEdit().tempoSequence.toTime (at)) != nullptr) ++numClips;
+                    }
+                    else if (kind == 1)
+                    {
+                        if (p.addStepClip (*t, at, te::BeatDuration::fromBeats (16.0)) != nullptr)
+                            ++numClips;
+                    }
+                    else if (auto mc = p.addMidiClip (*t, at, te::BeatDuration::fromBeats (16.0)))
+                    {
+                        ++numClips;
+                        for (int n = 0; n < 16; ++n, ++numNotes)
+                            mc->getSequence().addNote (48 + (n * 7 + i) % 24, te::BeatPosition::fromBeats (n), te::BeatDuration::fromBeats (0.5), 90, 0, &um);
+                    }
+                }
+                if (i % 2 == 0) p.addEffect (*t, te::EqualiserPlugin::xmlTypeName);
+                if (i % 8 == 0) p.addEffect (*t, imp::UtilityPlugin::xmlTypeName);
+            }
+            tCreate = seconds (start);
+            numClips = 0;
+            for (auto t : p.getTracks())
+                if (auto ct = dynamic_cast<te::ClipTrack*> (t))
+                    numClips += ct->getClips().size();
+            say ("criar " + juce::String (p.getTracks().size()) + " faixas, " + juce::String (numClips) + " clipes, " + juce::String (numNotes) + " notas", tCreate);
+            check (p.getTracks().size() >= 128 && numClips >= 890 && numNotes >= 8000, "projeto grande montado");
+
+            // Undo history keeps naming steps quickly with thousands of changes in one step
+            double t0 = juce::Time::getMillisecondCounterHiRes();
+            um.beginNewTransaction();
+            auto keys = dynamic_cast<te::AudioTrack*> (p.getTracks()[2]);
+            int removed = 0;
+            for (auto c : keys != nullptr ? keys->getClips() : juce::Array<te::Clip*>())
+                if (auto mc = dynamic_cast<te::MidiClip*> (c))
+                    for (auto n : mc->getSequence().getNotes())
+                    {
+                        mc->getSequence().removeNote (*n, &um);
+                        ++removed;
+                    }
+            p.getUndoHistory().flush();
+            const double tBulk = seconds (t0);
+            say ("apagar " + juce::String (removed) + " notas num passo (com o historico nomeando)", tBulk);
+            check (um.getUndoDescription() == juce::String (removed) + " notas apagadas" && tBulk < 5.0, "passo grande nomeado: " + um.getUndoDescription());
+            um.undo();
+
+            t0 = juce::Time::getMillisecondCounterHiRes();
+            check (p.saveAs (file).wasOk(), "salvar o projeto grande");
+            const double tSave = seconds (t0);
+            say ("salvar (" + juce::String (file.getSize() / 1024) + " KB)", tSave);
+            check (tSave < 20.0, "salvar em menos de 20 s");
+        }
+
+        imp::Project q (engine);
+        double t0 = juce::Time::getMillisecondCounterHiRes();
+        check (q.load (file).wasOk(), "abrir o projeto grande");
+        const double tLoad = seconds (t0);
+        say ("abrir", tLoad);
+        check (q.getTracks().size() >= 128 && tLoad < 30.0, "abrir em menos de 30 s (" + juce::String (q.getTracks().size()) + " faixas)");
+
+        int clipsLoaded = 0;
+        for (auto t : q.getTracks())
+            if (auto ct = dynamic_cast<te::ClipTrack*> (t))
+                clipsLoaded += ct->getClips().size();
+        check (clipsLoaded == numClips, "todos os clipes voltaram (" + juce::String (clipsLoaded) + ")");
+
+        t0 = juce::Time::getMillisecondCounterHiRes();
+        auto heaviest = imp::CpuUsage::heaviest (q.getEdit(), 8);
+        double tracksCpu = 0.0;
+        for (auto t : q.getTracks()) tracksCpu += imp::CpuUsage::ofTrack (*t);
+        const double tCpu = seconds (t0);
+        check (tCpu < 0.05, "medir a CPU de 128 faixas leva " + juce::String (tCpu * 1000.0, 2) + " ms");
+
+        // Render 4 bars of everything at once: how far from real time
+        q.setLoopRangeBars (0, 4);
+        imp::Export::Settings s;
+        s.loopOnly = true;
+        auto out = file.getParentDirectory().getChildFile ("trecho.wav");
+        t0 = juce::Time::getMillisecondCounterHiRes();
+        check (imp::Export::render (q, out, s).wasOk(), "renderizar 4 compassos do projeto grande");
+        const double tRender = seconds (t0);
+        const double songSeconds = q.getEdit().tempoSequence.toTime (te::BeatPosition::fromBeats (16.0)).inSeconds();
+        say ("renderizar " + juce::String (songSeconds, 1) + " s de musica", tRender);
+        check (tRender < songSeconds * 10.0, "render do trecho em menos de 10x o tempo real");
+
+        file.getParentDirectory().deleteRecursively();
+        wavFile.deleteFile();
     }
 
     void testReverseToggle (te::Engine& engine)
@@ -7419,6 +7738,12 @@ int main()
         }
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "effects")
             testEffects (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "undo")
+            testUndoHistory (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "cpu")
+            testCpuAndPowerSaving (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "big")
+            testBigProject (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "reverse")
         {
             for (int round = 0; round < juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ROUNDS", "1").getIntValue(); ++round)
@@ -7447,6 +7772,9 @@ int main()
             testWarpAndEnvelopes (engine);
             testTrackSpectrum (engine);
             testEffects (engine);
+            testUndoHistory (engine);
+            testCpuAndPowerSaving (engine);
+            testBigProject (engine);
             testReverseToggle (engine);
         }
     }

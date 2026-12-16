@@ -7,6 +7,7 @@
 namespace imp
 {
     class LoudnessMeterPlugin;
+    class UndoHistory;
     namespace te = tracktion;
 
     /** What a track is for. Stored on the track's state so it survives save/load. */
@@ -235,6 +236,9 @@ namespace imp
 
         /** Controller knobs/faders mapped to parameters (saved with the project). */
         MidiLearn& getMidiLearn()                     { return *midiLearn; }
+        /** Names of the undo steps and jumping between them (the history panel). */
+        UndoHistory& getUndoHistory()                 { return *undoHistory; }
+        bool hasUndoHistory() const                   { return undoHistory != nullptr; }
 
     private:
         bool recovered = false;
@@ -250,6 +254,7 @@ namespace imp
         std::unique_ptr<RecordingListener> recordingListener;
         struct FreezeGuard;
         std::unique_ptr<FreezeGuard> freezeGuard;
+        std::unique_ptr<UndoHistory> undoHistory;
         void applyLoopRecordMode();
         void restoreTrackInputs();
 

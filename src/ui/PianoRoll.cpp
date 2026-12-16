@@ -1086,7 +1086,7 @@ PianoRoll::PianoRoll (AppState& s) : state (s)
     scrollY = rowOfPitch[76] * rowHeight;
     state.addChangeListener (this);
     setClip (nullptr);
-    startTimerHz (30);
+    startUiTimer (30);
 }
 
 PianoRoll::~PianoRoll()

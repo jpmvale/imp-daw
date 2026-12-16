@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "ui/UiTimer.h"
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
 #include "model/PitchEdit.h"
@@ -12,7 +13,7 @@ namespace imp
         vibrato. Every change renders a new file; the original stays untouched. */
     class PitchEditorView : public juce::Component,
                             private juce::ChangeListener,
-                            private juce::Timer
+                            private UiTimer
     {
     public:
         explicit PitchEditorView (AppState&);

@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "ui/UiTimer.h"
 #include "ui/AppState.h"
 #include "model/Spectrum.h"
 
@@ -23,7 +24,7 @@ namespace imp
 
     /** The analyser's card: the track's spectrum at that point of the chain, and another
         track's on top of it to compare (kick and bass, voice and guitar...). */
-    class SpectrumCard : public juce::Component, private juce::Timer
+    class SpectrumCard : public juce::Component, private UiTimer
     {
     public:
         SpectrumCard (AppState&, SpectrumPlugin&);

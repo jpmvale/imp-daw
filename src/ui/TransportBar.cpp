@@ -4,6 +4,7 @@
 #include "model/Session.h"
 #include "model/Timeline.h"
 #include "model/LinkSync.h"
+#include "ui/CpuMenu.h"
 
 namespace imp
 {
@@ -124,12 +125,16 @@ TransportBar::TransportBar (AppState& s) : state (s)
     timeLabel.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain));
     timeLabel.setColour (juce::Label::textColourId, Colours::textDim);
 
+    cpuButton.setTooltip ("Quanto o áudio está usando do processador. Clique para ver os plugins mais pesados e o modo econômico."_u);
+    cpuButton.onClick = [this] { showCpuMenu (state, cpuButton); };
+    addAndMakeVisible (cpuButton);
+
     nameLabel.setFont (juce::FontOptions (15.0f, juce::Font::bold));
     nameLabel.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (nameLabel);
 
     refresh();
-    startTimerHz (30);
+    startUiTimer (30);
 }
 
 void TransportBar::refresh()
@@ -226,6 +231,21 @@ void TransportBar::timerCallback()
     nameLabel.setText (state.project.getName() + (state.edit().hasChangedSinceSaved() ? " *" : ""), juce::dontSendNotification);
     updateButtons();
     updateLinkButton();
+    if (++cpuTicks >= PowerSaving::uiRate (30) / 4)
+    {
+        cpuTicks = 0;
+        updateCpuButton();
+    }
+}
+
+void TransportBar::updateCpuButton()
+{
+    const auto usage = CpuUsage::total (state.edit().engine);
+    const auto text = "CPU " + (usage > 0.0 ? CpuUsage::describe (usage) : juce::String ("-")) + (PowerSaving::isOn() ? " eco" : "");
+    if (cpuButton.getButtonText() != text)
+        cpuButton.setButtonText (text);
+    cpuButton.setColour (juce::TextButton::textColourOffId, CpuUsage::severity (usage) > 0 ? cpuColour (usage) : Colours::text);
+    cpuButton.setToggleState (PowerSaving::isOn(), juce::dontSendNotification);
 }
 
 void TransportBar::paint (juce::Graphics& g)
@@ -246,35 +266,44 @@ void TransportBar::paint (juce::Graphics& g)
 void TransportBar::resized()
 {
     auto r = getLocalBounds().reduced (8, 10);
-    r.removeFromLeft (60);
+    // Narrow windows (laptops, 1024 px screens) get smaller controls so everything fits
+    const bool compact = getWidth() < 1400;
+    const bool tiny = getWidth() < 1150;
+    auto size = [compact, tiny] (int wide, int narrow, int smallest) { return tiny ? smallest : compact ? narrow : wide; };
+    r.removeFromLeft (size (60, 52, 40));
 
     auto button = [&r] (juce::Component& c, int w) { c.setBounds (r.removeFromLeft (w)); r.removeFromLeft (4); };
-    button (toStartButton, 36);
-    button (playButton, 70);
-    button (stopButton, 56);
-    recordButton.setBounds (r.removeFromLeft (64));
+    button (toStartButton, size (36, 32, 26));
+    button (playButton, size (70, 62, 52));
+    button (stopButton, size (56, 52, 44));
+    recordButton.setBounds (r.removeFromLeft (size (64, 60, 52)));
     button (recordMenuButton, 22);
-    r.removeFromLeft (12);
+    r.removeFromLeft (size (12, 8, 4));
 
-    auto display = r.removeFromLeft (170);
+    auto display = r.removeFromLeft (size (170, 140, 104));
     positionLabel.setBounds (display.removeFromTop (display.getHeight() * 3 / 5));
     timeLabel.setBounds (display);
-    r.removeFromLeft (16);
+    r.removeFromLeft (size (16, 10, 6));
 
-    button (bpmLabel, 36);
-    button (bpmSlider, 110);
-    r.removeFromLeft (8);
-    button (linkButton, 58);
-    loopButton.setBounds (r.removeFromLeft (52));
+    button (bpmLabel, size (36, 34, 34));
+    button (bpmSlider, size (110, 84, 56));
+    r.removeFromLeft (size (8, 4, 2));
+    button (linkButton, size (58, 52, 42));
+    loopButton.setBounds (r.removeFromLeft (size (52, 48, 42)));
     r.removeFromLeft (2);
-    button (punchButton, 60);
-    button (metronomeButton, 96);
-    r.removeFromLeft (16);
-    arrangeViewButton.setBounds (r.removeFromLeft (76));
-    sessionViewButton.setBounds (r.removeFromLeft (76));
+    button (punchButton, size (60, 56, 50));
+    metronomeButton.setButtonText (tiny ? juce::String ("Click") : juce::String::fromUTF8 ("Metr\xc3\xb4nomo"));
+    button (metronomeButton, size (96, 90, 54));
+    r.removeFromLeft (size (16, 10, 4));
+    arrangeViewButton.setBounds (r.removeFromLeft (size (76, 70, 58)));
+    sessionViewButton.setBounds (r.removeFromLeft (size (76, 70, 58)));
+    r.removeFromLeft (size (8, 6, 4));
 
-    settingsButton.setBounds (r.removeFromRight (100));
+    settingsButton.setBounds (r.removeFromRight (size (100, 92, 76)));
+    r.removeFromRight (4);
+    cpuButton.setBounds (r.removeFromRight (size (92, 86, 72)));
     r.removeFromRight (8);
     nameLabel.setBounds (r);
+    nameLabel.setVisible (r.getWidth() > 60);
 }
 }
