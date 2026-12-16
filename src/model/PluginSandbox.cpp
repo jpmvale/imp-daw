@@ -395,6 +395,16 @@ SandboxedPlugin::SandboxedPlugin (te::PluginCreationInfo info)
         desc.pluginFormatName = desc.fileOrIdentifier.endsWithIgnoreCase (".vst3") ? "VST3" : "AudioUnit";
     }
 
+    // Tracktion's in-process plugin can end up with the binary inside a VST3 bundle as its
+    // file, which no scan or format takes
+    if (desc.pluginFormatName == "VST3" && juce::File::isAbsolutePath (desc.fileOrIdentifier))
+        for (auto f = juce::File (desc.fileOrIdentifier); f.getParentDirectory() != f; f = f.getParentDirectory())
+            if (f.hasFileExtension (".vst3"))
+            {
+                desc.fileOrIdentifier = f.getFullPathName();
+                break;
+            }
+
     // The scan may know it better (moved file, new version)
     for (auto& d : engine.getPluginManager().knownPluginList.getTypes())
         if (d.pluginFormatName == desc.pluginFormatName
@@ -413,6 +423,7 @@ SandboxedPlugin::SandboxedPlugin (te::PluginCreationInfo info)
     loopEnd = std::make_unique<te::tempo::Sequence::Position> (te::createPosition (edit.tempoSequence));
 
     process = new Process (*this);
+    wasInEdit = state.getParent().isValid();
     startTimer (250);
 
     if (! process->isUsable())
@@ -628,6 +639,13 @@ void SandboxedPlugin::handleAsyncUpdate()
     process->stopChild (true);
     editorShowing = false;
     setStatus (Status::hung, juce::String::fromUTF8 ("O plugin parou de responder e foi fechado. O Imp continua tocando; use Recarregar."));
+}
+
+void SandboxedPlugin::valueTreeParentChanged (juce::ValueTree& v)
+{
+    te::Plugin::valueTreeParentChanged (v);
+    if (v == state && state.getParent().isValid())
+        wasInEdit = true;
 }
 
 void SandboxedPlugin::timerCallback()

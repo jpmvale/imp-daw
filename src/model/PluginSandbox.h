@@ -127,6 +127,7 @@ namespace imp
         void handleAsyncMessage (const juce::ValueTree&);
         void handleAsyncUpdate() override;   // the audio thread found the plugin hung
         void timerCallback() override;       // notices a process that is gone
+        void valueTreeParentChanged (juce::ValueTree&) override;
         bool processChunk (const te::PluginRenderContext&, int offset, int numSamples, bool firstChunk);
         juce::ValueTree createLoadMessage();
 
