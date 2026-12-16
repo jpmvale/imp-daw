@@ -180,6 +180,9 @@ struct SandboxedPlugin::Process : public juce::ReferenceCountedObject
 
     bool isUsable() const   { return shared != nullptr && signal.isOpen(); }
 
+    /** Its crash handler ran, or the process is gone. */
+    bool hasDied() const;
+
     /** Starts the program and connects (background thread). */
     bool launch (int gen)
     {
@@ -320,7 +323,7 @@ struct SandboxedPlugin::Process : public juce::ReferenceCountedObject
         {
             if (shared->done.load (std::memory_order_acquire) == seq)
                 return Result::ok;
-            if (! connected.load())
+            if (! connected.load() || shared->crashed.load() != 0)
                 return Result::gone;
             if (i < 64)
                 {}
@@ -468,6 +471,8 @@ void SandboxedPlugin::start()
 
     Process::Ptr p = process;
     p->stopChild (true);   // whatever is left of an older one
+    if (p->shared != nullptr)
+        p->shared->crashed = 0;   // the new one starts clean
     const int gen = p->generation.load();
     auto msg = createLoadMessage();
 
@@ -606,10 +611,20 @@ void SandboxedPlugin::processDied()
                                   : juce::String::fromUTF8 ("O plugin travou e foi fechado. O Imp continua tocando; use Recarregar."));
 }
 
+bool SandboxedPlugin::Process::hasDied() const
+{
+    if (shared != nullptr && shared->crashed.load() != 0)
+        return true;
+    const int p = pid.load();
+    return p > 0 && connected.load() && ! sandbox::isProcessRunning (p);
+}
+
 void SandboxedPlugin::handleAsyncUpdate()
 {
     if (status.load() != Status::running)
         return;
+    if (process->hasDied())   // not hung but gone (the pipe may not have said so yet)
+        return processDied();
     process->stopChild (true);
     editorShowing = false;
     setStatus (Status::hung, juce::String::fromUTF8 ("O plugin parou de responder e foi fechado. O Imp continua tocando; use Recarregar."));
@@ -622,7 +637,7 @@ void SandboxedPlugin::timerCallback()
     const auto s = status.load();
     if (s != Status::running && s != Status::starting)
         return;
-    if (const int pid = process->pid.load(); pid > 0 && process->connected.load() && ! sandbox::isProcessRunning (pid))
+    if (process->hasDied())
         process->connectionLost (process->generation.load());
 }
 
@@ -859,8 +874,11 @@ bool SandboxedPlugin::processChunk (const te::PluginRenderContext& fc, int offse
         buffer.clear (c, start, fc.bufferNumSamples - offset);
     ++missedBlocks;
 
-    if ((result == Process::Result::busy || result == Process::Result::late)
-         && juce::Time::getMillisecondCounterHiRes() - process->sentAtMs > hangMs
+    // Crashed (its crash handler says so) or not answering for too long: the message
+    // thread finds out which and closes it
+    const bool crashed = sh.crashed.load() != 0;
+    if ((crashed || ((result == Process::Result::busy || result == Process::Result::late)
+                      && juce::Time::getMillisecondCounterHiRes() - process->sentAtMs > hangMs))
          && ! hangReported.exchange (true))
         triggerAsyncUpdate();
     return false;
