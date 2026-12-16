@@ -255,6 +255,12 @@ struct SandboxedPlugin::Process : public juce::ReferenceCountedObject
         if (! v.isValid())
             return;
 
+        if (v.hasType ("hello"))   // sent as soon as it connects: its pid, for watching it
+        {
+            pid = (int) v["pid"];
+            return;
+        }
+
         if (v.hasProperty ("replyTo"))
         {
             const juce::ScopedLock sl (pendingLock);
@@ -403,6 +409,7 @@ SandboxedPlugin::SandboxedPlugin (te::PluginCreationInfo info)
     loopEnd = std::make_unique<te::tempo::Sequence::Position> (te::createPosition (edit.tempoSequence));
 
     process = new Process (*this);
+    startTimer (250);
 
     if (! process->isUsable())
         setStatus (Status::failed, juce::String::fromUTF8 ("Não consegui preparar a memória compartilhada com o plugin."));
@@ -414,6 +421,7 @@ SandboxedPlugin::SandboxedPlugin (te::PluginCreationInfo info)
 
 SandboxedPlugin::~SandboxedPlugin()
 {
+    stopTimer();
     cancelPendingUpdate();
     notifyListenersOfDeletion();
     process->link->owner = nullptr;
@@ -604,6 +612,17 @@ void SandboxedPlugin::handleAsyncUpdate()
     process->stopChild (true);
     editorShowing = false;
     setStatus (Status::hung, juce::String::fromUTF8 ("O plugin parou de responder e foi fechado. O Imp continua tocando; use Recarregar."));
+}
+
+void SandboxedPlugin::timerCallback()
+{
+    // On Windows the pipe doesn't tell when the other side dies (JUCE waits for it to
+    // reconnect), so the process itself is watched
+    const auto s = status.load();
+    if (s != Status::running && s != Status::starting)
+        return;
+    if (const int pid = process->pid.load(); pid > 0 && process->connected.load() && ! sandbox::isProcessRunning (pid))
+        process->connectionLost (process->generation.load());
 }
 
 void SandboxedPlugin::restart()
@@ -1016,6 +1035,13 @@ namespace
                 if (auto c = current())
                     c->handle (v);
             });
+        }
+
+        void handleConnectionMade() override   // the pipe's thread
+        {
+            juce::ValueTree hello ("hello");
+            hello.setProperty ("pid", sandbox::currentProcessId(), nullptr);
+            send (hello);
         }
 
         void handleConnectionLost() override   // the Imp closed this process or is gone

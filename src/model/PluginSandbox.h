@@ -19,7 +19,8 @@ namespace imp
         instead of "vst"), so a plugin moves in and out of isolation keeping its sound and its
         automation. */
     class SandboxedPlugin : public te::Plugin,
-                            private juce::AsyncUpdater
+                            private juce::AsyncUpdater,
+                            private juce::Timer
     {
     public:
         SandboxedPlugin (te::PluginCreationInfo);
@@ -123,6 +124,7 @@ namespace imp
         void processDied();
         void handleAsyncMessage (const juce::ValueTree&);
         void handleAsyncUpdate() override;   // the audio thread found the plugin hung
+        void timerCallback() override;       // notices a process that is gone
         bool processChunk (const te::PluginRenderContext&, int offset, int numSamples, bool firstChunk);
         juce::ValueTree createLoadMessage();
 
