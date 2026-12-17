@@ -2,6 +2,7 @@
 // pressure and slide), Gravar records it into a MIDI clip, and a Launchpad or Push becomes the
 // Session View's launcher (pads.ts).
 import type { App } from './ui-context';
+import { finishAudioRecording, isRecordingAudio, recordTarget, startAudioRecording } from './ui-audio';
 import type { HeldNote } from './engine';
 import type { ExprPoint, Note, NoteExpr, Track } from './project';
 import { newMidiClip } from './project';
@@ -180,6 +181,10 @@ function endRecNote (r: RecNote) {
 
 function toggleRecord() {
   if (recording) { finishRecording(); return; }
+  // Audio: an audio track selected, or no MIDI keyboard to record
+  if (isRecordingAudio()) { void finishAudioRecording (app); return; }
+  const keyboard = !!access && [...access.inputs.values()].some (i => i.state === 'connected');
+  if (app.selectedTrack()?.kind === 'audio' || !keyboard) { void startAudioRecording (app, recordTarget (app)); return; }
   const t = playableTrack();
   if (!access || ![...access.inputs.values()].some (i => i.state === 'connected')) {
     $ ('midiDialog').hidden = false; fillDialog();

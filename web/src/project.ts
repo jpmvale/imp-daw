@@ -22,7 +22,9 @@ export interface MidiClip { type: 'midi'; id: string; name: string; start: numbe
 
 export interface StepClip { type: 'step'; id: string; name: string; start: number; length: number; numSteps: number; stepLength: number; rows: StepRow[]; follow?: Follow }
 
-export interface AudioClip { type: 'audio'; id: string; name: string; start: number; length: number; source: string; follow?: Follow }
+/** A recording or a sound file. source: the path the app reads (the browser finds the file by its name);
+    offset: seconds into the file where the clip starts; gain in dB. Plays at its own speed. */
+export interface AudioClip { type: 'audio'; id: string; name: string; start: number; length: number; source: string; offset?: number; gain?: number; follow?: Follow }
 
 export type Clip = MidiClip | StepClip | AudioClip;
 
@@ -302,7 +304,10 @@ function readClip (c: Element, secToBeats: (s: number) => number, inSlot: boolea
     if (inSlot) length = Math.round (numSteps * stepLength * 1e6) / 1e6;
     clip = { type: 'step', id, name: clipName || 'Padrão', start, length, numSteps, stepLength, rows };
   } else if (c.nodeName === 'AUDIOCLIP') {
-    clip = { type: 'audio', id, name: clipName || 'Áudio', start, length, source: c.getAttribute ('source') ?? '' };
+    const a: AudioClip = { type: 'audio', id, name: clipName || 'Áudio', start, length, source: c.getAttribute ('source') ?? '' };
+    if (num (c, 'offset') > 0) a.offset = Math.round (num (c, 'offset') * 1e6) / 1e6;
+    if (num (c, 'gain') !== 0) a.gain = Math.round (num (c, 'gain') * 100) / 100;
+    clip = a;
   }
   const follow = clip && inSlot ? readFollow (c) : undefined;
   if (clip && follow) clip.follow = follow;
@@ -529,7 +534,7 @@ function writeNote (out: string[], n: Note, indent: string) {
 
 /** A minimal Edit the desktop app opens: tempo, loop, tracks with what they play, MIDI and step clips.
     The app fills in the plugins (instrument, kit, reverb return and sends, master) when it opens it. */
-export function toImpdaw (p: Project): string {
+export function toImpdaw (p: Project, opts: { source?: (source: string) => string } = {}): string {
   const beatsToSec = (b: number) => b * 60 / p.bpm;
   let id = 2000;
   const out: string[] = [];
@@ -621,7 +626,8 @@ export function toImpdaw (p: Project): string {
   const writeClip = (c: Clip, indent: string, inSlot: boolean) => {
     const loopAttrs = inSlot && c.type !== 'step' ? ` loopStartBeats="0.0" loopLengthBeats="${fmt (c.length)}"` : '';
     const follow = inSlot && c.follow ? followAttrs (c.follow) : '';
-    const common = `name="${esc (c.name)}" start="${fmt (beatsToSec (inSlot ? 0 : c.start))}" length="${fmt (beatsToSec (c.length))}" offset="0.0" id="${id++}"`;
+    const offset = c.type === 'audio' && c.offset ? fmt (c.offset) : '0.0';
+    const common = `name="${esc (c.name)}" start="${fmt (beatsToSec (inSlot ? 0 : c.start))}" length="${fmt (beatsToSec (c.length))}" offset="${offset}" id="${id++}"`;
     if (c.type === 'midi') {
       out.push (`${indent}<MIDICLIP ${common} sync="0" speed="1.0"${c.mpe ? ' mpeMode="1"' : ''}${loopAttrs}${follow}>`);
       out.push (`${indent}  <SEQUENCE ver="1" channelNumber="1">`);
@@ -647,12 +653,15 @@ export function toImpdaw (p: Project): string {
       out.push (`${indent}  </PATTERNS>`);
       if (inSlot && c.follow) writeFollow (out, c.follow, indent + '  ');
       out.push (`${indent}</STEPCLIP>`);
-    } else if (inSlot && c.follow) {
-      out.push (`${indent}<AUDIOCLIP ${common} source="${esc (c.source)}"${follow}>`);
-      writeFollow (out, c.follow, indent + '  ');
-      out.push (`${indent}</AUDIOCLIP>`);
     } else {
-      out.push (`${indent}<AUDIOCLIP ${common} source="${esc (c.source)}"/>`);
+      const audio = `${common} source="${esc (opts.source ? opts.source (c.source) : c.source)}"${c.gain ? ` gain="${fmt (c.gain)}"` : ''}`;
+      if (inSlot && c.follow) {
+        out.push (`${indent}<AUDIOCLIP ${audio}${follow}>`);
+        writeFollow (out, c.follow, indent + '  ');
+        out.push (`${indent}</AUDIOCLIP>`);
+      } else {
+        out.push (`${indent}<AUDIOCLIP ${audio}/>`);
+      }
     }
   };
 

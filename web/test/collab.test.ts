@@ -238,3 +238,46 @@ describe ('colaboração ao vivo', () => {
     expect (third.project!.bpm).toBe (77);
   });
 });
+
+describe ('sons gravados na sala', () => {
+  /** Each browser's own sound files (in memory). */
+  const files = (own: Record<string, number[]>) => {
+    const m = new Map<string, Uint8Array> (Object.entries (own).map (([k, v]) => [k, new Uint8Array (v)]));
+    return {
+      map: m,
+      needed: (p: Project) => p.tracks.flatMap (t => t.clips).filter (c => c.type === 'audio').map (c => (c as { source: string }).source.split ('/').pop()!),
+      has: async (n: string) => m.has (n),
+      get: async (n: string) => m.get (n) ?? null,
+      put: async (n: string, d: Uint8Array) => void m.set (n, d),
+    };
+  };
+
+  it ('quem não tem o arquivo de um clipe pede, quem tem manda; um arquivo fora do projeto não é aceito', async () => {
+    const net = new Network();
+    const seed = createDemo();
+    const fa = files ({ 'Gravação 1 (abcd).wav': [1, 2, 3, 4, 5] }), fb = files ({});
+    const a = new Session ({ room: 'sala', transport: net.transport ('a'), me: { name: 'Ana', colour: '#ff7a59' }, seed, storage: memoryStorage(), files: fa });
+    const b = new Session ({ room: 'sala', transport: net.transport ('b'), me: { name: 'Bia', colour: '#4fc3f7' }, storage: memoryStorage(), files: fb });
+    const arrived: string[] = [];
+    b.onFile = (n) => arrived.push (n);
+    a.start(); b.start();
+    net.connect ('a', 'b');
+    await net.settle();
+    expect (fb.map.size).toBe (0);   // no audio clips yet: nothing asked
+
+    // Ana records: the clip reaches Bia, Bia asks for the file, Ana sends it
+    const voz = newTrack (a.project!, 'audio', 'Voz');
+    voz.clips.push ({ type: 'audio', id: 'g1', name: 'Gravação 1', start: 0, length: 4, source: 'Gravação 1 (abcd).wav' });
+    a.commit();
+    await net.settle();
+    expect ([...(fb.map.get ('Gravação 1 (abcd).wav') ?? [])]).toEqual ([1, 2, 3, 4, 5]);
+    expect (arrived).toEqual (['Gravação 1 (abcd).wav']);
+
+    // A file nobody's clip uses is dropped
+    (b as unknown as { receive (d: Uint8Array, f: string): void }).receive (
+      (() => { const n = new TextEncoder().encode ('intruso.wav'); const m = new Uint8Array (3 + n.length + 2); m[0] = 4; m[2] = n.length; m.set (n, 3); return m; })(), 'a');
+    await net.settle();
+    expect (fb.map.has ('intruso.wav')).toBe (false);
+    a.leave(); b.leave();
+  });
+});

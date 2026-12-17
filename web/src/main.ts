@@ -1,5 +1,5 @@
 import './style.css';
-import { Clip, MidiClip, Project, StepClip, Track, createDemo, dbToGain, defaultMaster, gainToDb, newMidiClip, newStepClip, newTrack, parseImpdaw, songLength, toImpdaw } from './project';
+import { AudioClip, Clip, MidiClip, Project, StepClip, Track, createDemo, dbToGain, defaultMaster, gainToDb, newMidiClip, newStepClip, newTrack, parseImpdaw, songLength, toImpdaw } from './project';
 import type { Note, ExprKind } from './project';
 import { Player, encodeWav, masterize, prepareSounds, renderForExport, soundsReady } from './engine';
 import { kits } from './catalog';
@@ -15,6 +15,9 @@ import { scaleNames, detect as detectScale, isOn as isScaleOn, describe as descr
 import { renderDevice, animateDevice, soundSelect, applySound, makeRack } from './ui-device';
 import { renderScore, animateScore, scoreKey, scoreShowsTrack } from './ui-score';
 import { initMidi, releaseMidi, projectReplaced } from './midi';
+import { chooseAudioFiles, drawAudioClip, drawLiveTake, importAudioFiles, renderAudioClipPanel, tickAudio } from './ui-audio';
+import { audioExtensions, audioSeconds, baseName, getBytes, hasAudio, importFile, isMissing, putFile } from './audio';
+import { readZip, writeZip } from './zip';
 
 const $ = <T extends HTMLElement = HTMLElement> (id: string) => document.getElementById (id) as T;
 const storageKey = 'imp-lite-project';
@@ -141,21 +144,80 @@ function download (blob: Blob, name: string) {
 $ ('new').onclick = () => showWelcome();
 $ ('open').onclick = () => $ ('file').click();
 $<HTMLInputElement> ('file').onchange = async (e) => {
-  const f = (e.target as HTMLInputElement).files?.[0];
-  if (!f) return;
+  const input = e.target as HTMLInputElement;
+  const files = [...(input.files ?? [])];
+  input.value = '';
+  if (files.length) await openFiles (files);
+};
+
+/** Opens a project: an .impdaw, a .zip with the project and its sounds, or an .impdaw chosen together
+    with its sound files. Sound files alone go into the song. */
+async function openFiles (files: File[]) {
   try {
-    const p = parseImpdaw (await f.text(), f.name.replace (/\.impdaw$/i, ''));
+    const bytesOf = async (f: File) => new Uint8Array (await f.arrayBuffer());
+    let xml = '', name = 'Projeto';
+    let sounds: { name: string; data: Uint8Array }[] = [];
+    const zip = files.find (f => /\.zip$/i.test (f.name));
+    const doc = files.find (f => /\.(impdaw|xml)$/i.test (f.name));
+    if (zip) {
+      const entries = await readZip (await bytesOf (zip));
+      const proj = entries.find (en => /\.impdaw$/i.test (en.name));
+      if (!proj) throw new Error ('Este .zip não tem um projeto .impdaw.');
+      xml = new TextDecoder().decode (proj.data);
+      name = baseName (proj.name).replace (/\.impdaw$/i, '');
+      sounds = entries.filter (en => audioExtensions.test (en.name));
+    } else if (doc) {
+      xml = await doc.text();
+      name = doc.name.replace (/\.(impdaw|xml)$/i, '');
+      for (const f of files) if (f !== doc && audioExtensions.test (f.name)) sounds.push ({ name: f.name, data: await bytesOf (f) });
+    } else {
+      await importAudioFiles (app, files, selectedTrack?.kind === 'audio' ? selectedTrack : null, player.position());
+      return;
+    }
+    const p = parseImpdaw (xml, name);
     if (!confirmReplaceRoom()) return;
+    // The sounds go into this browser; one with a name already taken by another sound gets a new name
+    const stored = new Map<string, string>();
+    for (const snd of sounds) {
+      const got = await importFile (baseName (snd.name), snd.data);
+      if (got) stored.set (baseName (snd.name), got);
+    }
+    for (const t of p.tracks)
+      for (const c of t.clips)
+        if (c.type === 'audio') { const got = stored.get (baseName (c.source)); if (got && got !== baseName (c.source)) c.source = got; }
     remember();
     setProject (p, false);
-    if (p.tracks.some (t => t.clips.some (c => c.type === 'audio')))
-      alert ('Os clipes de áudio aparecem, mas só tocam no app completo.');
+    await prepareSounds (p);
+    const lost = p.tracks.flatMap (t => t.clips).filter (c => c.type === 'audio' && isMissing (c.source)).length;
+    if (lost) alert (`${lost} clipe${lost > 1 ? 's' : ''} de áudio sem o arquivo de som. Abra o .zip do projeto (Salvar no LITE baixa o projeto com os sons) ou escolha o .impdaw junto com os arquivos de áudio.`);
+    drawLanes();
   } catch (err) {
     alert ((err as Error).message);
   }
-  (e.target as HTMLInputElement).value = '';
-};
-$ ('save').onclick = () => download (new Blob ([toImpdaw (project)], { type: 'application/xml' }), `${project.name || 'projeto'}.impdaw`);
+}
+
+const safeName = (s: string) => s.replace (/[\\/:*?"<>|]/g, '-').trim() || 'projeto';
+
+/** Salvar: the .impdaw, or with recorded or imported sounds a .zip with the project and its sounds
+    ("<nome> - áudio"), as the app's "Salvar com todos os sons" leaves them. */
+async function saveProject() {
+  const name = safeName (project.name || 'projeto');
+  const sources = [...new Set (project.tracks.flatMap (t => t.clips).filter ((c): c is AudioClip => c.type === 'audio').map (c => c.source))];
+  const files: { source: string; data: Uint8Array }[] = [];
+  for (const src of sources) { const data = await getBytes (src); if (data) files.push ({ source: src, data }); }
+  if (!files.length) {
+    download (new Blob ([toImpdaw (project)], { type: 'application/xml' }), `${name}.impdaw`);
+    return;
+  }
+  const folder = `${name} - áudio`;
+  const have = new Set (files.map (f => f.source));
+  const xml = toImpdaw (project, { source: src => (have.has (src) ? `${folder}/${baseName (src)}` : src) });
+  const zip = writeZip ([{ name: `${name}.impdaw`, data: new TextEncoder().encode (xml) },
+                         ...files.map (f => ({ name: `${folder}/${baseName (f.source)}`, data: f.data }))]);
+  download (new Blob ([zip as Uint8Array<ArrayBuffer>], { type: 'application/zip' }), `${name}.zip`);
+  setStatus (`Projeto e ${files.length} som${files.length > 1 ? 's' : ''} no ${name}.zip: descompacte e abra o .impdaw no app`);
+}
+$ ('save').onclick = () => void saveProject();
 $ ('export').onclick = () => showExport();
 $ ('play').onclick = () => (player.playing ? player.stop (false) : void player.play());
 $ ('stop').onclick = () => player.stop (true);
@@ -181,6 +243,13 @@ $ ('addInstrument').onclick = () => {
   selectedTrack = t; selectedClip = clip;
   changed();
 };
+$ ('addAudio').onclick = () => {
+  remember();
+  const t = newTrack (project, 'audio');
+  selectedTrack = t; selectedClip = null;
+  changed();
+  setStatus ('Grave com Gravar, ou arraste arquivos de som para a faixa');
+};
 $ ('addDrums').onclick = () => {
   remember();
   const t = newTrack (project, 'drums');
@@ -200,7 +269,7 @@ async function loadSounds() {
   $ ('status').textContent = 'Preparando os instrumentos...';
   try { await prepareSounds (project); }
   catch (err) { console.error (err); }
-  finally { if (--loading === 0) $ ('status').textContent = ''; }
+  finally { if (--loading === 0) { $ ('status').textContent = ''; drawLanes(); } }
 }
 
 // ---------------------------------------------------------------- track headers
@@ -241,7 +310,7 @@ function renderHeaders() {
     const el = document.createElement ('div');
     el.className = 'track' + (t === selectedTrack ? ' selected' : '');
     el.style.setProperty ('--c', t.colour);
-    const kind = t.kind === 'drums' ? '' : t.kind === 'audio' ? (t.vocal ? 'Voz: grave no app' : 'Áudio (só no app)') : '';
+    const kind = t.kind === 'audio' ? (t.vocal ? 'Voz' : 'Áudio') : '';
     el.innerHTML = `<div class="row"><span class="tname"></span><button class="mute" title="Mudo">M</button><button class="del" title="Apagar faixa">x</button></div>
       <div class="row"><span class="kind">${kind}</span></div>
       <div class="row"><input class="vol" type="range" min="-40" max="6" step="0.5"><span class="mini">pan</span><input class="pan" type="range" min="-1" max="1" step="0.01"><span class="mini">rev</span><input class="rev" type="range" min="-40" max="0" step="1"></div>`;
@@ -297,7 +366,12 @@ function renderHeaders() {
     pan.onclick = (e) => e.stopPropagation();
     if (t.kind === 'instrument') el.querySelectorAll ('.row')[1].appendChild (headerSound (t));
     if (t.kind === 'drums') el.querySelectorAll ('.row')[1].appendChild (kitSelect (t));
-    if (t.kind === 'audio') { vol.disabled = true; rev.disabled = true; pan.disabled = true; }
+    if (t.kind === 'audio') {
+      const imp = document.createElement ('button');
+      imp.textContent = 'Importar'; imp.title = 'Trazer arquivos de som para esta faixa (no cursor)';
+      imp.onclick = (e) => { e.stopPropagation(); chooseAudioFiles (files => void importAudioFiles (app, files, t, player.position())); };
+      el.querySelectorAll ('.row')[1].appendChild (imp);
+    }
     el.ondblclick = (e) => {
       if ((e.target as HTMLElement).classList.contains ('tname')) {
         const n = prompt ('Nome da faixa', t.name);
@@ -365,6 +439,7 @@ function drawLanes() {
     }
   });
 
+  drawLiveTake (g, app, beatToX, rulerH, trackH);
   drawPeers (g, h);
 
   // Playhead
@@ -375,22 +450,22 @@ function drawLanes() {
 function drawClip (g: CanvasRenderingContext2D, t: Track, c: Clip, y: number) {
   const x = beatToX (c.start), w = Math.max (4, beatToX (c.length));
   const top = y + 3, h = trackH - 6;
-  const audio = c.type === 'audio';
-  g.fillStyle = audio ? '#3a3f48' : t.colour + '55';
+  g.fillStyle = t.colour + '55';
   g.fillRect (x, top, w, h);
-  g.fillStyle = audio ? '#555b66' : t.colour;
+  g.fillStyle = t.colour;
   g.fillRect (x, top, w, 15);
-  g.strokeStyle = c === selectedClip ? '#fff' : (audio ? '#555b66' : t.colour);
+  g.strokeStyle = c === selectedClip ? '#fff' : t.colour;
   g.lineWidth = c === selectedClip ? 2 : 1;
   g.strokeRect (x + 0.5, top + 0.5, w - 1, h - 1);
   g.lineWidth = 1;
   g.save();
   g.beginPath (); g.rect (x, top, w, h); g.clip();
   g.fillStyle = '#111'; g.font = '600 11px system-ui';
-  g.fillText (audio ? `${c.name} (áudio)` : c.name, x + 4, top + 11);
+  g.fillText (c.name, x + 4, top + 11);
   const bodyTop = top + 17, bodyH = h - 19;
-  g.fillStyle = audio ? '#8b9099' : '#fff';
-  if (c.type === 'midi' && c.notes.length) {
+  g.fillStyle = '#fff';
+  if (c.type === 'audio') drawAudioClip (g, project, c, x, w, bodyTop, bodyH, pxPerBeat);
+  else if (c.type === 'midi' && c.notes.length) {
     const lo = Math.min (...c.notes.map (n => n.pitch)), hi = Math.max (...c.notes.map (n => n.pitch));
     const range = Math.max (12, hi - lo + 1);
     for (const n of c.notes) {
@@ -410,17 +485,17 @@ function drawClip (g: CanvasRenderingContext2D, t: Track, c: Clip, y: number) {
   g.restore();
 }
 
-type Drag = { kind: 'move' | 'resize'; clip: Clip; dx: number; startBeat: number; startLen: number; moved: boolean }
+type Drag = { kind: 'move' | 'resize' | 'trim'; clip: Clip; dx: number; startBeat: number; startLen: number; startOffset: number; moved: boolean }
          | { kind: 'loop'; from: number } | null;
 let drag: Drag = null;
 
-function hitClip (x: number, y: number): { track: Track; clip: Clip; edge: boolean } | null {
+function hitClip (x: number, y: number): { track: Track; clip: Clip; edge: boolean; left: boolean } | null {
   const i = Math.floor ((y - rulerH) / trackH);
   const t = project.tracks[i];
   if (!t || y < rulerH) return null;
   for (const c of [...t.clips].reverse()) {
     const x0 = beatToX (c.start), x1 = beatToX (c.start + c.length);
-    if (x >= x0 && x <= x1) return { track: t, clip: c, edge: x > x1 - 7 };
+    if (x >= x0 && x <= x1) return { track: t, clip: c, edge: x > x1 - 7, left: c.type === 'audio' && x < x0 + 7 && x1 - x0 > 20 };
   }
   return null;
 }
@@ -439,8 +514,8 @@ lanes.onmousedown = (e) => {
   selectedClip = hit?.clip ?? null;
   if (hit) {
     remember();
-    drag = { kind: hit.edge ? 'resize' : 'move', clip: hit.clip, dx: xToBeat (x) - hit.clip.start,
-             startBeat: hit.clip.start, startLen: hit.clip.length, moved: false };
+    drag = { kind: hit.edge ? 'resize' : hit.left ? 'trim' : 'move', clip: hit.clip, dx: xToBeat (x) - hit.clip.start,
+             startBeat: hit.clip.start, startLen: hit.clip.length, startOffset: hit.clip.type === 'audio' ? hit.clip.offset ?? 0 : 0, moved: false };
   }
   changed();
 };
@@ -449,7 +524,7 @@ window.addEventListener ('mousemove', (e) => {
   if (!drag) {
     const { x, y } = localPos (e);
     const hit = e.target === lanes ? hitClip (x, y) : null;
-    lanes.style.cursor = hit?.edge ? 'ew-resize' : hit ? 'grab' : 'default';
+    lanes.style.cursor = hit?.edge || hit?.left ? 'ew-resize' : hit ? 'grab' : 'default';
     return;
   }
   const { x, y } = localPos (e);
@@ -473,8 +548,24 @@ window.addEventListener ('mousemove', (e) => {
       target.clips.push (moving);
       selectedTrack = target;
     }
+  } else if (drag.kind === 'trim' && drag.clip.type === 'audio') {
+    // The left edge of an audio clip: later start, further into the file (or back, down to its beginning)
+    const spb = 60 / project.bpm;
+    const end = drag.startBeat + drag.startLen;
+    let start = Math.min (end - snap, Math.max (0, Math.round (xToBeat (x) / snap) * snap));
+    start = Math.max (start, drag.startBeat - drag.startOffset / spb);
+    drag.clip.start = Math.round (start * 1e4) / 1e4;
+    drag.clip.length = Math.round ((end - start) * 1e4) / 1e4;
+    const offset = Math.max (0, drag.startOffset + (start - drag.startBeat) * spb);
+    if (offset > 1e-6) drag.clip.offset = Math.round (offset * 1e6) / 1e6; else delete drag.clip.offset;
   } else {
-    drag.clip.length = Math.max (snap, Math.round ((xToBeat (x) - drag.clip.start) / snap) * snap);
+    let len = Math.max (snap, Math.round ((xToBeat (x) - drag.clip.start) / snap) * snap);
+    if (drag.clip.type === 'audio') {
+      // No further than the end of the file
+      const seconds = audioSeconds (drag.clip.source) - (drag.clip.offset ?? 0);
+      if (seconds > 0) len = Math.min (len, Math.max (snap, Math.round (seconds * project.bpm / 60 * 1e4) / 1e4));
+    }
+    drag.clip.length = len;
   }
   changed (false);
 });
@@ -497,7 +588,8 @@ lanes.ondblclick = (e) => {
     return;
   }
   const t = project.tracks[Math.floor ((y - rulerH) / trackH)];
-  if (!t || t.kind === 'audio') return;
+  if (!t) return;
+  if (t.kind === 'audio') { chooseAudioFiles (files => void importAudioFiles (app, files, t, Math.floor (xToBeat (x)))); return; }
   remember();
   const bar = Math.floor (xToBeat (x) / 4) * 4;
   const clip = t.kind === 'drums' ? newStepClip (bar, 1) : newMidiClip (bar, 4);
@@ -505,6 +597,18 @@ lanes.ondblclick = (e) => {
   selectedTrack = t; selectedClip = clip;
   changed();
 };
+
+// Sound files dropped on the arrangement: on the audio track under the pointer (or new tracks), at that beat
+lanesScroll.addEventListener ('dragover', (e) => { if (e.dataTransfer?.types.includes ('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+lanesScroll.addEventListener ('drop', (e) => {
+  const files = [...(e.dataTransfer?.files ?? [])];
+  if (!files.length) return;
+  e.preventDefault();
+  if (files.some (f => /\.(impdaw|zip)$/i.test (f.name))) { void openFiles (files); return; }
+  const { x, y } = localPos (e);
+  const t = project.tracks[Math.floor ((y - rulerH) / trackH)];
+  void importAudioFiles (app, files, t?.kind === 'audio' ? t : null, Math.max (0, Math.floor (xToBeat (x))));
+});
 
 lanes.addEventListener ('wheel', (e) => {
   if (!(e.ctrlKey || e.metaKey)) return;
@@ -520,7 +624,7 @@ lanesScroll.addEventListener ('scroll', () => { if (!sessionView) $ ('trackHeade
 const sessionScroll = $ ('sessionScroll');
 let sessionView = false;
 const hints = {
-  arrangement: 'Dois cliques numa faixa criam um clipe. Arraste para mover, a borda direita muda o tamanho, Delete apaga. Espaço toca e para. Tab mostra a Session View.',
+  arrangement: 'Dois cliques numa faixa criam um clipe. Arraste para mover, a borda direita muda o tamanho, Delete apaga. Arquivos de som podem ser arrastados para cá; Gravar numa faixa de áudio grava a voz. Espaço toca e para. Tab: Session View.',
   session: 'Dois cliques num slot criam um clipe. ▶ lança o clipe, o ▶ da cena lança a linha toda. Arraste para mover (Alt copia), botão direito para mais opções. Tab volta ao arranjo.',
 };
 
@@ -549,10 +653,19 @@ function renderEditor() {
   lastEditorSignature = editorSignature();
   const title = $ ('editorTitle'), body = $ ('editorBody');
   const c = selectedClip;
-  if (!c || c.type === 'audio') {
+  if (!c) {
     title.innerHTML = '';
-    body.innerHTML = `<div class="empty">${c ? 'Clipes de áudio só tocam e editam no app completo.' : 'Selecione um clipe (ou dê dois cliques numa faixa para criar um).'}</div>`;
+    body.innerHTML = `<div class="empty">Selecione um clipe (ou dê dois cliques numa faixa para criar um).</div>`;
     pianoCanvas = null; stepCells = [];
+    return;
+  }
+  if (c.type === 'audio') {
+    title.innerHTML = '';
+    pianoCanvas = null; stepCells = [];
+    const label = document.createElement ('span');
+    label.textContent = `${trackOf (c)?.name ?? ''} · ${c.name}`;
+    title.append (label);
+    renderAudioClipPanel (app, c, title, body);
     return;
   }
   const t = trackOf (c)!;
@@ -1220,7 +1333,7 @@ const tips = [
   'Dica: botão direito num passo da bateria deixa a batida fraca.',
   'Dica: o menu Acordes, no editor de notas, escreve uma progressão inteira.',
   'Dica: Masterizar, na aba Master, deixa a música no volume do Spotify.',
-  'Dica: o projeto salvo (.impdaw) abre no app completo, onde dá para gravar voz.',
+  'Dica: com uma faixa de áudio selecionada, Gravar grava a sua voz. Use fones.',
   'Dica: Ctrl+D duplica o clipe selecionado.',
 ];
 
@@ -1321,6 +1434,14 @@ function confirmReplaceRoom() {
   return !session || session.peers().length === 0 || confirm ('Isso troca o projeto de todo mundo na sala. Continuar?');
 }
 
+/** The room's sound files: the recordings and imported sounds its audio clips play. */
+const roomFiles = {
+  needed: (p: Project) => p.tracks.flatMap (t => t.clips).filter ((c): c is AudioClip => c.type === 'audio').map (c => baseName (c.source)),
+  has: (name: string) => hasAudio (name),
+  get: (name: string) => getBytes (name),
+  put: async (name: string, data: Uint8Array) => { await putFile (name, data); },
+};
+
 async function joinRoom (room: string, create: boolean) {
   if (session) leaveRoom (true);
   const [{ Session, colours }, { connect }] = await Promise.all ([import ('./collab'), import ('./transport')]);
@@ -1330,7 +1451,7 @@ async function joinRoom (room: string, create: boolean) {
   try { transport = await connect (room, relays); }
   catch (err) { alert (`Não deu para entrar na sala: ${(err as Error).message}`); return; }
   soloBackup = JSON.stringify (project);
-  const s = new Session ({ room, transport, me: { name: myName() || 'Convidado', colour: myColour (colours) }, seed: create ? project : undefined });
+  const s = new Session ({ room, transport, me: { name: myName() || 'Convidado', colour: myColour (colours) }, seed: create ? project : undefined, files: roomFiles });
   session = s;
   undoStack.length = 0; redoStack.length = 0;
   lastSelection = { track: '', clip: '' };
@@ -1341,6 +1462,7 @@ async function joinRoom (room: string, create: boolean) {
   };
   s.onRemoteChange = remoteChanged;
   s.onPeers = () => { notePeerPlayheads(); updateCollab(); drawLanes(); };
+  s.onFile = () => { void loadSounds().then (() => { drawLanes(); if (selectedClip?.type === 'audio') renderEditor(); }); };
   history.replaceState (null, '', `#sala=${room}`);
   s.start();
   if (!s.ready) { waitingDialog = true; showCollab(); }
@@ -1645,6 +1767,7 @@ function frame() {
   $ ('play').textContent = player.playing ? 'Pausar' : 'Play';
   $ ('loop').classList.toggle ('on', !!player.loop);
   if (tab === 'master' && player.playing) drawSpectrum();
+  tickAudio (app);
   if (sessionView) animateSession (app);
   if (tab === 'score') animateScore (!player.playing ? -1 : scoreShowsTrack() ? beat : selectedClip ? playheadIn (selectedClip) : -1);
   if (tab === 'device') animateDevice (player.timelineBeat(), performance.now() / 1000, project.bpm);

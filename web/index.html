@@ -11,14 +11,14 @@
   <header id="bar">
     <span class="logo"><img src="./icon.png" alt="" width="28" height="28" />imp <small>LITE</small></span>
     <button id="new" title="Começar uma música (estilos prontos)">Novo</button>
-    <button id="open" title="Abrir um projeto .impdaw">Abrir</button>
-    <button id="save" title="Baixar o projeto (.impdaw), que também abre no app">Salvar</button>
+    <button id="open" title="Abrir um projeto (.impdaw ou .zip com os sons)">Abrir</button>
+    <button id="save" title="Baixar o projeto (.impdaw, ou .zip com os sons gravados), que também abre no app">Salvar</button>
     <button id="export" title="Baixar a música em WAV">Exportar</button>
     <span id="people"></span>
     <button id="collab" title="Editar este projeto ao vivo com outras pessoas">Colaborar</button>
     <button id="midi" title="Teclado MIDI, Launchpad ou Push (Web MIDI)">MIDI</button>
-    <button id="record" title="Gravar o teclado MIDI no clipe (toque Play)">Gravar</button>
-    <input id="file" type="file" accept=".impdaw,.xml" hidden />
+    <button id="record" title="Gravar: a voz (ou outra entrada) numa faixa de áudio, ou o teclado MIDI numa faixa de instrumento">Gravar</button>
+    <input id="file" type="file" accept=".impdaw,.xml,.zip,audio/*" multiple hidden />
     <span class="sep"></span>
     <button id="toStart" title="Voltar ao início">|&lt;</button>
     <button id="play" class="play">Play</button>
@@ -37,6 +37,7 @@
         <div class="ruler-space">
           <button id="addInstrument" title="Faixa de instrumento (sintetizador ou instrumento do Imp)">+ Instrumento</button>
           <button id="addDrums">+ Bateria</button>
+          <button id="addAudio" title="Faixa de áudio: grave a voz ou traga arquivos de som (arraste para o arranjo)">+ Áudio</button>
         </div>
         <div id="trackHeaders"></div>
       </div>
@@ -84,12 +85,12 @@
       </div>
       <h2>Beats</h2>
       <div class="cards" id="beatCards"></div>
-      <h2>Músicas com voz <small class="dim">(a voz você grava no app)</small></h2>
+      <h2>Músicas com voz <small class="dim">(grave a voz aqui mesmo, com fones)</small></h2>
       <div class="cards" id="songCards"></div>
       <h2>Outros</h2>
       <div class="cards" id="otherCards"></div>
       <div class="welcome-foot">
-        <button id="welcomeOpen">Abrir um projeto .impdaw</button>
+        <button id="welcomeOpen">Abrir um projeto (.impdaw ou .zip)</button>
         <label><input type="checkbox" id="welcomeHide" /> Não mostrar ao abrir</label>
         <span class="dim" id="tip"></span>
       </div>

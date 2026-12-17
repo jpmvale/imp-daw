@@ -926,7 +926,7 @@ void MainComponent::openProject()
 {
     confirmDiscardChanges ([this]
     {
-        chooser = std::make_shared<juce::FileChooser> ("Abrir projeto"_t, getDefaultProjectFolder(), juce::String ("*") + Project::fileExtension);
+        chooser = std::make_shared<juce::FileChooser> ("Abrir projeto"_t, getDefaultProjectFolder(), juce::String ("*") + Project::fileExtension + ";*.zip");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
         {
@@ -936,8 +936,19 @@ void MainComponent::openProject()
     });
 }
 
-void MainComponent::openProjectFile (const juce::File& f)
+void MainComponent::openProjectFile (const juce::File& chosen)
 {
+    // A .zip from the Imp LITE (the project and its sounds): unpacked beside it, then opened
+    auto f = chosen;
+    if (chosen.hasFileExtension ("zip"))
+    {
+        auto unpacked = ProjectFiles::unpackZip (chosen, f);
+        if (unpacked.failed())
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Imp", unpacked.getErrorMessage());
+            return;
+        }
+    }
     auto r = project.load (f);
     if (r.failed())
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Imp", r.getErrorMessage());

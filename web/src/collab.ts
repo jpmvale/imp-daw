@@ -26,7 +26,7 @@ export interface Presence {
 export interface Peer extends Presence { id: number; seenAt: number }
 
 const LOCAL = 'local', SEED = 'seed', REMOTE = 'remote', LOAD = 'load';
-const enum Msg { stateVector = 0, update = 1, awareness = 2 }
+const enum Msg { stateVector = 0, update = 1, awareness = 2, fileWant = 3, file = 4 }
 
 const frame = (type: Msg, payload: Uint8Array) => {
   const out = new Uint8Array (payload.length + 1);
@@ -57,6 +57,26 @@ export interface SessionOptions {
   seed?: Project;
   /** Where the room's copy is kept between visits (localStorage when absent). */
   storage?: { get (key: string): string | null; set (key: string, value: string): void };
+  /** The sound files the project's audio clips play: whoever doesn't have one asks the room, whoever has it sends it. */
+  files?: RoomFiles;
+}
+
+export interface RoomFiles {
+  /** The file names the project needs. */
+  needed (p: Project): string[];
+  has (name: string): Promise<boolean>;
+  get (name: string): Promise<Uint8Array | null>;
+  put (name: string, data: Uint8Array): Promise<void>;
+}
+
+const enc = new TextEncoder(), dec = new TextDecoder();
+/** A file on the wire: name length (2 bytes), the name (UTF-8), the bytes. */
+function packFile (name: string, data: Uint8Array): Uint8Array {
+  const n = enc.encode (name);
+  const out = new Uint8Array (3 + n.length + data.length);
+  out[0] = Msg.file; out[1] = n.length >> 8; out[2] = n.length & 0xff;
+  out.set (n, 3); out.set (data, 3 + n.length);
+  return out;
 }
 
 export class Session {
@@ -71,6 +91,8 @@ export class Session {
   onRemoteChange: () => void = () => {};
   /** Called when people join, leave or change what they are doing. */
   onPeers: () => void = () => {};
+  /** Called when a sound file arrived from the room. */
+  onFile: (name: string) => void = () => {};
 
   private binder: Binder;
   private undoManager: Y.UndoManager;
@@ -83,10 +105,13 @@ export class Session {
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private started = false;
+  private files: RoomFiles | null;
+  private asked = new Map<string, number>();   // file name -> when it was last asked for
 
   constructor (opts: SessionOptions) {
     this.room = opts.room;
     this.transport = opts.transport;
+    this.files = opts.files ?? null;
     this.storage = opts.storage ?? { get: k => localStorage.getItem (k), set: (k, v) => localStorage.setItem (k, v) };
     const root = this.doc.getMap ('project');
     this.binder = new Binder (root);
@@ -103,6 +128,7 @@ export class Session {
       if (!this.project) { if (this.started) this.checkReady(); return; }
       this.binder.pull (this.project);
       this.onRemoteChange();
+      void this.askForFiles();
     });
     this.awareness.on ('update', ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => {
       if (origin === 'local') this.transport.send (frame (Msg.awareness, awarenessProtocol.encodeAwarenessUpdate (this.awareness, [...added, ...updated, ...removed])));
@@ -114,6 +140,8 @@ export class Session {
       this.transport.send (frame (Msg.stateVector, Y.encodeStateVector (this.doc)), peer);
       this.transport.send (frame (Msg.awareness, awarenessProtocol.encodeAwarenessUpdate (this.awareness, [this.doc.clientID])), peer);
       this.onPeers();
+      this.asked.clear();   // someone new may have what was missing
+      void this.askForFiles();
     });
     this.transport.onLeave (peer => {
       this.connected.delete (peer);
@@ -149,6 +177,18 @@ export class Session {
     if (this.project || !this.hasProject()) return;
     this.project = this.binder.read<Project>();
     this.onReady (this.project);
+    void this.askForFiles();
+  }
+
+  /** Asks the room for the sound files this browser lacks (each at most every 10 s). */
+  async askForFiles() {
+    if (!this.files || !this.project || this.closed || !this.connected.size) return;
+    const now = Date.now();
+    for (const name of new Set (this.files.needed (this.project))) {
+      if (now - (this.asked.get (name) ?? 0) < 10000 || await this.files.has (name)) continue;
+      this.asked.set (name, now);
+      this.transport.send (frame (Msg.fileWant, enc.encode (name)));
+    }
   }
 
   /** Sends the local edits. Call after every change to the project. */
@@ -202,6 +242,19 @@ export class Session {
         case Msg.update:
           Y.applyUpdate (this.doc, body, REMOTE);
           break;
+        case Msg.fileWant: {
+          const name = dec.decode (body);
+          void this.files?.get (name).then (data => { if (data && !this.closed) this.transport.send (packFile (name, data), from); });
+          break;
+        }
+        case Msg.file: {
+          const len = (body[0] << 8) | body[1];
+          const name = dec.decode (body.subarray (2, 2 + len));
+          const files = this.files;
+          if (files && this.project && files.needed (this.project).includes (name))
+            void files.has (name).then (have => (have ? undefined : files.put (name, body.slice (2 + len)).then (() => this.onFile (name))));
+          break;
+        }
         case Msg.awareness: {
           // Remember which clients this peer speaks for, to drop them when it leaves
           const ids = this.peerClients.get (from) ?? new Set<number>();

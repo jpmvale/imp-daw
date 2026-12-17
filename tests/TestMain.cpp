@@ -7796,6 +7796,46 @@ namespace
                 check (a.rms > 0.01f, "as camadas tocam no app (rms " + juce::String (a.rms, 3) + ")");
             }
         }
+        {
+            // A voice recorded in the LITE: its Salvar gives a .zip (the project and "<nome> - áudio"), which the app opens
+            auto zip = tmp.getChildFile ("lite-audio.zip");
+            check (juce::File (IMP_SOURCE_DIR).getChildFile ("web/test/fixtures/lite-audio.zip").copyFileTo (zip), "zip com voz da web");
+            juce::File f;
+            check (imp::ProjectFiles::unpackZip (zip, f).wasOk(), "abre o zip");
+            check (f == tmp.getChildFile ("lite-audio").getChildFile ("lite-audio.impdaw"), "projeto numa pasta ao lado do zip: " + f.getFullPathName());
+            auto wavFile = tmp.getChildFile ("lite-audio").getChildFile (juce::String::fromUTF8 ("lite-audio - áudio")).getChildFile (juce::String::fromUTF8 ("Gravação 1 (abcd).wav"));
+            check (wavFile.existsAsFile(), "o som com o nome acentuado");
+            juce::File again;
+            check (imp::ProjectFiles::unpackZip (zip, again).wasOk() && again.getParentDirectory() != f.getParentDirectory(), "abrir de novo nao mistura as pastas");
+            juce::File none;
+            check (imp::ProjectFiles::unpackZip (tmp.getChildFile ("nao-existe.zip"), none).failed(), "zip que nao existe");
+            imp::Project p (engine);
+            check (p.load (f).wasOk(), "abre o projeto com voz da web");
+            te::AudioTrack* voz = nullptr;
+            for (auto t : p.getTracks())
+                if (t->getName() == "Voz") voz = t;
+            auto clip = voz != nullptr ? dynamic_cast<te::WaveAudioClip*> (voz->getClips().getFirst()) : nullptr;
+            check (clip != nullptr, "clipe de audio na faixa Voz");
+            if (clip != nullptr)
+            {
+                check (clip->getSourceFileReference().getFile() == wavFile, "acha o som na pasta do zip: " + clip->getSourceFileReference().getFile().getFullPathName());
+                check (std::abs (clip->getPosition().getStart().inSeconds() - 1.0) < 1e-6 && std::abs (clip->getPosition().getOffset().inSeconds() - 0.25) < 1e-6,
+                       "comeca em 1 s, 0,25 s dentro do arquivo");
+                check (std::abs (clip->getGainDB() + 6.0f) < 0.01f, "volume do clipe -6 dB");
+                int chain = 0;
+                for (auto pl : voz->pluginList.getPlugins())
+                    if (pl->state.hasProperty ("impVocalChain")) ++chain;
+                check (chain >= 4, "cadeia de voz pop na faixa (" + juce::String (chain) + " efeitos)");
+                for (auto t : p.getTracks())
+                    if (t != voz) t->setMute (true);   // the voice alone
+                auto out = tmp.getChildFile ("lite-audio.wav");
+                const bool ok = p.exportWav (out).wasOk();
+                const auto before = ok ? analyse (engine, out, 0.1, 0.95) : AudioStats {};
+                const auto during = ok ? analyse (engine, out, 1.05, 1.95) : AudioStats {};
+                check (during.rms > 0.02f, "a voz toca no app (rms " + juce::String (during.rms, 3) + ")");
+                check (before.rms < 0.002f, "e so entra no lugar dela, em 1 s (antes rms " + juce::String (before.rms, 4) + ")");
+            }
+        }
         tmp.deleteRecursively();
     }
 

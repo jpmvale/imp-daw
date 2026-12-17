@@ -85,8 +85,12 @@
 - Cada mudança aparece na conversa com ✓, e **tudo o que ele faz numa resposta se desfaz com um Cmd/Ctrl + Z**.
 - Usa o **Claude, da Anthropic, com a sua chave da API**: cada pedido é cobrado na sua conta da Anthropic. A chave fica salva só no computador (ou vem da variável ANTHROPIC_API_KEY). Só o que você escreve e o que o assistente lê do projeto vai para a Anthropic; o áudio não é enviado. Sem chave, nada é enviado.
 
-### Web
+### Imp LITE (navegador)
 - No **Imp LITE** os sons do kit também tocam inteiros e os chimbais se cortam, como no app.
+- **Gravar a voz no navegador**: com uma faixa de áudio selecionada (ou "+ Áudio"), **Gravar** grava o microfone (ou a entrada escolhida) a partir do cursor, com a música tocando. A gravação já sai no lugar certo: o atraso do microfone e da saída é descontado, com um ajuste fino em ms no painel do clipe. As faixas "Voz" dos estilos têm a cadeia "Voz pop" (EQ e compressor) e reverb.
+- **Clipes de áudio**: arraste arquivos de som (WAV, MP3, AIFF, FLAC, OGG...) para o arranjo ou use "Importar" na faixa. O clipe mostra a onda, as bordas cortam o começo e o fim, e o painel tem volume do clipe, "Normalizar" e "Tamanho do som". Os clipes de áudio de projetos do app agora tocam na LITE.
+- **Salvar com os sons**: com áudio gravado ou importado, Salvar baixa um **.zip** com o projeto e a pasta "<nome> - áudio". O app abre o .zip direto (Arquivo > Abrir): ele vira uma pasta ao lado, com tudo no lugar. A LITE abre o .zip do mesmo jeito, ou o .impdaw escolhido junto com os arquivos de som.
+- Na **colaboração ao vivo**, quem grava ou importa um som manda o arquivo para quem está na sala.
 
 ## v0.2.0
 

@@ -121,6 +121,36 @@ juce::Result collectAndSave (Project& project, Report& report)
     return project.save();
 }
 
+juce::Result unpackZip (const juce::File& zip, juce::File& projectFile)
+{
+    juce::ZipFile z (zip);
+    int project = -1;
+    for (int i = 0; i < z.getNumEntries(); ++i)
+        if (auto e = z.getEntry (i); e != nullptr && e->filename.endsWithIgnoreCase (Project::fileExtension)
+                                     && ! e->filename.startsWith ("__MACOSX/"))
+        {
+            project = i;
+            break;
+        }
+    if (project < 0)
+        return juce::Result::fail ("Este .zip não tem um projeto do Imp (.impdaw)."_t);
+
+    auto folder = zip.getSiblingFile (zip.getFileNameWithoutExtension()).getNonexistentSibling (false);
+    if (! folder.createDirectory())
+        return juce::Result::fail ("Não deu para criar a pasta %s"_t.replace ("%s", folder.getFullPathName()));
+    for (int i = 0; i < z.getNumEntries(); ++i)
+    {
+        auto e = z.getEntry (i);
+        if (e == nullptr || e->filename.startsWith ("__MACOSX/"))
+            continue;
+        auto r = z.uncompressEntry (i, folder, false);
+        if (r.failed())
+            return r;
+    }
+    projectFile = folder.getChildFile (z.getEntry (project)->filename);
+    return projectFile.existsAsFile() ? juce::Result::ok() : juce::Result::fail ("O projeto do .zip não saiu inteiro."_t);
+}
+
 juce::File findMoved (te::Edit& edit, const juce::File& original)
 {
     if (! edit.editFileRetriever)

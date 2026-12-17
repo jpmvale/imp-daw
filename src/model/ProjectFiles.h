@@ -30,6 +30,11 @@ namespace imp
             have a file. */
         juce::Result collectAndSave (Project&, Report&);
 
+        /** A project in a .zip (what the Imp LITE saves when it has recorded or imported sounds, or a
+            project folder someone zipped): unpacks it into a new folder beside the zip and gives the
+            .impdaw inside. Fails if the zip can't be read or has no project. */
+        juce::Result unpackZip (const juce::File& zip, juce::File& projectFile);
+
         /** A sound that is no longer where the project said: the file with the same name in the
             project's audio folder, when it is there (a project moved with its sounds). */
         juce::File findMoved (te::Edit&, const juce::File& original);

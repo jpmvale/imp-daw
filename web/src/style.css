@@ -235,3 +235,7 @@ input.num { width: 56px; }
   @page { size: A4; margin: 0; }
 }
 .scene.tools { position: sticky; right: 0; z-index: 3; box-shadow: -8px 0 8px rgba(0,0,0,0.3); }
+.audio-panel { padding: 10px 14px; }
+.audio-panel p { margin: 0 0 8px; }
+.audio-panel h3 { font-size: 13px; margin: 16px 0 8px; }
+.audio-panel label { margin-right: 14px; }
