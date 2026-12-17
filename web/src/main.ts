@@ -13,6 +13,7 @@ import { slotOf, renderSession, animateSession, followControls, copyToSession } 
 import { scaleNames, detect as detectScale, isOn as isScaleOn, describe as describeScale, snap as snapScale,
          contains as inScaleOf, isRoot as isScaleRoot } from './scales';
 import { renderDevice, animateDevice, soundSelect, applySound, makeRack } from './ui-device';
+import { forgetSidechains, renderEffects } from './ui-fx';
 import { renderScore, animateScore, scoreKey, scoreShowsTrack } from './ui-score';
 import { initMidi, releaseMidi, projectReplaced } from './midi';
 import { chooseAudioFiles, drawAudioClip, drawLiveTake, importAudioFiles, renderAudioClipPanel, tickAudio } from './ui-audio';
@@ -58,6 +59,7 @@ function changed (redrawEditor = true) {
   if (redrawEditor) {
     renderEditor();
     if (tab === 'device') renderDeviceTab();
+    if (tab === 'fx') renderFxTab();
     if (tab === 'score') renderScoreTab();
   }
 }
@@ -325,6 +327,7 @@ function renderHeaders() {
       if (!confirm (`Apagar a faixa ${t.name}?`)) return;
       remember();
       project.tracks = project.tracks.filter (x => x !== t);
+      forgetSidechains (project.tracks, t.id);
       if (selectedTrack === t) selectedTrack = project.tracks[0] ?? null;
       if (selectedClip && !trackOf (selectedClip)) selectedClip = null;
       changed();
@@ -1221,15 +1224,17 @@ function drawExprLane (c: MidiClip, w: number, dpr: number) {
 
 // ---------------------------------------------------------------- master tab
 
-type Tab = 'editor' | 'device' | 'score' | 'master';
+type Tab = 'editor' | 'device' | 'fx' | 'score' | 'master';
 let tab: Tab = 'editor';
-const tabs: [Tab, string, string][] = [['editor', 'tabEditor', 'editorBody'], ['device', 'tabDevice', 'deviceBody'], ['score', 'tabScore', 'scoreBody'], ['master', 'tabMaster', 'masterBody']];
+const tabs: [Tab, string, string][] = [['editor', 'tabEditor', 'editorBody'], ['device', 'tabDevice', 'deviceBody'], ['fx', 'tabFx', 'fxBody'],
+                                       ['score', 'tabScore', 'scoreBody'], ['master', 'tabMaster', 'masterBody']];
 function showTab (which: Tab) {
   tab = which;
   for (const [name, button, body] of tabs) { $ (button).classList.toggle ('on', name === which); $ (body).hidden = name !== which; }
   $ ('editorTitle').style.visibility = which === 'editor' ? 'visible' : 'hidden';
   if (which === 'master') { updateMasterInfo(); drawSpectrum(); }
   if (which === 'device') renderDeviceTab();
+  if (which === 'fx') renderFxTab();
   if (which === 'score') renderScoreTab();
   if (which === 'editor') drawPiano();
 }
@@ -1521,18 +1526,21 @@ function remoteChanged() {
   if (editorSignature() !== lastEditorSignature) renderEditor();
   if (sessionView && sessionSignature() !== lastSessionSignature) renderSessionView();
   if (tab === 'device' && deviceSignature() !== lastDeviceSignature) renderDeviceTab();
+  if (tab === 'fx' && fxSignature() !== lastFxSignature) renderFxTab();
   if (tab === 'score') renderScoreTab();
   if (tab === 'master') updateMasterInfo();
   updateCollab();
 }
 
 // What the headers and the editor show, to redraw them only when it changed
-let lastHeaderSignature = '', lastEditorSignature = '', lastSessionSignature = '', lastDeviceSignature = '';
-const headerSignature = () => JSON.stringify ([selectedTrack?.id, project.tracks.map (t => ({ ...t, clips: undefined, slots: undefined, lfos: undefined, links: undefined, synth: undefined }))]);
+let lastHeaderSignature = '', lastEditorSignature = '', lastSessionSignature = '', lastDeviceSignature = '', lastFxSignature = '';
+const headerSignature = () => JSON.stringify ([selectedTrack?.id, project.tracks.map (t => ({ ...t, clips: undefined, slots: undefined, lfos: undefined, links: undefined, synth: undefined, effects: undefined }))]);
 const sessionSignature = () => JSON.stringify ([selectedClip?.id, project.scenes, project.launchQ,
   project.tracks.map (t => [t.id, t.name, t.colour, t.kind, Object.entries (t.slots ?? {}).map (([k, c]) => [k, c.id, c.name, c.follow])])]);
 const deviceSignature = () => { const t = selectedTrack; return JSON.stringify (t ? [t.id, t.kind, t.kit, t.preset, t.instrument, t.synth, t.rack, t.lfos, t.links] : null); };
 function renderDeviceTab() { lastDeviceSignature = deviceSignature(); renderDevice (app, $ ('deviceBody')); }
+const fxSignature = () => { const t = selectedTrack; return JSON.stringify (t ? [t.id, t.name, t.effects, project.tracks.map (x => [x.id, x.name])] : null); };
+function renderFxTab() { lastFxSignature = fxSignature(); renderEffects (app, $ ('fxBody')); }
 function renderScoreTab() { renderScore (app, $ ('scoreBody')); }
 function editorSignature() {
   const c = selectedClip;

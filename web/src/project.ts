@@ -4,6 +4,8 @@ import type { Scale } from './scales';
 import type { Groove } from './grooves';
 import { applyGroove, clipFeel } from './grooves';
 import { SynthSettings, newSynth, paramsOf } from './synths';
+import { Effect, fxAttr } from './fx';
+import { fxDefaults } from './fx-dsp';
 
 export type TrackKind = 'instrument' | 'drums' | 'audio';
 
@@ -56,6 +58,7 @@ export interface Track {
   rack?: Rack;           // layers (an instrument rack): wins over everything above
   lfos?: Lfo[];
   links?: ModLink[];     // LFOs and macros moving the track's controls
+  effects?: Effect[];    // the effect chain (fx.ts): the app's effects the LITE plays, and the others kept for the app
   clips: Clip[];
   slots?: Record<number, Clip>;   // Session View: clip per scene
 }
@@ -159,6 +162,8 @@ export function soundFiles (p: Project): { source: string; set: (s: string) => v
       if (c.type === 'audio') out.push ({ source: c.source, set: s => (c.source = s) });
     for (const pad of t.kind === 'drums' ? t.pads ?? [] : [])
       if (pad.sample && !kitSound (pad.sample)) out.push ({ source: pad.sample, set: s => (pad.sample = s) });
+    for (const e of t.effects ?? [])
+      if (e.irFile && e.room === -1) out.push ({ source: e.irFile, set: s => (e.irFile = s) });
   }
   return out;
 }
@@ -253,6 +258,55 @@ function baseValue (p: Element, id: string, fallback: number): number {
     for (const a of Array.from (assignments.children))
       if (a.getAttribute ('paramID') === id && a.hasAttribute ('impBase')) return num (a, 'impBase', fallback);
   return num (p, id, fallback);
+}
+
+const instrumentTypes = new Set (['4osc', 'impSampler', 'sampler', 'impWavetable', 'impGranular']);
+const midiEffectTypes = new Set (['impArp', 'impChord', 'impNoteRange']);
+/** Plugins the LITE makes itself (the instrument, fader, meter, sends, choke) or can't keep (racks point elsewhere). */
+const ownTypes = new Set ([...instrumentTypes, 'volume', 'level', 'impChoke', 'auxsend', 'auxreturn', 'rack', 'impSurroundPanner']);
+
+/** XML of the plugin's children the LITE keeps as they are (automation, modulation): not the sidechain wires
+    (written again) or an empty MODIFIERASSIGNMENTS. */
+function innerXml (p: Element): string | undefined {
+  const keep = Array.from (p.children).filter (c => c.nodeName !== 'SIDECHAINCONNECTIONS' && !(c.nodeName === 'MODIFIERASSIGNMENTS' && !c.children.length));
+  return keep.length ? keep.map (c => new XMLSerializer().serializeToString (c)).join ('\n') : undefined;
+}
+
+/** A track's effect chain: the app's Fase 3 effects as Effects, other effects kept whole (raw). */
+function readEffects (t: Element, kind: TrackKind): Effect[] {
+  const plugins = Array.from (t.children).filter (c => c.nodeName === 'PLUGIN');
+  const typeOf = (p: Element) => p.getAttribute ('type') ?? '';
+  let instrumentAt = plugins.findIndex (p => instrumentTypes.has (typeOf (p)) || typeOf (p) === 'rack');
+  if (instrumentAt < 0 && kind === 'instrument')   // a third-party instrument (the LITE plays its own sound instead)
+    instrumentAt = plugins.findIndex (p => (typeOf (p) === 'vst' || typeOf (p) === 'impSandbox'));
+  const effects: Effect[] = [];
+  plugins.forEach ((p, i) => {
+    const type = typeOf (p);
+    if (ownTypes.has (type) || i === instrumentAt) return;
+    const id = p.getAttribute ('id') ?? `fx${i}`;
+    const on = p.getAttribute ('enabled') !== '0';
+    const defaults = fxDefaults[type];
+    if (!defaults || type === 'impNoteRange') {
+      const e: Effect = { id, type, on, p: {}, raw: new XMLSerializer().serializeToString (p) };
+      if (midiEffectTypes.has (type) || (instrumentAt >= 0 && i < instrumentAt)) e.pre = true;   // MIDI effects always go first
+      effects.push (e);
+      return;
+    }
+    const e: Effect = { id, type, on, p: {} };
+    for (const k of Object.keys (defaults)) e.p[k] = Math.round (num (p, fxAttr (type, k), defaults[k]) * 1e6) / 1e6;   // without the float noise
+    if (type === 'impConvolution') {
+      e.room = Math.max (-1, Math.min (5, Math.round (num (p, 'room', 2))));
+      const file = p.getAttribute ('irFile');
+      if (file) e.irFile = file;
+      if (e.room < 0 && !file) e.room = 2;
+    }
+    const side = p.getAttribute ('sidechainSourceID');
+    if (type === 'impVocoder' && side) e.sidechain = side;
+    const inner = innerXml (p);
+    if (inner) e.inner = inner;
+    effects.push (e);
+  });
+  return effects;
 }
 
 function readSynth (p: Element): SynthSettings | undefined {
@@ -542,6 +596,8 @@ export function parseImpdaw (xml: string, name = 'Projeto'): Project {
       if (pads && !isDefaultPads (pads)) track.pads = pads;
     }
     if (kind === 'audio' && t.getAttribute ('impVocalChain')) track.vocal = t.getAttribute ('impVocalChain')!;
+    const effects = readEffects (t, kind);
+    if (effects.length) track.effects = effects;
 
     const ownSend = t.getAttribute ('impReverbSend');
     if (ownSend !== null && ownSend !== '') track.reverb = Number (ownSend);
@@ -709,6 +765,32 @@ export function toImpdaw (p: Project, opts: { source?: (source: string) => strin
   const pluginLines = (indent: string, attrs: string, inner: string[]) =>
     inner.length ? [`${indent}<PLUGIN ${attrs}>`, ...inner, `${indent}</PLUGIN>`] : [`${indent}<PLUGIN ${attrs}/>`];
 
+  // Tracks get their ids as they're written: plugins pointing at a track (a sidechain) get a mark, filled in at the end
+  const trackIds = new Map<string, number>();
+  const trackMark = (trackId: string) => `@@track:${encodeURIComponent (trackId)}@@`;
+  /** Kept XML of a track's plugin: LFO sources are the ids the LITE gives the track's LFOs now. */
+  const relink = (t: Track, xml: string) => xml
+    .replace (/(<LFO\b[^>]*?\ssource=")([^"]*)"/g, (m, head: string, src: string) => { const n = lfoIds.get (`${t.id}:${src}`); return n !== undefined ? `${head}${n}"` : m; })
+    .replace (/(\ssidechainSourceID=")([^"]*)"/g, (_, head: string, src: string) => `${head}${src ? trackMark (src) : ''}"`);
+  const effectLines = (t: Track, e: Effect, indent: string): string[] => {
+    if (e.raw) return [indent + relink (t, e.raw.replace (/^(<PLUGIN\b[^>]*?\s)id="[^"]*"/, `$1id="${id++}"`))];
+    const attrs = [`type="${esc (e.type)}"`, `id="${id++}"`, `enabled="${e.on ? 1 : 0}"`];
+    for (const k of Object.keys (fxDefaults[e.type] ?? {})) attrs.push (`${fxAttr (e.type, k)}="${fmt (e.p[k] ?? fxDefaults[e.type][k])}"`);
+    if (e.type === 'impConvolution') {
+      attrs.push (`room="${e.room ?? 2}"`);
+      if (e.irFile && e.room === -1) attrs.push (`irFile="${esc (opts.source ? opts.source (e.irFile) : e.irFile)}"`);
+    }
+    const inner = e.inner ? relink (t, e.inner).split ('\n').map (l => `${indent}  ${l.trimStart()}`) : [];
+    if (e.type === 'impVocoder' && e.sidechain) {
+      // The other track into the carrier input, as the app wires it (Plugin::guessSidechainRouting)
+      attrs.push (`sidechainSourceID="${trackMark (e.sidechain)}"`);
+      inner.push (`${indent}  <SIDECHAINCONNECTIONS>`);
+      for (const [src, dst] of [[0, 0], [1, 1], [2, 2], [3, 2]]) inner.push (`${indent}    <SIDECHAINCONNECTION srcChan="${src}" dstChan="${dst}"/>`);
+      inner.push (`${indent}  </SIDECHAINCONNECTIONS>`);
+    }
+    return pluginLines (indent, attrs.join (' '), inner);
+  };
+
   out.push ('<?xml version="1.0" encoding="UTF-8"?>');
   out.push (`<EDIT appVersion="Imp LITE" projectID="0/1"${targetAttr}${masterAttr}${scaleAttr}${launchAttr}${grooveAttr}>`);
   if (p.loop)
@@ -804,6 +886,7 @@ export function toImpdaw (p: Project, opts: { source?: (source: string) => strin
   };
 
   for (const t of p.tracks) {
+    trackIds.set (t.id, id);
     const attrs = [`id="${id++}"`, `name="${esc (t.name)}"`, `impKind="${t.kind}"`, `colour="${argb (t.colour)}"`];
     if (t.muted) attrs.push ('mute="1"');
     if (t.preset) attrs.push (`impPreset="${esc (t.preset)}"`);
@@ -846,11 +929,14 @@ export function toImpdaw (p: Project, opts: { source?: (source: string) => strin
       }
       out.push ('    </CLIPSLOTS>');
     }
+    // MIDI effects of the app before the instrument, then the instrument, then the effects
+    for (const e of t.effects ?? []) if (e.pre) out.push (...effectLines (t, e, '    '));
     if (rackId !== undefined)
       out.push (`    <PLUGIN type="rack" rackType="${rackId}" id="${id++}" enabled="1"/>`);
     else if (synth)
       out.push (...pluginLines ('    ', `type="${synth.type === 'wavetable' ? 'impWavetable' : 'impGranular'}" id="${id++}" enabled="1" ${synthAttrs (synth, mpeTracks.has (t))}`,
                                 assignments (t, '      ', 'synth.', synthBase (synth))));
+    for (const e of t.effects ?? []) if (!e.pre) out.push (...effectLines (t, e, '    '));
     const pan = t.pan ?? 0;
     out.push (...pluginLines ('    ', `type="volume" id="${id++}" enabled="1" volume="${fmt (gainToFader (t.volume))}"${pan ? ` pan="${fmt (pan)}"` : ''}`,
                               assignments (t, '      ', '', faderBase (t.volume, pan))));
@@ -866,7 +952,8 @@ export function toImpdaw (p: Project, opts: { source?: (source: string) => strin
     out.push ('  </SCENES>');
   }
   out.push ('</EDIT>');
-  return out.join ('\n') + '\n';
+  // The marks of the tracks a plugin points at (a track that is gone: no sidechain)
+  return (out.join ('\n') + '\n').replace (/@@track:([^@]*)@@/g, (_, t: string) => String (trackIds.get (decodeURIComponent (t)) ?? ''));
 }
 
 // ---------------------------------------------------------------- what to play

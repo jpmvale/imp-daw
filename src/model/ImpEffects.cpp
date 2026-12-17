@@ -19,7 +19,7 @@ SaturatorPlugin::SaturatorPlugin (te::PluginCreationInfo info) : te::Plugin (inf
 {
     auto um = getUndoManager();
     driveValue.referTo (state, "drive", um, 6.0f);
-    typeValue.referTo (state, "type", um, 0.0f);
+    typeValue.referTo (state, "satType", um, 0.0f);   // not "type": that is the plugin's own type
     toneValue.referTo (state, "tone", um, 1.0f);
     mixValue.referTo (state, "mix", um, 1.0f);
     outputValue.referTo (state, "output", um, 0.0f);

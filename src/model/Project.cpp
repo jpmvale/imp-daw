@@ -368,6 +368,31 @@ void Project::addDemoContent()
     Tracktion creates a missing MODIFIERASSIGNMENTS child of MACROPARAMETERS while it
     iterates over the macros, which reads freed memory (crashed the macOS tests on files
     written by the web LITE): the child is added before the Edit is built. */
+/** Saturação and Auto-filtro used to keep their "Tipo" in the plugin's own "type" property, so a
+    song saved after changing it had a plugin of type "1.0" that wouldn't open: give those back
+    their type, with the choice in its own property. */
+static void repairEffectTypes (juce::ValueTree v)
+{
+    if (v.hasType (te::IDs::PLUGIN))
+    {
+        const auto type = v[te::IDs::type].toString();
+        if (type.isNotEmpty() && type.containsOnly ("0123456789.-"))
+        {
+            // Only the knobs that were moved are in the file: the saturator has 4 types, the filter 3;
+            // with nothing else to tell them apart it becomes the auto-filter
+            bool saturator = type.getFloatValue() > 2.5f;
+            for (auto id : { "drive", "tone", "output" })
+                saturator = saturator || v.hasProperty (id);
+            for (auto id : { "cutoff", "resonance", "depth", "rate", "hz", "shape", "phase", "envelope" })
+                saturator = saturator && ! v.hasProperty (id);
+            v.setProperty (saturator ? "satType" : "filterType", type.getFloatValue(), nullptr);
+            v.setProperty (te::IDs::type, saturator ? SaturatorPlugin::xmlTypeName : AutoFilterPlugin::xmlTypeName, nullptr);
+        }
+    }
+    for (auto c : v)
+        repairEffectTypes (c);
+}
+
 static std::unique_ptr<te::Edit> openEditFile (te::Engine& engine, const juce::File& f)
 {
     auto state = te::loadEditFromFile (engine, f, te::ProjectItemID{});
@@ -382,6 +407,7 @@ static std::unique_ptr<te::Edit> openEditFile (te::Engine& engine, const juce::F
             addAssignments (c);
     };
     addAssignments (state);
+    repairEffectTypes (state);
 
     auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
     if (! id.isValid())
@@ -834,6 +860,12 @@ void Project::completeTracks()
             for (auto p : t->pluginList)
                 hasInstrument = hasInstrument || p->isSynth();
 
+            // The instrument goes after the MIDI effects (arpeggiator, chords) the web kept for the app
+            int instrumentIndex = 0;
+            for (auto p : t->pluginList.getPlugins())
+                if (isMidiEffect (*p)) ++instrumentIndex;
+                else break;
+
             // A library instrument (or the 808) chosen on the web
             const auto libraryId = t->state.getProperty ("impInstrument").toString();
             t->state.removeProperty ("impInstrument", nullptr);
@@ -841,7 +873,7 @@ void Project::completeTracks()
                 if (auto p = edit->getPluginCache().createNewPlugin (SamplerInstrument::xmlTypeName, {}))
                     if (auto sampler = dynamic_cast<SamplerInstrument*> (p.get()))
                     {
-                        t->pluginList.insertPlugin (p, 0, nullptr);
+                        t->pluginList.insertPlugin (p, instrumentIndex, nullptr);
                         loadLibrary (*sampler, libraryId);
                         hasInstrument = true;
                     }
@@ -849,7 +881,7 @@ void Project::completeTracks()
             if (! hasInstrument)
                 if (auto synth = edit->getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}))
                 {
-                    t->pluginList.insertPlugin (synth, 0, nullptr);
+                    t->pluginList.insertPlugin (synth, instrumentIndex, nullptr);
                     const int preset = SynthPresets::getNames().indexOf (t->state.getProperty ("impPreset").toString());
                     if (auto fourOsc = dynamic_cast<te::FourOscPlugin*> (synth.get()))
                         SynthPresets::apply (*fourOsc, preset >= 0 ? preset : SynthPresets::defaultPreset);
@@ -882,6 +914,12 @@ void Project::completeTracks()
         if (t->pluginList.findFirstPluginOfType<te::LevelMeterPlugin>() == nullptr)
             if (auto m = edit->getPluginCache().createNewPlugin (te::LevelMeterPlugin::xmlTypeName, {}))
                 t->pluginList.insertPlugin (m, -1, nullptr);
+
+        // Impulse responses the web saved next to the song (a path relative to it)
+        for (auto p : t->pluginList.getPlugins())
+            if (auto conv = dynamic_cast<ConvolutionReverbPlugin*> (p))
+                if (const auto ir = conv->state.getProperty ("irFile").toString(); ir.isNotEmpty() && ! juce::File::isAbsolutePath (ir) && file != juce::File())
+                    conv->setIrFile (file.getParentDirectory().getChildFile (ir));
 
         // A voice track from the web's song templates: ready to sing into
         if (kind == TrackKind::audio && t->state.hasProperty ("impVocalChain"))

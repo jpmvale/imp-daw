@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<EDIT appVersion="Imp LITE" projectID="0/1">
+  <TEMPOSEQUENCE>
+    <TEMPO startBeat="0.0" bpm="100" curve="1.0"/>
+    <TIMESIG numerator="4" denominator="4" startBeat="0.0"/>
+  </TEMPOSEQUENCE>
+  <TRACK id="2000" name="Voz" impKind="audio" colour="ffff7a59">
+    <PLUGIN type="impMultiband" id="2001" enabled="1" depth="0.7" time="0.5" up="1" down="1" input="0" output="0" lowSplit="120" highSplit="2500" lowGain="0" midGain="0" highGain="3"/>
+    <PLUGIN type="impTransient" id="2002" enabled="1" attack="-0.4" sustain="0" output="0"/>
+    <PLUGIN type="impLoFi" id="2003" enabled="0" bits="12" rate="22050" wow="0.2" flutter="0.1" hiss="0.1" crackle="0.15" drive="0.2" tone="0.6" mix="1" output="0"/>
+    <PLUGIN type="impVocoder" id="2004" enabled="1" carrier="0" note="48" formant="0.5" attack="5" release="150" sibilance="0.3" mix="1" output="0" sidechainSourceID="2007">
+      <SIDECHAINCONNECTIONS>
+        <SIDECHAINCONNECTION srcChan="0" dstChan="0"/>
+        <SIDECHAINCONNECTION srcChan="1" dstChan="1"/>
+        <SIDECHAINCONNECTION srcChan="2" dstChan="2"/>
+        <SIDECHAINCONNECTION srcChan="3" dstChan="2"/>
+      </SIDECHAINCONNECTIONS>
+    </PLUGIN>
+    <PLUGIN type="impUtility" id="2005" enabled="1" gain="0" balance="0" width="1.4" monoBelow="120" phase="0" channels="0"/>
+    <PLUGIN type="volume" id="2006" enabled="1" volume="0.740818"/>
+  </TRACK>
+  <TRACK id="2007" name="Acordes" impKind="instrument" colour="ff4fc3f7" impPreset="Pad suave">
+    <PLUGIN type="impAutoFilter" id="2008" enabled="1" filterType="1" cutoff="900" resonance="0.35" depth="0.5" rate="7" hz="1" shape="2" phase="0" envelope="0" mix="1"/>
+    <PLUGIN type="impAutoPan" id="2009" enabled="1" mode="0" depth="0.5" rate="0" hz="4.5" shape="0" phase="0"/>
+    <PLUGIN type="impConvolution" id="2010" enabled="1" predelay="10" lowCut="120" highCut="12000" width="1" mix="0.25" room="2"/>
+    <PLUGIN type="impConvolution" id="2011" enabled="1" predelay="30" lowCut="300" highCut="12000" width="1" mix="0.3" room="-1" irFile="lite-fx - áudio/sala (k3f9).wav"/>
+    <PLUGIN type="volume" id="2012" enabled="1" volume="0.740818"/>
+    <MIDICLIP name="MIDI" start="0" length="2.4" offset="0.0" id="2013" sync="0" speed="1.0">
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="57" b="0" l="4" v="100" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+  </TRACK>
+</EDIT>

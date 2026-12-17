@@ -2410,6 +2410,42 @@ namespace
             wav.deleteFile();
             out.deleteFile();
         }
+
+        // "Tipo" of the filter and the saturator: saved and opened again, the effects are still there
+        {
+            imp::Project q (engine);
+            q.createNew (false);
+            auto track = q.addAudioTrack ("Tipos");
+            auto af = q.addEffect (*track, imp::AutoFilterPlugin::xmlTypeName);
+            auto sat = q.addEffect (*track, imp::SaturatorPlugin::xmlTypeName);
+            for (auto [fx, v] : { std::pair { af, 2.0f }, std::pair { sat, 3.0f } })
+                if (auto param = fx != nullptr ? fx->getAutomatableParameterByID ("type") : nullptr)
+                    param->setParameter (v, juce::sendNotificationSync);
+            if (auto drive = sat != nullptr ? sat->getAutomatableParameterByID ("drive") : nullptr)
+                drive->setParameter (12.0f, juce::sendNotificationSync);
+            auto f = juce::File::createTempFile (".impdaw");
+            check (q.saveAs (f).wasOk(), "salva com os tipos trocados");
+            imp::Project r (engine);
+            r.load (f);
+            auto t = r.getTracks().isEmpty() ? nullptr : r.getTracks().getFirst();
+            auto af2 = t != nullptr ? t->pluginList.findFirstPluginOfType<imp::AutoFilterPlugin>() : nullptr;
+            auto sat2 = t != nullptr ? t->pluginList.findFirstPluginOfType<imp::SaturatorPlugin>() : nullptr;
+            check (af2 != nullptr && juce::roundToInt (af2->typeParam->getCurrentValue()) == 2, "auto-filtro passa-banda volta do arquivo");
+            check (sat2 != nullptr && juce::roundToInt (sat2->typeParam->getCurrentValue()) == 3, "saturacao lo-fi volta do arquivo");
+
+            // A song saved before the fix (type="2.0" on the plugin) opens with the effects in place
+            auto xml = f.loadFileAsString().replace ("type=\"impAutoFilter\"", "type=\"1.0\"").replace ("filterType=\"2.0\"", "")
+                                           .replace ("type=\"impSaturator\"", "type=\"2.0\"").replace ("satType=\"3.0\"", "");
+            f.replaceWithText (xml);
+            imp::Project old (engine);
+            old.load (f);
+            auto t3 = old.getTracks().isEmpty() ? nullptr : old.getTracks().getFirst();
+            auto af3 = t3 != nullptr ? t3->pluginList.findFirstPluginOfType<imp::AutoFilterPlugin>() : nullptr;
+            auto sat3 = t3 != nullptr ? t3->pluginList.findFirstPluginOfType<imp::SaturatorPlugin>() : nullptr;
+            check (af3 != nullptr && juce::roundToInt (af3->typeParam->getCurrentValue()) == 1
+                   && sat3 != nullptr && juce::roundToInt (sat3->typeParam->getCurrentValue()) == 2, "arquivo antigo com o tipo quebrado e consertado ao abrir");
+            f.deleteFile();
+        }
     }
 
     void testUndoHistory (te::Engine& engine)
@@ -7737,6 +7773,7 @@ namespace
     }
 
     void testLiteFase1 (te::Engine&, const juce::File& tmp);
+    void testLiteFase3 (te::Engine&, const juce::File& tmp);
 
     void testLiteRoadmap (te::Engine& engine)
     {
@@ -7839,10 +7876,90 @@ namespace
             }
         }
         testLiteFase1 (engine, tmp);
+        testLiteFase3 (engine, tmp);
         tmp.deleteRecursively();
     }
 
     /** The LITE's pads, grooves and song groove (web/test/fixtures/lite-fase6.impdaw): the app plays them the same way. */
+    /** The LITE's effect chains (web/test/fase6-fx.test.ts writes the fixtures): its own song and the
+        app's song after going through the LITE. */
+    void testLiteFase3 (te::Engine& engine, const juce::File& tmp)
+    {
+        std::cout << "Efeitos da LITE" << std::endl;
+        auto value = [] (te::Plugin* fx, const char* id) { auto param = fx != nullptr ? fx->getAutomatableParameterByID (id) : nullptr; return param != nullptr ? param->getCurrentValue() : -999.0f; };
+        auto types = [] (te::AudioTrack& t)
+        {
+            juce::StringArray s;
+            for (auto fx : t.pluginList.getPlugins()) s.add (fx->getPluginType());
+            return s.joinIntoString (" ");
+        };
+
+        // The LITE's own song
+        {
+            auto f = tmp.getChildFile ("lite-fx.impdaw");
+            check (juce::File (IMP_SOURCE_DIR).getChildFile ("web/test/fixtures/lite-fx.impdaw").copyFileTo (f), "arquivo de efeitos da web");
+            auto ir = tmp.getChildFile (juce::String::fromUTF8 ("lite-fx - áudio")).getChildFile ("sala (k3f9).wav");
+            ir.getParentDirectory().createDirectory();
+            writeWav (ir, 0.4, [] (double t) { return (float) (std::exp (-t * 10.0) * std::sin (t * 7000.0)); });
+            imp::Project p (engine);
+            check (p.load (f).wasOk(), "abre os efeitos da web");
+            auto tracks = p.getTracks();
+            check (tracks.size() == 2, "2 faixas");
+            if (tracks.size() != 2) return;
+            auto& voice = *tracks[0];
+            auto& synth = *tracks[1];
+            check (types (voice) == "impMultiband impTransient impLoFi impVocoder impUtility volume level", "cadeia da voz: " + types (voice));
+            check (types (synth) == "4osc impAutoFilter impAutoPan impConvolution impConvolution volume level", "cadeia do synth: " + types (synth));
+            auto vp = voice.pluginList.getPlugins();
+            check (std::abs (value (vp[0].get(), "depth") - 0.7f) < 1e-5f && std::abs (value (vp[0].get(), "highGain") - 3.0f) < 1e-5f, "OTT com os valores da web");
+            check (std::abs (value (vp[1].get(), "attack") + 0.4f) < 1e-5f && ! vp[2]->isEnabled(), "transientes; lo-fi desligado");
+            auto vocoder = dynamic_cast<imp::VocoderPlugin*> (vp[3].get());
+            check (vocoder != nullptr && p.getSidechainSource (*vocoder) == &synth && juce::roundToInt (value (vocoder, "carrier")) == 0
+                   && std::abs (value (vocoder, "formant") - 0.5f) < 1e-5f, "vocoder fala com o synth (sidechain)");
+            check (vocoder != nullptr && vocoder->getNumWires() == 4, "fios do sidechain como o app liga");
+            check (std::abs (value (vp[4].get(), "width") - 1.4f) < 1e-5f && std::abs (value (vp[4].get(), "monoBelow") - 120.0f) < 1e-3f, "utilidade");
+            auto sp = synth.pluginList.getPlugins();
+            auto af = dynamic_cast<imp::AutoFilterPlugin*> (sp[1].get());
+            check (af != nullptr && juce::roundToInt (af->typeParam->getCurrentValue()) == 1 && juce::roundToInt (value (af, "rate")) == 7
+                   && std::abs (value (af, "cutoff") - 900.0f) < 1e-3f, "auto-filtro passa-alta 1/16");
+            check (std::abs (value (sp[2].get(), "hz") - 4.5f) < 1e-4f && juce::roundToInt (value (sp[2].get(), "rate")) == 0, "auto-pan livre a 4,5 Hz");
+            auto room = dynamic_cast<imp::ConvolutionReverbPlugin*> (sp[3].get());
+            auto fileRoom = dynamic_cast<imp::ConvolutionReverbPlugin*> (sp[4].get());
+            check (room != nullptr && room->getRoom() == 2 && std::abs (value (room, "mix") - 0.25f) < 1e-5f, "reverb na sala");
+            check (fileRoom != nullptr && fileRoom->getRoom() == -1 && fileRoom->getIrFile() == ir && ! fileRoom->isIrFileMissing()
+                   && std::abs (value (fileRoom, "predelay") - 30.0f) < 1e-4f, "reverb com o arquivo de IR salvo ao lado: " + (fileRoom != nullptr ? fileRoom->getIrFile().getFullPathName() : juce::String()));
+        }
+
+        // The app's song after a trip through the LITE: the same chains, values, automation and sidechain
+        {
+            auto f = tmp.getChildFile ("desktop-fx-volta.impdaw");
+            check (juce::File (IMP_SOURCE_DIR).getChildFile ("web/test/fixtures/desktop-fx-volta.impdaw").copyFileTo (f), "arquivo do app de volta da web");
+            imp::Project p (engine);
+            check (p.load (f).wasOk(), "abre o arquivo que foi e voltou");
+            auto tracks = p.getTracks();
+            check (tracks.size() == 2, "2 faixas");
+            if (tracks.size() != 2) return;
+            auto& voice = *tracks[0];
+            auto& synth = *tracks[1];
+            check (types (voice) == "4bandEq impMultiband impTransient impLoFi impVocoder impUtility volume level", "cadeia da voz: " + types (voice));
+            check (types (synth) == "impArp 4osc impAutoFilter impAutoPan impConvolution impConvolution volume level", "arpejador antes do synth: " + types (synth));
+            auto vp = voice.pluginList.getPlugins();
+            auto eq = dynamic_cast<te::EqualiserPlugin*> (vp[0].get());
+            check (eq != nullptr && std::abs (eq->loFreqValue.get() - 80.0f) < 1e-3f && std::abs (eq->midFreqValue1.get() - 400.0f) < 1e-3f, "EQ (que a LITE não toca) inteiro");
+            auto depth = vp[1]->getAutomatableParameterByID ("depth");
+            check (depth != nullptr && depth->getCurve().getNumPoints() == 2 && std::abs (depth->getCurve().getPointValue (1) - 0.9f) < 1e-5f, "automação do OTT voltou");
+            check (! vp[2]->isEnabled() && std::abs (value (vp[3].get(), "crackle") - 0.4f) < 1e-5f, "transientes desligado, lo-fi com vinil");
+            auto vocoder = dynamic_cast<imp::VocoderPlugin*> (vp[4].get());
+            check (vocoder != nullptr && p.getSidechainSource (*vocoder) == &synth && std::abs (value (vocoder, "formant") + 0.3f) < 1e-5f, "vocoder ainda fala com o synth");
+            check (std::abs (value (vp[5].get(), "gain") - 2.5f) < 1e-5f && value (vp[5].get(), "width") == 0.0f, "utilidade");
+            auto sp = synth.pluginList.getPlugins();
+            auto room = dynamic_cast<imp::ConvolutionReverbPlugin*> (sp[4].get());
+            auto fileRoom = dynamic_cast<imp::ConvolutionReverbPlugin*> (sp[5].get());
+            check (room != nullptr && room->getRoom() == 4 && fileRoom != nullptr && fileRoom->getRoom() == -1
+                   && fileRoom->state.getProperty ("irFile").toString() == "/tmp/imp-fase6/sala real.wav", "as duas salas (Igreja e o arquivo)");
+        }
+    }
+
     void testLiteFase1 (te::Engine& engine, const juce::File& tmp)
     {
         namespace DP = imp::DrumPads;
@@ -8808,6 +8925,156 @@ namespace
         std::cout << "fase 6 fixture: " << (p.saveAs (dest).wasOk() ? "ok" : "falhou") << std::endl;
     }
 
+    /** The input the LITE's effect tests feed through the app's effects (web/test/fase6-fx.test.ts makes the same). */
+    juce::AudioBuffer<float> fxTestInput (bool withSidechain)
+    {
+        constexpr double rate = 44100.0, twoPi = juce::MathConstants<double>::twoPi;
+        juce::AudioBuffer<float> b (withSidechain ? 3 : 2, 44100);
+        juce::Random rnd (5);
+        for (int i = 0; i < b.getNumSamples(); ++i)
+        {
+            const double t = i / rate, env = std::exp (-std::fmod (t, 0.25) * 8.0), sub = 0.05 * std::sin (twoPi * 55.0 * t);
+            const double nl = rnd.nextFloat() * 2.0f - 1.0f, nr = rnd.nextFloat() * 2.0f - 1.0f;
+            b.setSample (0, i, (float) (0.5 * std::sin (twoPi * 220.0 * t) * env + 0.15 * nl * env + sub));
+            b.setSample (1, i, (float) (0.4 * std::sin (twoPi * 330.0 * t + 0.5) * env + 0.15 * nr * env + sub));
+            if (withSidechain)
+            {
+                double c = 0.0;
+                for (int k = 1; k <= 8; ++k) c += std::sin (twoPi * 110.0 * k * t) / k;
+                b.setSample (2, i, (float) (0.3 * c));
+            }
+        }
+        return b;
+    }
+
+    /** The app's Fase 3 effects on a known input (web/test/fixtures/desktop-fx.json) and a song with
+        effect chains (desktop-fx.impdaw): the LITE plays and keeps both the same way. */
+    void writeFase6EffectsFixture (te::Engine& engine, const juce::File& dir)
+    {
+        constexpr double rate = 44100.0;
+        constexpr int block = 512, every = 128, window = 2048;
+        imp::Project p (engine);
+        p.createNew (false);
+        p.setBpm (120.0);
+        dir.createDirectory();
+
+        auto num = [] (double v) { char buf[32]; std::snprintf (buf, sizeof (buf), "%.7g", v); return juce::String (buf); };
+        juce::StringArray cases;
+        auto run = [&] (const juce::String& name, const char* type, std::vector<std::pair<const char*, float>> params, bool side)
+        {
+            auto fx = p.getEdit().getPluginCache().createNewPlugin (type, {});
+            juce::StringArray ps;
+            for (auto& [id, v] : params)
+            {
+                if (auto param = fx->getAutomatableParameterByID (id)) param->setParameter (v, juce::sendNotificationSync);
+                ps.add ("\"" + juce::String (id) + "\": " + num (v));
+            }
+            auto b = fxTestInput (side);
+            fx->initialise ({ te::TimePosition(), rate, block });
+            for (int start = 0; start < b.getNumSamples(); start += block)
+            {
+                const int n = std::min (block, b.getNumSamples() - start);
+                te::PluginRenderContext fc (&b, start, n, nullptr, 0.0,
+                                            te::TimeRange (te::TimePosition::fromSeconds (start / rate), te::TimeDuration::fromSeconds (n / rate)),
+                                            true, false, true, false);
+                fx->applyToBuffer (fc);
+            }
+            fx->deinitialise();
+            juce::String json = "    { \"name\": \"" + name + "\", \"type\": \"" + type + "\", \"side\": " + (side ? "true" : "false")
+                              + ", \"params\": { " + ps.joinIntoString (", ") + " }";
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                juce::StringArray v, r;
+                for (int i = 0; i < b.getNumSamples(); i += every) v.add (num (b.getSample (ch, i)));
+                for (int i = 0; i + window <= b.getNumSamples(); i += window) r.add (num (b.getRMSLevel (ch, i, window)));
+                json << ",\n      \"" << (ch == 0 ? "L" : "R") << "\": [" << v.joinIntoString (",") << "]";
+                json << ",\n      \"rms" << (ch == 0 ? "L" : "R") << "\": [" << r.joinIntoString (",") << "]";
+            }
+            cases.add (json + " }");
+        };
+
+        run ("utilidade", imp::UtilityPlugin::xmlTypeName, { { "gain", -3.0f }, { "balance", 0.3f }, { "width", 1.6f }, { "monoBelow", 150.0f }, { "phase", 2.0f }, { "channels", 3.0f } }, false);
+        run ("transientes", imp::TransientPlugin::xmlTypeName, { { "attack", 0.8f }, { "sustain", -0.5f }, { "output", 1.0f } }, false);
+        run ("ott", imp::MultibandPlugin::xmlTypeName, { { "depth", 1.0f }, { "time", 0.3f }, { "lowGain", 2.0f }, { "highGain", -1.0f }, { "input", 3.0f } }, false);
+        run ("lo-fi", imp::LoFiPlugin::xmlTypeName, { { "crackle", 0.8f }, { "hiss", 0.3f }, { "bits", 8.0f }, { "rate", 11025.0f }, { "drive", 0.5f } }, false);
+        run ("lo-fi limpo", imp::LoFiPlugin::xmlTypeName, { { "crackle", 0.0f }, { "hiss", 0.0f }, { "bits", 16.0f }, { "rate", 44100.0f }, { "tone", 1.0f }, { "wow", 0.5f } }, false);
+        run ("auto-filtro", imp::AutoFilterPlugin::xmlTypeName, { { "cutoff", 600.0f }, { "resonance", 0.5f }, { "depth", 0.6f }, { "rate", 6.0f }, { "shape", 1.0f }, { "envelope", 0.3f }, { "mix", 0.9f } }, false);
+        run ("auto-filtro livre", imp::AutoFilterPlugin::xmlTypeName, { { "type", 2.0f }, { "rate", 0.0f }, { "hz", 3.0f }, { "shape", 5.0f }, { "phase", 0.25f } }, false);
+        run ("auto-pan", imp::AutoPanPlugin::xmlTypeName, { { "depth", 0.8f }, { "rate", 7.0f }, { "shape", 0.0f } }, false);
+        run ("tremolo", imp::AutoPanPlugin::xmlTypeName, { { "mode", 1.0f }, { "rate", 5.0f }, { "shape", 5.0f }, { "depth", 1.0f } }, false);
+        run ("vocoder serra", imp::VocoderPlugin::xmlTypeName, { { "note", 45.0f }, { "formant", 0.25f }, { "sibilance", 0.4f } }, false);
+        run ("vocoder ruido", imp::VocoderPlugin::xmlTypeName, { { "carrier", 2.0f }, { "mix", 0.8f }, { "output", 2.0f } }, false);
+        run ("vocoder faixa", imp::VocoderPlugin::xmlTypeName, { { "carrier", 0.0f }, { "release", 200.0f } }, true);
+        run ("convolucao", imp::ConvolutionReverbPlugin::xmlTypeName, { { "predelay", 20.0f }, { "lowCut", 200.0f }, { "highCut", 8000.0f }, { "width", 1.5f }, { "mix", 0.5f } }, false);
+
+        // The built-in rooms: their start and probes along the tail (made at 48 kHz)
+        juce::StringArray rooms;
+        for (int r = 0; r < imp::ConvolutionReverbPlugin::getRoomNames().size(); ++r)
+        {
+            auto ir = imp::ConvolutionReverbPlugin::makeRoom (r, 48000.0);
+            juce::String json = "    { \"room\": " + juce::String (r) + ", \"length\": " + juce::String (ir.getNumSamples());
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                juce::StringArray head, probe;
+                for (int i = 0; i < 48; ++i) head.add (num (ir.getSample (ch, i)));
+                for (int i = 0; i < ir.getNumSamples(); i += 997) probe.add (num (ir.getSample (ch, i)));
+                json << ", \"head" << ch << "\": [" << head.joinIntoString (",") << "], \"probe" << ch << "\": [" << probe.joinIntoString (",") << "]";
+            }
+            rooms.add (json + " }");
+        }
+        const juce::String text = "{\n  \"rate\": 44100, \"block\": " + juce::String (block) + ", \"bpm\": 120, \"every\": " + juce::String (every)
+                                + ", \"window\": " + juce::String (window) + ",\n  \"cases\": [\n" + cases.joinIntoString (",\n")
+                                + "\n  ],\n  \"rooms\": [\n" + rooms.joinIntoString (",\n") + "\n  ]\n}\n";
+        std::cout << "fx json: " << (dir.getChildFile ("desktop-fx.json").replaceWithText (text) ? "ok" : "falhou") << std::endl;
+
+        // A song with effect chains: the voice with an EQ (only the app plays it), OTT with automation, a
+        // switched-off transient shaper, lo-fi and a vocoder talking with the synth; the synth with an
+        // arpeggiator before it, auto-filter, tremolo and two convolution reverbs (a room, a file)
+        auto set = [] (te::Plugin* fx, const char* id, float v) { if (fx != nullptr) if (auto param = fx->getAutomatableParameterByID (id)) param->setParameter (v, juce::sendNotificationSync); };
+        auto voice = p.addAudioTrack ("Voz");
+        auto synth = p.addInstrumentTrack ("Synth");
+        p.addEffect (*voice, te::EqualiserPlugin::xmlTypeName);
+        auto ott = p.addEffect (*voice, imp::MultibandPlugin::xmlTypeName);
+        set (ott, "depth", 0.8f);
+        set (ott, "lowSplit", 90.0f);
+        if (ott != nullptr)
+            if (auto param = ott->getAutomatableParameterByID ("depth"))
+            {
+                param->getCurve().addPoint (te::TimePosition(), 0.2f, 0.0f, nullptr);
+                param->getCurve().addPoint (te::TimePosition::fromSeconds (4.0), 0.9f, 0.0f, nullptr);
+            }
+        auto transient = p.addEffect (*voice, imp::TransientPlugin::xmlTypeName);
+        set (transient, "attack", 0.6f);
+        if (transient != nullptr) transient->setEnabled (false);
+        auto lofi = p.addEffect (*voice, imp::LoFiPlugin::xmlTypeName);
+        set (lofi, "bits", 10.0f);
+        set (lofi, "crackle", 0.4f);
+        auto vocoder = p.addEffect (*voice, imp::VocoderPlugin::xmlTypeName);
+        set (vocoder, "formant", -0.3f);
+        if (vocoder != nullptr) p.setSidechainSource (*vocoder, synth);
+        auto util = p.addEffect (*voice, imp::UtilityPlugin::xmlTypeName);
+        set (util, "width", 0.0f);
+        set (util, "gain", 2.5f);
+
+        p.addEffect (*synth, imp::ArpeggiatorPlugin::xmlTypeName);
+        auto af = p.addEffect (*synth, imp::AutoFilterPlugin::xmlTypeName);
+        set (af, "rate", 6.0f);
+        set (af, "shape", 1.0f);
+        set (af, "cutoff", 1500.0f);
+        auto trem = p.addEffect (*synth, imp::AutoPanPlugin::xmlTypeName);
+        set (trem, "mode", 1.0f);
+        auto room = dynamic_cast<imp::ConvolutionReverbPlugin*> (p.addEffect (*synth, imp::ConvolutionReverbPlugin::xmlTypeName));
+        if (room != nullptr) { room->setRoom (4); set (room, "mix", 0.4f); }
+        auto irFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-fase6").getChildFile ("sala real.wav");
+        irFile.getParentDirectory().createDirectory();
+        writeWav (irFile, 0.5, [] (double t) { return (float) (std::exp (-t * 9.0) * std::sin (t * 9000.0)); });
+        auto fileRoom = dynamic_cast<imp::ConvolutionReverbPlugin*> (p.addEffect (*synth, imp::ConvolutionReverbPlugin::xmlTypeName));
+        if (fileRoom != nullptr) { fileRoom->setIrFile (irFile); set (fileRoom, "predelay", 0.0f); }
+        if (auto c = p.addMidiClip (*synth, te::BeatPosition(), te::BeatDuration::fromBeats (4.0)))
+            c->getSequence().addNote (57, te::BeatPosition(), te::BeatDuration::fromBeats (4.0), 100, 0, nullptr);
+        std::cout << "fx song: " << (p.saveAs (dir.getChildFile ("desktop-fx.impdaw")).wasOk() ? "ok" : "falhou") << std::endl;
+    }
+
     void writeRoadmapFixture (te::Engine& engine, const juce::File& dest)
     {
         namespace R = imp::Racks;
@@ -8973,6 +9240,8 @@ int main (int argc, char** argv)
             writeRoadmapFixture (engine, juce::File (f));
         else if (auto f6 = juce::SystemStats::getEnvironmentVariable ("IMP_WRITE_FASE6_FIXTURE", {}); f6.isNotEmpty())
             writeFase6Fixture (engine, juce::File (f6));
+        else if (auto fx = juce::SystemStats::getEnvironmentVariable ("IMP_WRITE_FASE6_FX_FIXTURE", {}); fx.isNotEmpty())
+            writeFase6EffectsFixture (engine, juce::File (fx));
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEMPLATE_LEVELS", {}).isNotEmpty())
             printTemplateLevels (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "stems")

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<EDIT appVersion="Imp LITE" projectID="0/1">
+  <TEMPOSEQUENCE>
+    <TEMPO startBeat="0.0" bpm="120" curve="1.0"/>
+    <TIMESIG numerator="4" denominator="4" startBeat="0.0"/>
+  </TEMPOSEQUENCE>
+  <TRACK id="2000" name="Voz" impKind="audio" colour="ffff7a59">
+    <PLUGIN type="4bandEq" id="2001" enabled="1" remapOnTempoChange="1" loFreq="80.0" midFreq1="400.0" midFreq2="2500.0" hiFreq="10000.0" midQ1="1.0" midQ2="1.0">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="impMultiband" id="2002" enabled="1" depth="0.8" time="0.5" up="1" down="1" input="0" output="0" lowSplit="90" highSplit="2500" lowGain="0" midGain="0" highGain="0">
+      <AUTOMATIONCURVE paramID="depth">
+      <POINT t="0.0" v="0.2000000029802322" c="0.0"/>
+      <POINT t="4.0" v="0.8999999761581421" c="0.0"/>
+      </AUTOMATIONCURVE>
+    </PLUGIN>
+    <PLUGIN type="impTransient" id="2003" enabled="0" attack="0.6" sustain="0" output="0"/>
+    <PLUGIN type="impLoFi" id="2004" enabled="1" bits="10" rate="22050" wow="0.2" flutter="0.1" hiss="0.1" crackle="0.4" drive="0.2" tone="0.6" mix="1" output="0"/>
+    <PLUGIN type="impVocoder" id="2005" enabled="1" carrier="0" note="48" formant="-0.3" attack="5" release="80" sibilance="0.3" mix="1" output="0" sidechainSourceID="2008">
+      <SIDECHAINCONNECTIONS>
+        <SIDECHAINCONNECTION srcChan="0" dstChan="0"/>
+        <SIDECHAINCONNECTION srcChan="1" dstChan="1"/>
+        <SIDECHAINCONNECTION srcChan="2" dstChan="2"/>
+        <SIDECHAINCONNECTION srcChan="3" dstChan="2"/>
+      </SIDECHAINCONNECTIONS>
+    </PLUGIN>
+    <PLUGIN type="impUtility" id="2006" enabled="1" gain="2.5" balance="0" width="0" monoBelow="0" phase="0" channels="0"/>
+    <PLUGIN type="volume" id="2007" enabled="1" volume="0.740818"/>
+  </TRACK>
+  <TRACK id="2008" name="Synth" impKind="instrument" colour="ff4fc3f7" impPreset="Pad suave">
+    <CLIPSLOTS>
+      <CLIPSLOT id="2009"/>
+      <CLIPSLOT id="2010"/>
+      <CLIPSLOT id="2011"/>
+      <CLIPSLOT id="2012"/>
+      <CLIPSLOT id="2013"/>
+      <CLIPSLOT id="2014"/>
+      <CLIPSLOT id="2015"/>
+      <CLIPSLOT id="2016"/>
+    </CLIPSLOTS>
+    <PLUGIN type="impArp" id="2017" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="impAutoFilter" id="2018" enabled="1" filterType="0" cutoff="1500" resonance="0.35" depth="0.5" rate="6" hz="1" shape="1" phase="0" envelope="0" mix="1"/>
+    <PLUGIN type="impAutoPan" id="2019" enabled="1" mode="1" depth="0.7" rate="5" hz="2" shape="0" phase="0"/>
+    <PLUGIN type="impConvolution" id="2020" enabled="1" predelay="10" lowCut="120" highCut="12000" width="1" mix="0.4" room="4"/>
+    <PLUGIN type="impConvolution" id="2021" enabled="1" predelay="0" lowCut="120" highCut="12000" width="1" mix="0.3" room="-1" irFile="/tmp/imp-fase6/sala real.wav"/>
+    <PLUGIN type="volume" id="2022" enabled="1" volume="0.740818"/>
+    <MIDICLIP name="MIDI" start="0" length="2" offset="0.0" id="2023" sync="0" speed="1.0">
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="57" b="0" l="4" v="100" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+  </TRACK>
+  <SCENES>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+  </SCENES>
+</EDIT>

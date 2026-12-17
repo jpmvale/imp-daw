@@ -43,6 +43,7 @@
 - **Utilidade**: ganho, balanço, largura estéreo (de mono a extra largo), **mono abaixo de** uma frequência (grave sempre no centro), inverter a fase e trocar ou repetir os lados.
 - **Reverb de convolução**: a reverb de um lugar real. Vem com seis espaços (Quarto, Estúdio, Sala, Hall, Igreja e Placa) e aceita qualquer arquivo de resposta de impulso (IR) em wav, aiff ou flac, que entra no "Salvar com todos os sons". Pré-delay, cortes de grave e agudo, largura e mistura. Trocar o espaço com a música tocando não para o som.
 - **Vocoder**: faz outro som "falar" com a sua voz. A portadora pode ser outra faixa (escolha um sintetizador tocando acordes em "Portadora (faixa)"), uma serra numa nota fixa (voz de robô) ou ruído (sussurro). Formante, ataque, release, sibilância (deixa passar os "s" e "t" da voz) e mistura.
+- **Mudar o "Tipo" da Saturação ou do Auto-filtro não estraga mais a música**: o tipo era guardado no lugar errado e, ao abrir de novo, o efeito sumia. Músicas salvas assim abrem com o efeito de volta.
 
 ### Desfazer
 - **Histórico de ações** (Editar, ou Cmd/Ctrl + Shift + H): a lista de tudo o que foi feito, com nomes ("Nova faixa: Baixo", "3 notas adicionadas", "Clipe movido", "Efeito: Reverb de convolução", "Andamento"...). Clique num passo para voltar até ele, ou num passo apagado (em cinza) para refazer até ali.
@@ -94,6 +95,7 @@
 - **Pads da bateria na LITE**: cada linha do step sequencer tem um menu ("..." ou botão direito) para ouvir, trocar o som (arquivo seu ou som de qualquer kit), volume, pan, afinação, grupo de choke e "Tocar o som inteiro". "+ Linha com som" (ou soltar um arquivo no editor) cria uma linha nova, e "Humanizar" mexe nas forças das batidas. Tudo vai e volta com o app sem perdas.
 - **Groove pool na LITE**: o botão Groove do step sequencer e do piano roll tem os mesmos swings e grooves do app, "Tirar o groove deste clipe", força do groove da música e "Aplicar nas notas". Os grooves que você tira de um clipe vão junto no arquivo.
 - **Ferramentas de MIDI na LITE**: o piano roll ganhou o menu Ferramentas do app (humanizar, velocity aleatória, strum, flam, picotar, arpejar, reverso, espelho, legato, ritmos euclidianos, gerar melodia e variar). As contas são as mesmas do app: com a mesma semente, os dois dão as mesmas notas.
+- **Efeitos na LITE** (aba **Efeitos**): Multibanda (OTT), Transientes, Lo-fi, Auto-filtro, Auto-pan e tremolo, Utilidade, Reverb de convolução (as salas do Imp ou um arquivo de IR seu) e Vocoder (com outra faixa como portadora). São os mesmos do app, com os mesmos botões, e soam igual. A cadeia de efeitos vai e volta com o app sem perdas: efeitos que só existem no app (EQ, compressor, plugins...) aparecem na LITE como "só no app" e voltam inteiros, com automação e sidechain.
 
 ## v0.2.0
 

@@ -18,6 +18,9 @@ import { SessionPlayer, loopLength } from './session';
 import { AudioData, isMissing, loadAudio, readyAudio } from './audio';
 import workletUrl from './master-worklet.ts?worker&url';
 import synthWorkletUrl from './synth-worklet.ts?worker&url';
+import fxWorkletUrl from './fx-worklet.ts?worker&url';
+import type { SongClock } from './fx-worklet';
+import { FxChain, activeEffects, buildEffects, connectSidechains, fxKey, hasAppVocalChain, needsFxWorklet, rebindEffects, sendSong, updateEffects } from './fx-graph';
 
 export { encodeWav, wavBytes } from './wav';
 
@@ -63,11 +66,15 @@ const drumsReady = (t: Track) => { const d = drumSounds (t); return d.kits.every
 /** Makes every sample and table the project plays (library instruments, drum kits, wavetables). */
 export async function prepareSounds (p: Project): Promise<void> {
   await Promise.all ([...p.tracks.flatMap (t => (t.kind === 'drums' ? loadDrums (t) : soundsOf (t).map (loadSound))),
-                      ...audioClips (p).map (c => loadAudio (c.source))]);
+                      ...audioClips (p).map (c => loadAudio (c.source)), ...irFiles (p).map (loadAudio)]);
 }
 
 export const soundsReady = (p: Project) => p.tracks.every (t => (t.kind === 'drums' ? drumsReady (t) : soundsOf (t).every (soundReady)))
-  && audioClips (p).every (c => !!readyAudio (c.source) || isMissing (c.source));
+  && audioClips (p).every (c => !!readyAudio (c.source) || isMissing (c.source))
+  && irFiles (p).every (f => !!readyAudio (f) || isMissing (f));
+
+/** The impulse response files of the convolution reverbs that play. */
+const irFiles = (p: Project) => p.tracks.flatMap (t => activeEffects (t).filter (e => e.room === -1 && e.irFile).map (e => e.irFile!));
 
 /** The arrangement's audio clips. */
 const audioClips = (p: Project) => p.tracks.flatMap (t => t.clips.filter ((c): c is AudioClip => c.type === 'audio'));
@@ -105,6 +112,7 @@ function reverbImpulse (ctx: BaseAudioContext): AudioBuffer {
 
 const workletReady = new WeakMap<BaseAudioContext, Promise<boolean>>();
 const synthReady = new WeakMap<BaseAudioContext, Promise<boolean>>();
+const fxReady = new WeakMap<BaseAudioContext, Promise<boolean>>();
 
 function loadWorklet (ctx: BaseAudioContext, url: string, cache: WeakMap<BaseAudioContext, Promise<boolean>>): Promise<boolean> {
   let p = cache.get (ctx);
@@ -134,6 +142,7 @@ interface Strip {
   sound: Sound;
   input: GainNode;
   vol: GainNode;
+  tail: AudioNode;           // what feeds the fader: the input, or the end of the vocal chain and the effects
   pan: StereoPannerNode;
   synth: AudioWorkletNode | null;
   synthKey: string;          // tables or source the node has
@@ -148,14 +157,24 @@ interface Chain {
   send: GainNode;
   noteStarts: number[];      // recent note starts (context seconds), for LFOs that restart on each note
   drums: DrumVoice[];        // drum hits that may still be ringing (chokes and gated pads stop them)
+  fx: FxChain | null;        // the track's effects
 }
 
 interface Mixer { bus: GainNode; chains: Map<string, Chain>; nodes: AudioNode[]; offline: boolean; key: string; sources: AudioBufferSourceNode[] }
 
+/** Between the strip's tail and its fader: `first` takes the sound, `last` gives it to the fader. */
+function insertBeforeFader (strip: Strip, first: AudioNode, last: AudioNode) {
+  strip.tail.disconnect (strip.vol);
+  strip.tail.connect (first);
+  last.connect (strip.vol);
+  strip.tail = last;
+}
+
 const synthKey = (s: SynthSettings | undefined) => (s ? `${s.type}:${s.tableA}:${s.tableB}:${s.source}` : '');
 
 /** When this changes the mixer is made again (tracks, sounds, layers). */
-export const mixerKey = (p: Project) => JSON.stringify (p.tracks.map (t => [t.id, t.kind, t.vocal ?? '', soundsOf (t).map (s => s.synth ? s.synth.type : s.instrument ? 'i' : 'p')]));
+export const mixerKey = (p: Project) => JSON.stringify (p.tracks.map (t => [t.id, t.kind, t.vocal ?? (hasAppVocalChain (t) ? 'app' : ''), fxKey (t),
+                                                                              soundsOf (t).map (s => s.synth ? s.synth.type : s.instrument ? 'i' : 'p')]));
 
 function makeStrip (ctx: BaseAudioContext, sound: Sound, volume: number, pan: number, out: AudioNode, offline: boolean, live: boolean, nodes: AudioNode[]): Strip {
   const input = ctx.createGain(), vol = ctx.createGain(), p = ctx.createStereoPanner();
@@ -163,7 +182,7 @@ function makeStrip (ctx: BaseAudioContext, sound: Sound, volume: number, pan: nu
   p.pan.value = Math.max (-1, Math.min (1, pan));
   input.connect (vol).connect (p).connect (out);
   nodes.push (input, vol, p);
-  const strip: Strip = { sound, input, vol, pan: p, synth: null, synthKey: soundReady (sound) ? synthKey (sound.synth) : '', pending: [] };
+  const strip: Strip = { sound, input, vol, tail: input, pan: p, synth: null, synthKey: soundReady (sound) ? synthKey (sound.synth) : '', pending: [] };
   if (sound.synth && !offline && live) strip.synth = makeSynthNode (ctx, strip, []);
   return strip;
 }
@@ -181,7 +200,7 @@ function makeSynthNode (ctx: BaseAudioContext, strip: Strip, events: SynthEvent[
   }
 }
 
-function buildMixer (ctx: BaseAudioContext, p: Project, out: AudioNode, offline: boolean, synths: boolean): Mixer {
+function buildMixer (ctx: BaseAudioContext, p: Project, out: AudioNode, offline: boolean, synths: boolean, fxOk: boolean, song: SongClock): Mixer {
   const nodes: AudioNode[] = [];
   const bus = ctx.createGain();
   bus.connect (out);
@@ -202,10 +221,19 @@ function buildMixer (ctx: BaseAudioContext, p: Project, out: AudioNode, offline:
     nodes.push (mute, send);
     const layered = t.kind === 'instrument' && !!t.rack?.layers.length;
     const strip = makeStrip (ctx, layered ? {} : trackSound (t), t.volume, t.pan ?? 0, mute, offline, synths && t.kind === 'instrument' && !layered, nodes);
-    if (t.kind === 'audio' && t.vocal) insertVocalChain (ctx, strip, nodes);
+    if (t.kind === 'audio' && (t.vocal || hasAppVocalChain (t))) insertVocalChain (ctx, strip, nodes);
+    let fx: FxChain | null = null;
+    if (activeEffects (t).length) {
+      const into = ctx.createGain(), back = ctx.createGain();
+      nodes.push (into, back);
+      insertBeforeFader (strip, into, back);
+      fx = buildEffects (ctx, t, into, back, fxOk, song, nodes);
+    }
     const layers = layered ? t.rack!.layers.map (l => makeStrip (ctx, l, l.volume, l.pan, strip.input, offline, synths, nodes)) : [];
-    chains.set (t.id, { track: t, strip, layers, mute, send, noteStarts: [], drums: [] });
+    chains.set (t.id, { track: t, strip, layers, mute, send, noteStarts: [], drums: [], fx });
   }
+  // Vocoders talking with another track: its sound after the fader into their carrier input
+  for (const c of chains.values()) if (c.fx) connectSidechains (c.fx, id => chains.get (id)?.mute);
   return { bus, chains, nodes, offline, key: mixerKey (p), sources: [] };
 }
 
@@ -221,8 +249,8 @@ function insertVocalChain (ctx: BaseAudioContext, strip: Strip, nodes: AudioNode
   comp.threshold.value = -20; comp.ratio.value = 4; comp.knee.value = 6; comp.attack.value = 0.005; comp.release.value = 0.08;
   const makeup = ctx.createGain();
   makeup.gain.value = dbToGain (4);
-  strip.input.disconnect();
-  strip.input.connect (low).connect (mud).connect (presence).connect (air).connect (comp).connect (makeup).connect (strip.vol);
+  low.connect (mud).connect (presence).connect (air).connect (comp).connect (makeup);
+  insertBeforeFader (strip, low, makeup);
   nodes.push (low, mud, presence, air, comp, makeup);
 }
 
@@ -557,6 +585,7 @@ export class Player {
   private master: AudioWorkletNode | null = null;
   private fallback: AudioNode | null = null;
   private synthsOk = false;
+  private fxOk = false;
   private mixer: Mixer | null = null;
   private mono: MonoState = new Map();
   private timer: number | null = null;
@@ -597,8 +626,10 @@ export class Player {
     this.analyser.fftSize = 8192;
     this.analyser.smoothingTimeConstant = 0.6;
     this.analyser.connect (ctx.destination);
-    const [masterOk, synthOk] = await Promise.all ([loadWorklet (ctx, workletUrl, workletReady), loadWorklet (ctx, synthWorkletUrl, synthReady)]);
+    const [masterOk, synthOk, fxOk] = await Promise.all ([loadWorklet (ctx, workletUrl, workletReady), loadWorklet (ctx, synthWorkletUrl, synthReady),
+                                                          loadWorklet (ctx, fxWorkletUrl, fxReady)]);
     this.synthsOk = synthOk;
+    this.fxOk = fxOk;
     if (masterOk) {
       this.master = new AudioWorkletNode (ctx, 'imp-master', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
       this.master.port.onmessage = (e) => this.onMeter?.(e.data as MeterReading);
@@ -623,12 +654,23 @@ export class Player {
 
   get beatsPerSecond() { return this.project.bpm / 60; }
 
+  /** Where the song is, for the LFO effects (they follow the beat while playing). */
+  private songClock(): SongClock {
+    const loop = this.loop;
+    return { playing: this.playing, time: this.startTime, beat: this.startBeat, bpm: this.project.bpm,
+             loop: loop && loop.to > loop.from ? { from: loop.from, to: loop.to } : null };
+  }
+
+  private sendSong (reset = false) {
+    for (const c of this.mixer?.chains.values() ?? []) if (c.fx) sendSong (c.fx, this.songClock(), reset);
+  }
+
   /** The mixer for the project as it is now (made again when tracks or sounds changed). */
   private ensureMixer(): Mixer | null {
     if (!this.ctx) return null;
     if (this.mixer && this.mixer.key === mixerKey (this.project)) return this.mixer;
     if (this.mixer) this.dropMixer (this.mixer);
-    this.mixer = buildMixer (this.ctx, this.project, this.masterInput, false, this.synthsOk);
+    this.mixer = buildMixer (this.ctx, this.project, this.masterInput, false, this.synthsOk, this.fxOk, this.songClock());
     this.modulatedUntil = this.ctx.currentTime;
     if (this.playing) {
       // Made again while playing (a track added, a sound changed): the audio clips already scheduled went
@@ -685,6 +727,7 @@ export class Player {
     this.modulatedUntil = this.startTime;
     this.playing = true;
     this.sendMaster ({ reset: true, playing: true });
+    this.sendSong (true);
     this.schedule();
     this.timer = window.setInterval (() => this.schedule(), 25);
   }
@@ -697,6 +740,7 @@ export class Player {
     if (this.playing) this.master?.port.postMessage ({ playing: false });
     if (this.playing) this.session.reset();
     this.playing = false;
+    this.sendSong();
     if (rewind) this.startBeat = 0;
   }
 
@@ -719,6 +763,7 @@ export class Player {
       const c = this.mixer.chains.get (t.id);
       if (!c) continue;
       c.track = t;
+      if (c.fx) { rebindEffects (c.fx, t); updateEffects (this.ctx, c.fx, now); sendSong (c.fx, this.songClock()); }
       const modulated = new Set ((t.links ?? []).map (l => l.target));
       const set = (param: AudioParam, target: string, v: number) => { if (!modulated.has (target)) param.setTargetAtTime (v, now, 0.02); };
       c.mute.gain.setTargetAtTime (t.muted ? 0 : 1, now, 0.02);
@@ -876,7 +921,8 @@ export async function renderMix (p: Project, sampleRate = 44100): Promise<Render
   const ctx = new OfflineAudioContext (2, Math.ceil (seconds * sampleRate), sampleRate);
   const needsSynth = p.tracks.some (t => soundsOf (t).some (s => s.synth));
   const synthsOk = needsSynth ? await loadWorklet (ctx, synthWorkletUrl, synthReady) : false;
-  const mixer = buildMixer (ctx, p, ctx.destination, true, synthsOk);
+  const fxOk = p.tracks.some (needsFxWorklet) ? await loadWorklet (ctx, fxWorkletUrl, fxReady) : false;
+  const mixer = buildMixer (ctx, p, ctx.destination, true, synthsOk, fxOk, { playing: true, time: 0, beat: 0, bpm: p.bpm, loop: null });
   const mono: MonoState = new Map();
   const spb = 60 / p.bpm;
   for (const e of eventsBetween (p, 0, beats)) {

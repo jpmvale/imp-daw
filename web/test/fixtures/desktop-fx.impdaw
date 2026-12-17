@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<EDIT appVersion="Unknown" projectID="0/2412786" creationTime="1797515084935"
+      lastSignificantChange="1a2843f8571" modifiedBy="root">
+  <TRANSPORT endToEnd="1"/>
+  <PITCHSEQUENCE>
+    <PITCH startBeat="0.0" pitch="60"/>
+  </PITCHSEQUENCE>
+  <TEMPOSEQUENCE>
+    <TEMPO startBeat="0.0" bpm="120.0" curve="1.0"/>
+    <TIMESIG numerator="4" denominator="4" startBeat="0.0"/>
+  </TEMPOSEQUENCE>
+  <VIDEO/>
+  <CLICKTRACK level="0.6000000238418579" emphasiseBars="1"/>
+  <MASTERVOLUME>
+    <PLUGIN type="volume" volume="0.740818202495575" id="1001" enabled="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+  </MASTERVOLUME>
+  <RACKS/>
+  <MASTERPLUGINS>
+    <PLUGIN type="impLimiter" id="1010" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="level" id="1011" enabled="1" remapOnTempoChange="1"/>
+    <PLUGIN type="impLoudness" id="1012" enabled="1" remapOnTempoChange="1"/>
+  </MASTERPLUGINS>
+  <INPUTDEVICES/>
+  <TRACKCOMPS/>
+  <ARRANGERTRACK name="Arranger" id="1006"/>
+  <CHORDTRACK name="Chord" id="1008"/>
+  <MARKERTRACK id="1002" name="Marker"/>
+  <TEMPOTRACK name="Global" id="1007">
+    <MODIFIERS/>
+  </TEMPOTRACK>
+  <MASTERTRACK name="Master" id="1009">
+    <MODIFIERS/>
+  </MASTERTRACK>
+  <TRACK id="1026" name="Voz" impKind="audio" colour="ffff7a59">
+    <MODIFIERS/>
+    <OUTPUTDEVICES>
+      <DEVICE name="(default audio output)"/>
+    </OUTPUTDEVICES>
+    <CLIPSLOTS>
+      <CLIPSLOT id="1027"/>
+      <CLIPSLOT id="1028"/>
+      <CLIPSLOT id="1029"/>
+      <CLIPSLOT id="1030"/>
+      <CLIPSLOT id="1031"/>
+      <CLIPSLOT id="1032"/>
+      <CLIPSLOT id="1033"/>
+      <CLIPSLOT id="1034"/>
+    </CLIPSLOTS>
+    <PLUGIN type="4bandEq" id="1049" enabled="1" remapOnTempoChange="1" loFreq="80.0"
+            midFreq1="400.0" midFreq2="2500.0" hiFreq="10000.0" midQ1="1.0"
+            midQ2="1.0">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="impMultiband" id="1050" enabled="1" remapOnTempoChange="1"
+            depth="0.800000011920929" lowSplit="90.0">
+      <MODIFIERASSIGNMENTS/>
+      <AUTOMATIONCURVE paramID="depth">
+        <POINT t="0.0" v="0.2000000029802322" c="0.0"/>
+        <POINT t="4.0" v="0.8999999761581421" c="0.0"/>
+      </AUTOMATIONCURVE>
+    </PLUGIN>
+    <PLUGIN type="impTransient" id="1051" enabled="0" remapOnTempoChange="1"
+            attack="0.6000000238418579">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="impLoFi" id="1052" enabled="1" remapOnTempoChange="1" bits="10.0"
+            crackle="0.4000000059604645">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="impVocoder" id="1053" enabled="1" remapOnTempoChange="1"
+            formant="-0.300000011920929" sidechainSourceID="1037" carrier="0.0">
+      <MODIFIERASSIGNMENTS/>
+      <SIDECHAINCONNECTIONS>
+        <SIDECHAINCONNECTION srcChan="0" dstChan="0"/>
+        <SIDECHAINCONNECTION srcChan="1" dstChan="1"/>
+        <SIDECHAINCONNECTION srcChan="2" dstChan="2"/>
+        <SIDECHAINCONNECTION srcChan="3" dstChan="2"/>
+      </SIDECHAINCONNECTIONS>
+    </PLUGIN>
+    <PLUGIN type="impUtility" id="1054" enabled="1" remapOnTempoChange="1"
+            width="0.0" gain="2.5">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="volume" id="1035" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="level" id="1036" enabled="1"/>
+  </TRACK>
+  <TRACK id="1037" name="Synth" impKind="instrument" colour="ff4fc3f7">
+    <MODIFIERS/>
+    <OUTPUTDEVICES>
+      <DEVICE name="(default audio output)"/>
+    </OUTPUTDEVICES>
+    <CLIPSLOTS>
+      <CLIPSLOT id="1038"/>
+      <CLIPSLOT id="1039"/>
+      <CLIPSLOT id="1040"/>
+      <CLIPSLOT id="1041"/>
+      <CLIPSLOT id="1042"/>
+      <CLIPSLOT id="1043"/>
+      <CLIPSLOT id="1044"/>
+      <CLIPSLOT id="1045"/>
+    </CLIPSLOTS>
+    <PLUGIN type="impArp" id="1055" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="4osc" id="1048" enabled="1" remapOnTempoChange="1" waveShape1="3"
+            voices1="1" tune1="0.0" fineTune1="0.0" level1="0.0" detune1="0.0"
+            spread1="0.0" pan1="0.0" pulseWidth1="0.5" waveShape2="3" voices2="1"
+            tune2="0.0" fineTune2="12.0" level2="-3.0" detune2="0.0" spread2="0.0"
+            pan2="0.0" pulseWidth2="0.5" waveShape3="1" voices3="1" tune3="-12.0"
+            fineTune3="0.0" level3="-8.0" detune3="0.0" spread3="0.0" pan3="0.0"
+            pulseWidth3="0.5" waveShape4="0" voices4="1" tune4="0.0" fineTune4="0.0"
+            level4="0.0" detune4="0.0" spread4="0.0" pan4="0.0" pulseWidth4="0.5"
+            voiceMode="2" filterType="1" distortionOn="0" reverbOn="1" delayOn="0"
+            chorusOn="0" ampAttack="0.3499999940395355" ampDecay="0.300000011920929"
+            ampSustain="90.0" ampRelease="1.200000047683716" filterFreq="88.0"
+            filterResonance="15.0" filterAmount="0.0" masterLevel="-10.0"
+            impPreset="Pad suave" reverbMix="0.300000011920929" reverbSize="0.699999988079071">
+      <MODIFIERASSIGNMENTS/>
+      <MODMATRIX/>
+    </PLUGIN>
+    <PLUGIN type="impAutoFilter" id="1056" enabled="1" remapOnTempoChange="1"
+            rate="6.0" shape="1.0" cutoff="1500.0">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="impAutoPan" id="1057" enabled="1" remapOnTempoChange="1"
+            mode="1.0">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="impConvolution" id="1058" enabled="1" remapOnTempoChange="1"
+            room="4" mix="0.4000000059604645">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="impConvolution" id="1059" enabled="1" remapOnTempoChange="1"
+            irFile="/tmp/imp-fase6/sala real.wav" room="-1" predelay="0.0">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="volume" id="1046" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="level" id="1047" enabled="1"/>
+    <MIDICLIP name="MIDI" start="0.0" length="2.0" offset="0.0" id="1060" sync="0"
+              currentTake="0" speed="1.0" colour="ff00b0ff">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="57" b="0.0" l="4.0" v="100" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+  </TRACK>
+  <SCENES>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+  </SCENES>
+</EDIT>

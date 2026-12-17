@@ -346,7 +346,7 @@ juce::StringArray AutoFilterPlugin::getTypeNames()
 AutoFilterPlugin::AutoFilterPlugin (te::PluginCreationInfo info) : te::Plugin (info)
 {
     auto um = getUndoManager();
-    typeValue.referTo (state, "type", um, 0.0f);
+    typeValue.referTo (state, "filterType", um, 0.0f);   // not "type": that is the plugin's own type
     cutoffValue.referTo (state, "cutoff", um, 800.0f);
     resonanceValue.referTo (state, "resonance", um, 0.35f);
     depthValue.referTo (state, "depth", um, 0.5f);

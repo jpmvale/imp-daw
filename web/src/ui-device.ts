@@ -80,7 +80,7 @@ export function makeRack (t: Track, kind: 'layers' | 'split'): Rack {
 
 const gainDb = (g: number) => (g > 0 ? 20 * Math.log10 (g) : -100);
 
-function slider (label: string, n: number, text: string, onInput: (n: number) => string, opts: { modulated?: boolean; title?: string } = {}) {
+export function slider (label: string, n: number, text: string, onInput: (n: number) => string, opts: { modulated?: boolean; title?: string } = {}) {
   const input = el ('input', { type: 'range', min: 0, max: 1, step: 0.001 }) as HTMLInputElement;
   input.value = String (n);
   const value = el ('span', { class: 'value', text });
