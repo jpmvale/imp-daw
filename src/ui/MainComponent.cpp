@@ -237,21 +237,22 @@ void MainComponent::offerCrashReport()
     auto reports = CrashReports::pending();
     if (reports.isEmpty())
         return;
-    // One question, about the last crash; the older ones count as answered
+    // Only the last crash is shown; the older ones go with it to "vistos"
     for (int i = 0; i < reports.size() - 1; ++i)
-        CrashReports::markAnswered (reports[i]);
-    auto file = reports.getLast();
-    if (! CrashReports::shouldAsk())
-    {
-        CrashReports::markAnswered (file);
+        CrashReports::markSeen (reports[i]);
+    const auto text = reports.getLast().loadFileAsString();
+    const auto file = CrashReports::markSeen (reports.getLast());
+    if (! CrashReports::shouldShow() || file == juce::File())
         return;
-    }
-    const auto text = file.loadFileAsString();
     auto w = std::make_shared<juce::AlertWindow> ("O Imp fechou de repente"_t,
-        "Da última vez o Imp fechou sem querer. O relatório abaixo diz onde isso aconteceu no código: "
-        "a versão, o sistema e a pilha, sem suas músicas nem seus arquivos.\n\n"
-        "Mandar o relatório ajuda a corrigir. O GitHub abre no navegador com o texto pronto, para você ler antes de enviar."_t,
+        "Da última vez o Imp fechou sem querer e guardou um relatório no seu computador. Ele diz onde isso aconteceu "
+        "no código: a versão, o sistema e a pilha, sem suas músicas nem seus arquivos.\n\n"
+        "Nada foi enviado. Se quiser ajudar a corrigir, mande o arquivo para quem cuida do Imp, por onde preferir."_t,
         juce::MessageBoxIconType::WarningIcon, this);
+    auto where = std::make_shared<juce::Label> (juce::String(), "Arquivo:"_t + " " + file.getFullPathName());
+    where->setFont (juce::FontOptions (13.0f));
+    where->setMinimumHorizontalScale (1.0f);   // long paths wrap instead of shrinking
+    where->setSize (560, 40);
     auto editor = std::make_shared<juce::TextEditor>();
     editor->setMultiLine (true, false);
     editor->setReadOnly (true);
@@ -259,26 +260,23 @@ void MainComponent::offerCrashReport()
     editor->setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain));
     editor->setText (text, false);
     editor->setSize (560, 200);
-    auto dontAsk = std::make_shared<juce::ToggleButton> ("Não perguntar de novo"_t);
-    dontAsk->setName ({});   // the alert would show the name as a title above it
-    dontAsk->setSize (560, 24);
+    auto dontShow = std::make_shared<juce::ToggleButton> ("Não mostrar de novo"_t);
+    dontShow->setName ({});   // the alert would show the name as a title above it
+    dontShow->setSize (560, 24);
+    w->addCustomComponent (where.get());
     w->addCustomComponent (editor.get());
-    w->addCustomComponent (dontAsk.get());
-    w->addButton ("Enviar pelo GitHub"_t, 1, juce::KeyPress (juce::KeyPress::returnKey));
-    w->addButton ("Não enviar"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    w->enterModalState (true, juce::ModalCallbackFunction::create ([w, editor, dontAsk, file, text] (int r)
+    w->addCustomComponent (dontShow.get());
+    w->addButton ("Mostrar o arquivo"_t, 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Copiar o texto"_t, 2);
+    w->addButton ("Fechar"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([w, where, editor, dontShow, file, text] (int r)
     {
         if (r == 1)
-        {
-            bool cut = false;
-            auto url = CrashReports::issueUrl (text, cut);
-            if (cut)
-                juce::SystemClipboard::copyTextToClipboard (text);
-            url.launchInDefaultBrowser();
-        }
-        if (dontAsk->getToggleState())
-            CrashReports::setShouldAsk (false);
-        CrashReports::markAnswered (file);
+            file.revealToUser();
+        else if (r == 2)
+            juce::SystemClipboard::copyTextToClipboard (text);
+        if (dontShow->getToggleState())
+            CrashReports::setShouldShow (false);
     }));
 }
 
@@ -1006,8 +1004,14 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
                   "clique duplo num slot vazio cria um clipe, arrastar move (Alt copia) e o botão da cena toca a linha inteira."_t);
         });
         item ("Procurar atualizações..."_t, {}, [this] { checkForUpdates (true); });
-        m.addItem ("Perguntar se envia o relatório depois de um travamento"_t, true, CrashReports::shouldAsk(),
-                   [] { CrashReports::setShouldAsk (! CrashReports::shouldAsk()); });
+        m.addItem ("Mostrar o relatório depois de um travamento"_t, true, CrashReports::shouldShow(),
+                   [] { CrashReports::setShouldShow (! CrashReports::shouldShow()); });
+        item ("Abrir a pasta dos relatórios de travamento"_t, {}, []
+        {
+            auto folder = CrashReports::getFolder();
+            folder.createDirectory();
+            folder.startAsProcess();
+        });
         item ("Sobre o Imp"_t, {}, []
         {
             juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Imp",

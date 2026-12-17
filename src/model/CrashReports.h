@@ -1,10 +1,10 @@
 #pragma once
 #include <JuceHeader.h>
 
-/** Crash reports the user chooses to send. When the Imp crashes, a text file with the version,
-    the system and where in the code it happened is written to <appdata>/Imp/Travamentos. At the
-    next start the Imp shows it and asks; nothing leaves the computer unless the person sends it
-    (a GitHub issue opened in the browser, already filled in, that they can read and change). */
+/** Crash reports, kept on the computer. When the Imp crashes, a text file with the version, the
+    system and where in the code it happened is written to <appdata>/Imp/Travamentos. At the next
+    start the Imp shows it and where it is; nothing is sent anywhere: the person sends the file
+    themselves, wherever they like, if they want to. */
 namespace imp::CrashReports
 {
     /** Where the reports live (tests use a temp folder). */
@@ -19,16 +19,13 @@ namespace imp::CrashReports
     /** Writes a report now (what the crash handler does). Returns the file. */
     juce::File write (const juce::String& version, const juce::String& stack);
 
-    /** Reports not answered yet, oldest first. */
+    /** Reports not shown yet, oldest first. */
     juce::Array<juce::File> pending();
-    /** The person answered (sent or not): it won't be asked again. */
-    void markAnswered (const juce::File&);
+    /** Shown to the person: moved to the "vistos" folder (the last 10 are kept there, in case
+        they want to send one later). Returns where it is now, or {} if it couldn't be kept. */
+    juce::File markSeen (const juce::File&);
 
-    /** The GitHub page for a new issue with the report. `cut` is set when the report was too
-        long for a link and only its start went in (the whole text goes to the clipboard). */
-    juce::URL issueUrl (const juce::String& report, bool& cut);
-
-    /** "Não perguntar de novo": no question after a crash (the reports are still written). */
-    bool shouldAsk();
-    void setShouldAsk (bool);
+    /** "Não mostrar de novo": nothing shown after a crash (the reports are still written). */
+    bool shouldShow();
+    void setShouldShow (bool);
 }

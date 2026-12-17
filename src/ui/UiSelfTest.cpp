@@ -1231,7 +1231,7 @@ void UiSelfTest::build()
         Updater::setSettingsFile ({});
     } });
 
-    // After a crash: the report and the question (nothing is sent here)
+    // After a crash: the report and where it is (nothing is sent)
     steps.push_back ({ "travamento", [this, windowSnapshot]
     {
         auto crashes = folder.getChildFile ("travamentos");
@@ -1240,34 +1240,46 @@ void UiSelfTest::build()
         CrashReports::write ("9.9.9", "0: imp::FuncaoQueTravou + 0x10");
         main.offerCrashReport();
         auto* alert = dynamic_cast<juce::AlertWindow*> (juce::Component::getCurrentlyModalComponent());
-        check (alert != nullptr, "pergunta se envia o relatorio");
+        check (alert != nullptr, "mostra o relatorio");
         if (alert == nullptr) return;
         juce::TextEditor* report = nullptr;
-        juce::ToggleButton* dontAsk = nullptr;
+        juce::ToggleButton* dontShow = nullptr;
+        juce::Label* where = nullptr;
         for (auto* c : alert->getChildren())
         {
             if (auto* e = dynamic_cast<juce::TextEditor*> (c)) report = e;
-            if (auto* t = dynamic_cast<juce::ToggleButton*> (c)) dontAsk = t;
+            if (auto* t = dynamic_cast<juce::ToggleButton*> (c)) dontShow = t;
+            if (auto* l = dynamic_cast<juce::Label*> (c)) where = l;
         }
-        check (report != nullptr && report->getText().contains ("imp::FuncaoQueTravou") && report->getText().startsWith ("Imp 9.9.9"), "mostra o relatorio antes");
+        auto seen = crashes.getChildFile ("vistos").findChildFiles (juce::File::findFiles, false, "travamento-*.txt");
+        check (CrashReports::pending().isEmpty() && seen.size() == 1, "o relatorio fica guardado em vistos");
+        check (report != nullptr && report->getText().contains ("imp::FuncaoQueTravou") && report->getText().startsWith ("Imp 9.9.9"), "mostra o texto do relatorio");
+        check (seen.size() == 1 && where != nullptr && where->getText().endsWith (seen[0].getFullPathName()),
+               "diz onde o arquivo esta: " + (where != nullptr ? where->getText() : juce::String()));
+        for (auto* c : alert->getChildren())
+            if (auto* b = dynamic_cast<juce::TextButton*> (c))
+                check (! b->getButtonText().containsIgnoreCase ("GitHub") && ! b->getButtonText().containsIgnoreCase ("Enviar"), "nenhum botao envia: " + b->getButtonText());
         windowSnapshot (alert, "32-travamento");
         if (! Language::isSource())
         {
             juce::StringArray texts, portuguese;
             collectTexts (*alert, texts, report);
+            texts.add (alert->getName());
             for (auto& t : texts)
                 if (looksPortuguese (t)) portuguese.add (t.substring (0, 60));
             check (portuguese.isEmpty(), "travamento em " + Language::getCurrent() + ": " + portuguese.joinIntoString (" | "));
         }
-        if (dontAsk != nullptr)
-            dontAsk->setToggleState (true, juce::dontSendNotification);
-        alert->exitModalState (0);   // Não enviar
-        waitBeforeNextStep ([crashes] { return CrashReports::pending().isEmpty(); }, 30);
+        if (dontShow != nullptr)
+            dontShow->setToggleState (true, juce::dontSendNotification);
+        juce::SystemClipboard::copyTextToClipboard ({});
+        alert->exitModalState (2);   // Copiar o texto
+        waitBeforeNextStep ([] { return juce::Component::getCurrentlyModalComponent() == nullptr; }, 30);
     } });
-    steps.push_back ({ "travamento: respondido", [this]
+    steps.push_back ({ "travamento: copiado", [this]
     {
-        check (CrashReports::pending().isEmpty() && ! CrashReports::shouldAsk(), "Nao enviar: nada sai e nao pergunta de novo");
-        CrashReports::setShouldAsk (true);
+        check (juce::SystemClipboard::getTextFromClipboard().contains ("imp::FuncaoQueTravou"), "Copiar o texto: o relatorio vai para a area de transferencia");
+        check (! CrashReports::shouldShow(), "Nao mostrar de novo");
+        CrashReports::setShouldShow (true);
         CrashReports::setFolder ({});
     } });
 

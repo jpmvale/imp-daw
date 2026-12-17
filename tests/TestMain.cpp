@@ -9346,29 +9346,23 @@ namespace
         auto text = C::makeReport ("0.3.0", "0: " + home + "/imp/Imp + 0x10\n1: main", juce::Time (2026, 11, 17, 12, 0, 0));
         check (text.startsWith ("Imp 0.3.0\n") && text.contains ("OS: ") && text.contains ("Stack:\n0: ~/imp/Imp") && ! text.contains (home),
                "relatorio sem a pasta da pessoa");
-        check (C::pending().isEmpty() && C::shouldAsk(), "nada pendente no comeco");
+        check (C::pending().isEmpty() && C::shouldShow(), "nada pendente no comeco");
         auto first = C::write ("0.3.0", "pilha 1");
         auto second = C::write ("0.3.0", "pilha 2");
         check (C::pending().size() == 2 && first != second && C::pending()[1] == second, "dois relatorios, em ordem");
-        C::markAnswered (first);
-        check (C::pending().size() == 1 && folder.getChildFile ("respondidos").getNumberOfChildFiles (juce::File::findFiles) == 1, "respondido sai da lista");
-
-        bool cut = true;
-        auto url = C::issueUrl (second.loadFileAsString(), cut);
-        const auto body = url.getParameterValues()[url.getParameterNames().indexOf ("body")];
-        const auto title = url.getParameterValues()[url.getParameterNames().indexOf ("title")];
-        check (! cut && url.toString (false) == "https://github.com/jpmvale/imp-daw/issues/new" && body.contains ("pilha 2")
-               && title.startsWith ("Travamento: Imp 0.3.0"), "issue no GitHub com o relatorio: " + title);
-        juce::String big;
-        for (int i = 0; i < 3000; ++i)
-            big << i << ": imp::Funcao" << i << " + 0x1234\n";
-        auto bigUrl = C::issueUrl (C::makeReport ("0.3.0", big), cut);
-        const auto bigBody = bigUrl.getParameterValues()[bigUrl.getParameterNames().indexOf ("body")];
-        check (cut && bigUrl.toString (true).length() <= 7500 && bigBody.contains ("0: imp::Funcao0 ") && ! bigBody.contains ("2999:"),
-               "relatorio longo: vai o comeco da pilha");
-        C::setShouldAsk (false);
-        check (! C::shouldAsk(), "nao perguntar de novo");
-        C::setShouldAsk (true);
+        auto seen = C::markSeen (first);
+        check (C::pending().size() == 1 && seen.getParentDirectory() == folder.getChildFile ("vistos")
+               && seen.loadFileAsString().contains ("pilha 1") && ! first.exists(), "visto sai da lista e fica guardado: " + seen.getFullPathName());
+        // Only the last 10 stay
+        for (int i = 0; i < 12; ++i)
+            C::markSeen (C::write ("0.3.0", "pilha " + juce::String (i + 10)));
+        auto last = C::markSeen (second);
+        auto kept = folder.getChildFile ("vistos").findChildFiles (juce::File::findFiles, false, "travamento-*.txt");
+        check (kept.size() == 10 && ! seen.exists(), "guarda os 10 ultimos: " + juce::String (kept.size()));
+        check (C::pending().isEmpty() && last == juce::File() && ! second.exists(), "mais velho que os 10 guardados: nao fica");
+        C::setShouldShow (false);
+        check (! C::shouldShow(), "nao mostrar de novo");
+        C::setShouldShow (true);
 
         // A real crash, in another process
         auto crashFolder = tmp.getChildFile ("travamento-real");

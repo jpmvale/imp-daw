@@ -88,7 +88,7 @@
 
 ### Atualizações e travamentos
 - **Atualizar sem sair do app**: ao abrir, o Imp vê se saiu uma versão nova (no máximo uma vez por dia) e mostra as novidades. **Atualizar e reabrir** baixa a versão do seu sistema, confere se o arquivo é o publicado (SHA-256), troca o Imp e abre de novo com a sua música. Também em **Ajuda > Procurar atualizações**, com **Pular esta versão** e a opção de não procurar ao abrir.
-- **Relatório de travamento, só se você quiser**: se o Imp fechar de repente, na abertura seguinte (depois de recuperar o trabalho) ele mostra o relatório, com a versão, o sistema e onde aconteceu no código, sem suas músicas nem seus arquivos, e pergunta se quer mandar. Enviar abre o GitHub no navegador com o texto pronto para você ler antes.
+- **Relatório de travamento, guardado no seu computador**: se o Imp fechar de repente, ele guarda um relatório com a versão, o sistema e onde aconteceu no código, sem suas músicas nem seus arquivos. Na abertura seguinte (depois de recuperar o trabalho) mostra o relatório e onde ele está, com **Mostrar o arquivo** e **Copiar o texto**. Nada é enviado sozinho: você manda o arquivo por onde quiser. **Ajuda > Abrir a pasta dos relatórios de travamento** mostra os últimos.
 
 ### Imp LITE (navegador)
 - No **Imp LITE** os sons do kit também tocam inteiros e os chimbais se cortam, como no app.

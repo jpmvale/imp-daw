@@ -222,7 +222,7 @@ What you write goes to Anthropic along with what the assistant reads from the pr
 
 **Clicks and dropouts**: the **CPU** button shows the heaviest plugins. Freeze tracks (right-click the name) or turn on **power saving mode** in the CPU button.
 
-**The Imp closed**: next time it opens it offers to recover your work (it keeps a copy every minute). Then it shows the crash report and asks whether you want to send it: GitHub opens in the browser with the text ready, and nothing leaves your computer unless you send it. **Help > Ask whether to send the report after a crash** turns the question on or off.
+**The Imp closed**: next time it opens it offers to recover your work (it keeps a copy every minute). Then it shows the crash report (the version, the system and where in the code it happened, without your songs or your files) and where it was saved. Nothing is sent: if you want to help fix it, send the file any way you like (**Show the file** opens its folder, **Copy the text** copies the report). **Help > Show the report after a crash** turns this on or off, and **Help > Open the crash reports folder** shows the latest ones.
 
 **New version**: when it opens, the Imp checks whether a new version is out (once a day at most) and shows what changed. **Update and reopen** downloads, checks and replaces the Imp, and opens it again with your song. **Help > Check for updates** checks right away; the **Check for a new version when Imp opens** box turns the automatic check off.
 

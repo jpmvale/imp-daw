@@ -1,7 +1,5 @@
 #include "CrashReports.h"
 #include "SandboxOS.h"
-#include "Updater.h"
-#include "model/Language.h"
 
 namespace imp::CrashReports
 {
@@ -13,7 +11,7 @@ namespace
         return f;
     }
 
-    juce::File settingsFile()   { return getFolder().getChildFile ("perguntar.txt"); }
+    juce::File settingsFile()   { return getFolder().getChildFile ("mostrar.txt"); }
 
     // Ready before a crash: the handler should do as little as it can
     juce::String& installedVersion()
@@ -90,47 +88,26 @@ juce::Array<juce::File> pending()
     return files;
 }
 
-void markAnswered (const juce::File& f)
+juce::File markSeen (const juce::File& f)
 {
     // Kept for a while (the person may want to send it later), the last 10
-    auto answered = getFolder().getChildFile ("respondidos");
-    answered.createDirectory();
-    if (! f.moveFileTo (answered.getChildFile (f.getFileName()).getNonexistentSibling()))
+    auto seen = getFolder().getChildFile ("vistos");
+    seen.createDirectory();
+    auto target = seen.getChildFile (f.getFileName());
+    while (target.exists())
+        target = target.getSiblingFile (target.getFileNameWithoutExtension() + "z.txt");
+    if (! f.moveFileTo (target))
+    {
         f.deleteFile();
-    auto old = answered.findChildFiles (juce::File::findFiles, false, "travamento-*.txt");
+        target = juce::File();
+    }
+    auto old = seen.findChildFiles (juce::File::findFiles, false, "travamento-*.txt");
     std::sort (old.begin(), old.end(), [] (const juce::File& a, const juce::File& b) { return a.getFileName() > b.getFileName(); });
     for (int i = 10; i < old.size(); ++i)
         old.getReference (i).deleteFile();
+    return target.existsAsFile() ? target : juce::File();
 }
 
-juce::URL issueUrl (const juce::String& report, bool& cut)
-{
-    const auto version = report.upToFirstOccurrenceOf ("\n", false, false).fromFirstOccurrenceOf ("Imp ", false, false);
-    const auto os = report.fromFirstOccurrenceOf ("OS: ", false, false).upToFirstOccurrenceOf ("\n", false, false);
-    const auto title = "Travamento: Imp " + version + " (" + os + ")";
-    const auto base = juce::URL ("https://github.com/" + Updater::repository() + "/issues/new");
-    auto make = [&] (const juce::String& text, bool wasCut)
-    {
-        juce::String body;
-        body << "O que eu estava fazendo quando o Imp fechou:"_t << "\n\n\n"
-             << "```\n" << text.trim() << "\n```\n";
-        if (wasCut)
-            body << "\n" << "(O relatório era longo demais para o link: o texto inteiro foi copiado, cole aqui embaixo.)"_t << "\n";
-        return base.withParameter ("title", title).withParameter ("body", body);
-    };
-    cut = false;
-    auto url = make (report, false);
-    // Browsers and GitHub take links of about 8000 characters: the top of the stack matters most
-    auto lines = juce::StringArray::fromLines (report);
-    while (url.toString (true).length() > 7500 && lines.size() > 8)
-    {
-        lines.removeRange (lines.size() - std::max (1, lines.size() / 8), lines.size());
-        cut = true;
-        url = make (lines.joinIntoString ("\n") + "\n...", true);
-    }
-    return url;
-}
-
-bool shouldAsk()            { return settingsFile().loadFileAsString().trim() != "0"; }
-void setShouldAsk (bool a)  { getFolder().createDirectory(); settingsFile().replaceWithText (a ? "1" : "0"); }
+bool shouldShow()            { return settingsFile().loadFileAsString().trim() != "0"; }
+void setShouldShow (bool a)  { getFolder().createDirectory(); settingsFile().replaceWithText (a ? "1" : "0"); }
 }

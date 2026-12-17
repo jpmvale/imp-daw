@@ -222,7 +222,7 @@ O que você escreve vai para a Anthropic junto com o que o assistente lê do pro
 
 **Estalos e falhas**: o botão **CPU** mostra os plugins mais pesados. Congele faixas (botão direito no nome) ou ligue o **modo econômico** no botão CPU.
 
-**O Imp fechou**: na próxima abertura ele oferece recuperar o trabalho (ele guarda uma cópia a cada minuto). Depois mostra o relatório do travamento e pergunta se você quer mandar: o GitHub abre no navegador com o texto pronto, e nada sai do computador sem você enviar. **Ajuda > Perguntar se envia o relatório depois de um travamento** liga ou desliga a pergunta.
+**O Imp fechou**: na próxima abertura ele oferece recuperar o trabalho (ele guarda uma cópia a cada minuto). Depois mostra o relatório do travamento (a versão, o sistema e onde aconteceu no código, sem suas músicas nem seus arquivos) e onde ele ficou guardado. Nada é enviado: se quiser ajudar a corrigir, mande o arquivo por onde preferir (**Mostrar o arquivo** abre a pasta, **Copiar o texto** copia o relatório). **Ajuda > Mostrar o relatório depois de um travamento** liga ou desliga o aviso, e **Ajuda > Abrir a pasta dos relatórios de travamento** mostra os últimos.
 
 **Versão nova**: ao abrir, o Imp vê se saiu uma versão nova (no máximo uma vez por dia) e mostra as novidades. **Atualizar e reabrir** baixa, confere e troca o Imp, e abre de novo com a sua música. **Ajuda > Procurar atualizações** procura na hora; a caixa **Procurar versão nova ao abrir o Imp** desliga a busca automática.
 
