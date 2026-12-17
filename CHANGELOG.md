@@ -1,6 +1,6 @@
 # Novidades do Imp
 
-## Próxima versão
+## v0.3.0
 
 ### Bateria
 - **Os sons do kit tocam inteiros**: antes cada som parava no fim do passo (o chimbal aberto nunca abria e bumbos longos eram cortados). Agora cada pad toca até o fim, como numa bateria eletrônica. Projetos antigos já abrem assim.
@@ -85,6 +85,10 @@
 - **Um chat que mexe na sua música** (Ajuda > Assistente de produção, ou **Cmd/Ctrl + Shift + A**): peça "faça uma batida de hip-hop a 90 BPM", "escreva uma linha de baixo para os acordes", "coloque reverb no baixo e abaixe a bateria" ou "como faço sidechain?". O assistente lê o projeto (faixas, clipes, notas, padrões de bateria, efeitos, mixer) e faz as mudanças: cria faixas, escreve clipes MIDI, programa a bateria, muda andamento, volume e pan, põe efeitos, busca e coloca sons da biblioteca, e responde dúvidas com o manual.
 - Cada mudança aparece na conversa com ✓, e **tudo o que ele faz numa resposta se desfaz com um Cmd/Ctrl + Z**.
 - Usa o **Claude, da Anthropic, com a sua chave da API**: cada pedido é cobrado na sua conta da Anthropic. A chave fica salva só no computador (ou vem da variável ANTHROPIC_API_KEY). Só o que você escreve e o que o assistente lê do projeto vai para a Anthropic; o áudio não é enviado. Sem chave, nada é enviado.
+
+### Atualizações e travamentos
+- **Atualizar sem sair do app**: ao abrir, o Imp vê se saiu uma versão nova (no máximo uma vez por dia) e mostra as novidades. **Atualizar e reabrir** baixa a versão do seu sistema, confere se o arquivo é o publicado (SHA-256), troca o Imp e abre de novo com a sua música. Também em **Ajuda > Procurar atualizações**, com **Pular esta versão** e a opção de não procurar ao abrir.
+- **Relatório de travamento, só se você quiser**: se o Imp fechar de repente, na abertura seguinte (depois de recuperar o trabalho) ele mostra o relatório, com a versão, o sistema e onde aconteceu no código, sem suas músicas nem seus arquivos, e pergunta se quer mandar. Enviar abre o GitHub no navegador com o texto pronto para você ler antes.
 
 ### Imp LITE (navegador)
 - No **Imp LITE** os sons do kit também tocam inteiros e os chimbais se cortam, como no app.

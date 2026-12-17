@@ -5,6 +5,9 @@
 #include "model/Language.h"
 #include "model/LimiterPlugin.h"
 #include "model/PluginSandbox.h"
+#include "model/PluginGuard.h"
+#include "model/CrashReports.h"
+#include "model/Updater.h"
 #include "ui/MainComponent.h"
 #include "ui/UiSelfTest.h"
 #include "ui/PluginWindow.h"
@@ -64,6 +67,13 @@ public:
     const juce::String getApplicationVersion() override { return ProjectInfo::versionString; }
     bool moreThanOneInstanceAllowed() override
     {
+        // Started by the Imp that just updated itself: it waits for that one to close, then
+        // takes over as the only Imp
+        if (imp::Updater::isRelaunch (getCommandLineParameters()))
+        {
+            imp::Updater::waitForPreviousInstance (getCommandLineParameters());
+            return false;
+        }
         // The plugin scanner and each isolated plugin run as another copy of Imp
         return getCommandLineParameters().contains ("PluginScan")
             || imp::PluginSandbox::isChildCommandLine (getCommandLineParameters());
@@ -81,6 +91,13 @@ public:
             return;
         }
         scanChild = false;
+
+        // A crash from now on leaves a report, offered at the next start (nothing is sent alone)
+        imp::CrashReports::install (getApplicationVersion());
+        // What the last update left behind (the old app, the download)
+        const bool updated = imp::Updater::isRelaunch (commandLine);
+        imp::Updater::cleanUp();
+        const auto arguments = imp::Updater::withoutRelaunchFlag (commandLine);
 
         // A plugin that crashed Imp while loading last time stays off from now on
         imp::PluginGuard::crashedAtStartup() = imp::PluginGuard::takeCrashedWhileLoading();
@@ -105,13 +122,20 @@ public:
 
         project = std::make_unique<Project> (*engine);
 
-        auto file = juce::File::getCurrentWorkingDirectory().getChildFile (commandLine.unquoted().trim());
-        if (commandLine.isNotEmpty() && file.existsAsFile() && project->load (file).wasOk())
+        auto file = juce::File::getCurrentWorkingDirectory().getChildFile (arguments.unquoted().trim());
+        if (arguments.isNotEmpty() && file.existsAsFile() && project->load (file).wasOk())
             {}
         else
             project->createNew (true);
 
         window = std::make_unique<MainWindow> (*engine, *project);
+
+        if (updated)
+            juce::MessageManager::callAsync ([version = getApplicationVersion()]
+            {
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Imp atualizado"_t,
+                                                        "Agora você está na versão "_t + version + ".");
+            });
 
         if (imp::UiSelfTest::isRequested())
             selfTest = std::make_unique<imp::UiSelfTest> (*window->main, imp::UiSelfTest::getRequestedFolder());

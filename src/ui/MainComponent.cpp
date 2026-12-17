@@ -1,4 +1,6 @@
 #include "ui/MainComponent.h"
+#include "model/CrashReports.h"
+#include "model/Updater.h"
 #include "ui/CpuMenu.h"
 #include "model/Surround.h"
 #include "model/AtmosExport.h"
@@ -92,12 +94,20 @@ MainComponent::MainComponent (te::Engine& e, Project& p) : engine (e), project (
                                    : "Os plugins "_t + names.joinIntoString (", ") + " fizeram o Imp fechar enquanto carregavam e foram desligados."_t)
                 + "\n\n" + "O resto do projeto abre normalmente. Para tentar de novo: Plugins > Plugins desligados."_t);
         }
-        if (! safe->offerRecovery() && ! safe->project.hasFile() && safe->shouldShowWelcomeOnStartup())
-            safe->showWelcome();
+        // After a crash: the song first (recovery), then the report
+        auto afterRecovery = [safe] { if (safe != nullptr) safe->offerCrashReport(); };
+        if (! safe->offerRecovery (afterRecovery))
+        {
+            if (! safe->project.hasFile() && safe->shouldShowWelcomeOnStartup())
+                safe->showWelcome();
+            afterRecovery();
+        }
+        if (juce::SystemStats::getEnvironmentVariable ("IMP_NO_UPDATE_CHECK", {}).isEmpty() && Updater::loadSettings().checkOnStart)
+            safe->checkForUpdates (false);
     });
 }
 
-bool MainComponent::offerRecovery()
+bool MainComponent::offerRecovery (std::function<void()> then)
 {
     auto copies = Project::findRecoveryCopies();
     copies.removeIf ([this] (const Project::RecoveryCopy& c) { return c.copy == project.getRecoveryFile(); });
@@ -117,8 +127,9 @@ bool MainComponent::offerRecovery()
     w->addButton ("Recuperar sem plugins"_t, 2);
     w->addButton ("Descartar"_t, 3);
     w->addButton ("Depois"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, rc, w] (int r)
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, rc, w, then] (int r)
     {
+        struct Then { std::function<void()> f; ~Then() { if (f) juce::MessageManager::callAsync (f); } } after { then };
         // Buttons: 1 Recuperar, 2 sem plugins, 3 Descartar, 0 Depois
         if (r == 1 || r == 2)
         {
@@ -141,6 +152,134 @@ bool MainComponent::offerRecovery()
         }
     }));
     return true;
+}
+
+//==============================================================================
+static juce::String appVersion()
+{
+    auto* app = juce::JUCEApplication::getInstance();
+    return app != nullptr ? app->getApplicationVersion() : juce::String (ProjectInfo::versionString);
+}
+
+void MainComponent::showUpdateWindow()
+{
+    if (updateWindow == nullptr)
+    {
+        updateWindow = std::make_unique<UpdateWindow> (appVersion());
+        auto& v = updateWindow->getView();
+        v.onClose = [this] { if (updateWindow != nullptr) updateWindow->setVisible (false); };
+        v.onRestart = [this] (const juce::File& app) { restartForUpdate (app); };
+        updateWindow->centreAroundComponent (this, updateWindow->getWidth(), updateWindow->getHeight());
+    }
+    updateWindow->setVisible (true);
+    updateWindow->toFront (true);
+}
+
+void MainComponent::checkForUpdates (bool manual)
+{
+    const auto version = appVersion();
+    if (manual)
+    {
+        showUpdateWindow();
+        if (updateWindow->getView().isBusy())
+            return;
+        updateWindow->getView().showChecking();
+    }
+    else if (updateWindow != nullptr && updateWindow->isVisible())
+    {
+        return;
+    }
+    updateCheck = std::make_unique<UpdateCheck> (version, [this, manual, version] (juce::Result r, const Updater::Release& release)
+    {
+        updateCheck.reset();
+        if (! manual)
+        {
+            // At start-up: only a newer version, once a day, and never in the way of an error
+            auto settings = Updater::loadSettings();
+            if (r.failed() || ! Updater::shouldOfferAtStart (release, version, settings))
+                return;
+            settings.lastOffered = release.version;
+            settings.lastOfferedAt = juce::Time::getCurrentTime();
+            Updater::saveSettings (settings);
+            showUpdateWindow();
+        }
+        else if (updateWindow == nullptr || ! updateWindow->isVisible())
+        {
+            return;   // closed while asking
+        }
+        auto& v = updateWindow->getView();
+        if (r.failed())
+            v.showError (r.getErrorMessage());
+        else if (Updater::compareVersions (release.version, version) > 0)
+            v.showRelease (release);
+        else
+            v.showUpToDate (release);
+    });
+}
+
+void MainComponent::restartForUpdate (const juce::File& app)
+{
+    confirmDiscardChanges ([this, app]
+    {
+        auto song = project.hasFile() ? project.getFile() : juce::File();
+        if (! Updater::relaunch (app, song))
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Imp",
+                "A versão nova está instalada, mas não deu para abri-la daqui. Feche o Imp e abra de novo."_t);
+            return;
+        }
+        juce::JUCEApplication::quit();
+    });
+}
+
+void MainComponent::offerCrashReport()
+{
+    auto reports = CrashReports::pending();
+    if (reports.isEmpty())
+        return;
+    // One question, about the last crash; the older ones count as answered
+    for (int i = 0; i < reports.size() - 1; ++i)
+        CrashReports::markAnswered (reports[i]);
+    auto file = reports.getLast();
+    if (! CrashReports::shouldAsk())
+    {
+        CrashReports::markAnswered (file);
+        return;
+    }
+    const auto text = file.loadFileAsString();
+    auto w = std::make_shared<juce::AlertWindow> ("O Imp fechou de repente"_t,
+        "Da última vez o Imp fechou sem querer. O relatório abaixo diz onde isso aconteceu no código: "
+        "a versão, o sistema e a pilha, sem suas músicas nem seus arquivos.\n\n"
+        "Mandar o relatório ajuda a corrigir. O GitHub abre no navegador com o texto pronto, para você ler antes de enviar."_t,
+        juce::MessageBoxIconType::WarningIcon, this);
+    auto editor = std::make_shared<juce::TextEditor>();
+    editor->setMultiLine (true, false);
+    editor->setReadOnly (true);
+    editor->setScrollbarsShown (true);
+    editor->setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain));
+    editor->setText (text, false);
+    editor->setSize (560, 200);
+    auto dontAsk = std::make_shared<juce::ToggleButton> ("Não perguntar de novo"_t);
+    dontAsk->setName ({});   // the alert would show the name as a title above it
+    dontAsk->setSize (560, 24);
+    w->addCustomComponent (editor.get());
+    w->addCustomComponent (dontAsk.get());
+    w->addButton ("Enviar pelo GitHub"_t, 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Não enviar"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([w, editor, dontAsk, file, text] (int r)
+    {
+        if (r == 1)
+        {
+            bool cut = false;
+            auto url = CrashReports::issueUrl (text, cut);
+            if (cut)
+                juce::SystemClipboard::copyTextToClipboard (text);
+            url.launchInDefaultBrowser();
+        }
+        if (dontAsk->getToggleState())
+            CrashReports::setShouldAsk (false);
+        CrashReports::markAnswered (file);
+    }));
 }
 
 //==============================================================================
@@ -866,6 +1005,9 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
                   "Tab: alterna entre o arranjo e a Session View. Na Session View, o triângulo toca o clipe, "
                   "clique duplo num slot vazio cria um clipe, arrastar move (Alt copia) e o botão da cena toca a linha inteira."_t);
         });
+        item ("Procurar atualizações..."_t, {}, [this] { checkForUpdates (true); });
+        m.addItem ("Perguntar se envia o relatório depois de um travamento"_t, true, CrashReports::shouldAsk(),
+                   [] { CrashReports::setShouldAsk (! CrashReports::shouldAsk()); });
         item ("Sobre o Imp"_t, {}, []
         {
             juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Imp",

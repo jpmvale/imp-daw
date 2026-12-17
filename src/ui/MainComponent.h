@@ -20,6 +20,7 @@
 #include "ui/UndoHistoryPanel.h"
 #include "ui/ManualView.h"
 #include "ui/Tutorial.h"
+#include "ui/UpdateView.h"
 
 namespace imp
 {
@@ -90,7 +91,7 @@ namespace imp
             void timerCallback() override   { if (callback) callback(); }
         };
         LambdaTimer autosaveTimer, pluginWatch;
-        bool offerRecovery();   // true if a recovery copy was offered
+        bool offerRecovery (std::function<void()> then);   // true if a recovery copy was offered (then runs after the answer)
 
         std::unique_ptr<WelcomeScreen> welcome;
     public:
@@ -112,7 +113,17 @@ namespace imp
         std::unique_ptr<Assistant> assistant;
         std::unique_ptr<AssistantWindow> assistantWindow;
     public:
+        /** Ajuda > Procurar atualizações (manual) and the start-up check (quiet unless there is a
+            newer version not skipped). */
+        void checkForUpdates (bool manual);
+        UpdateWindow* getUpdateWindow() const   { return updateWindow.get(); }
+        /** After a crash: shows the report and asks whether to send it (GitHub, in the browser). */
+        void offerCrashReport();
     private:
+        std::unique_ptr<UpdateWindow> updateWindow;
+        std::unique_ptr<UpdateCheck> updateCheck;
+        void showUpdateWindow();
+        void restartForUpdate (const juce::File& app);
         bool shouldShowWelcomeOnStartup() const;
 
         void buildViews();

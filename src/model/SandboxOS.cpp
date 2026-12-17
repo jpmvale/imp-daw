@@ -10,6 +10,7 @@
   #define WIN32_LEAN_AND_MEAN
  #endif
  #include <windows.h>
+ #include <csignal>
 #else
  #include <cerrno>
  #include <csignal>
@@ -89,6 +90,53 @@ namespace imp::sandbox
     }
 
     void exitNow (int code)                 { TerminateProcess (GetCurrentProcess(), (UINT) code); std::_Exit (code); }
+
+    static std::wstring wide (const std::string& utf8)
+    {
+        if (utf8.empty()) return {};
+        const int n = MultiByteToWideChar (CP_UTF8, 0, utf8.data(), (int) utf8.size(), nullptr, 0);
+        std::wstring w ((size_t) n, L'\0');
+        MultiByteToWideChar (CP_UTF8, 0, utf8.data(), (int) utf8.size(), w.data(), n);
+        return w;
+    }
+
+    bool launchDetached (const std::vector<std::string>& args)
+    {
+        if (args.empty()) return false;
+        std::wstring commandLine;
+        for (auto& a : args)
+        {
+            if (! commandLine.empty()) commandLine += L' ';
+            commandLine += L'"' + wide (a) + L'"';
+        }
+        STARTUPINFOW si {};
+        si.cb = sizeof (si);
+        PROCESS_INFORMATION pi {};
+        if (! CreateProcessW (nullptr, commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi))
+            return false;
+        CloseHandle (pi.hThread);
+        CloseHandle (pi.hProcess);
+        return true;
+    }
+
+    static void (*fatalCallback)() = nullptr;
+
+    static LONG WINAPI fatalException (EXCEPTION_POINTERS* ep)
+    {
+        // Heap corruption never reaches the unhandled-exception filter; first-chance access
+        // violations do (when nothing handles them), so only this one is taken here
+        static volatile LONG seen = 0;
+        if (ep->ExceptionRecord->ExceptionCode == 0xC0000374 && InterlockedExchange (&seen, 1) == 0 && fatalCallback != nullptr)
+            fatalCallback();
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    void installFatalHandlers (void (*onCrash)())
+    {
+        fatalCallback = onCrash;
+        AddVectoredExceptionHandler (1, fatalException);
+        std::signal (SIGABRT, [] (int) { if (fatalCallback != nullptr) fatalCallback(); std::_Exit (3); });
+    }
 
 #else
     static std::string posixName (const char* name)
@@ -170,5 +218,36 @@ namespace imp::sandbox
     }
 
     void exitNow (int code)                 { std::_Exit (code); }
+
+    bool launchDetached (const std::vector<std::string>& args)
+    {
+        if (args.empty()) return false;
+        std::vector<char*> argv;
+        for (auto& a : args)
+            argv.push_back (const_cast<char*> (a.c_str()));
+        argv.push_back (nullptr);
+        const long maxFd = sysconf (_SC_OPEN_MAX);
+        const pid_t pid = fork();
+        if (pid < 0)
+            return false;
+        if (pid == 0)
+        {
+            // A grandchild, so it isn't our child (nothing to reap) and runs on after we quit
+            setsid();
+            if (fork() != 0)
+                _exit (0);
+            for (long fd = 3; fd < (maxFd > 0 && maxFd < 65536 ? maxFd : 4096); ++fd)
+                close ((int) fd);
+            const int null = open ("/dev/null", O_RDWR);
+            if (null >= 0) { dup2 (null, 0); dup2 (null, 1); dup2 (null, 2); }
+            execvp (argv[0], argv.data());
+            _exit (127);
+        }
+        int status = 0;
+        waitpid (pid, &status, 0);
+        return WIFEXITED (status) && WEXITSTATUS (status) == 0;
+    }
+
+    void installFatalHandlers (void (*)()) {}
 #endif
 }

@@ -80,7 +80,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 
 ## Baixar
 
-As versões prontas ficam em [Releases](https://github.com/jpmvale/imp-daw/releases) (`Imp-macOS.zip`, `Imp-Windows.zip`, `Imp-Linux.tar.gz`), e as novidades de cada uma estão em [CHANGELOG.md](CHANGELOG.md). Cada envio para `main` também gera os apps na aba **Actions** do GitHub (artefatos `Imp-macOS`, `Imp-Windows`, `Imp-Linux`).
+As versões prontas ficam em [Releases](https://github.com/jpmvale/imp-daw/releases) (`Imp-macOS.zip`, `Imp-Windows.zip`, `Imp-Linux.tar.gz`), e as novidades de cada uma estão em [CHANGELOG.md](CHANGELOG.md). A partir da 0.3.0, o Imp avisa quando sai uma versão nova e se atualiza sozinho (**Ajuda > Procurar atualizações**). Cada envio para `main` também gera os apps na aba **Actions** do GitHub (artefatos `Imp-macOS`, `Imp-Windows`, `Imp-Linux`).
 
 - **macOS** (Apple Silicon e Intel): o app ainda não é assinado pela Apple. Na primeira vez, abra o `Imp.app`. Quando o macOS bloquear, vá em Ajustes do Sistema > Privacidade e Segurança e clique em **Abrir Mesmo Assim**. Outra opção é rodar `xattr -dr com.apple.quarantine /caminho/para/Imp.app`.
 - **Windows**: descompacte e abra o `Imp.exe`. Se o SmartScreen avisar, clique em **Mais informações > Executar assim mesmo**. Com uma interface de áudio, escolha **ASIO** em Arquivo > Configurações de áudio e MIDI para ter pouca latência ao tocar um teclado MIDI ou gravar (sem interface, o ASIO4ALL também funciona).
@@ -158,7 +158,7 @@ web         Imp LITE: a versão do navegador (TypeScript, Vite, Web Audio)
 
 ## Imp LITE (no navegador)
 
-A pasta `web/` tem uma versão leve do Imp que roda no navegador, sem instalar nada: a mesma tela de boas-vindas com os 10 estilos, os 25 instrumentos do Imp (gerados no próprio navegador), os 26 presets do sintetizador, os 4 kits e os 12 grooves, acordes no piano roll, reverb, aba Master (loudness em LUFS, espectro e Masterizar) e exportação em WAV mirando uma meta de loudness. Ela abre e salva arquivos `.impdaw`: um projeto começado no navegador abre no app completo com os mesmos instrumentos, kit, envios de reverb, loop e master, e vice-versa. Gravar voz, editar afinação e clipes de áudio ficam no app.
+A pasta `web/` tem uma versão leve do Imp que roda no navegador, sem instalar nada: a mesma tela de boas-vindas com os 10 estilos, os 25 instrumentos do Imp (gerados no próprio navegador), os 26 presets do sintetizador, os 4 kits e os 12 grooves, acordes no piano roll, reverb, aba Master (loudness em LUFS, espectro e Masterizar) e exportação em WAV mirando uma meta de loudness. Ela abre e salva arquivos `.impdaw`: um projeto começado no navegador abre no app completo com os mesmos instrumentos, kit, envios de reverb, loop e master, e vice-versa. Ela também grava voz e toca clipes de áudio, tem os pads, o groove pool, as ferramentas de MIDI e os efeitos novos do app; editar afinação fica no app.
 
 ```bash
 cd web

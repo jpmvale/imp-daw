@@ -21,6 +21,8 @@
 #include "model/Language.h"
 #include "model/Manual.h"
 #include "model/Assistant.h"
+#include "model/Updater.h"
+#include "model/CrashReports.h"
 
 namespace imp
 {
@@ -41,6 +43,36 @@ namespace
             if (words.contains (w))
                 return true;
         return false;
+    }
+
+    /** A release package with a fake Imp inside ("novo"), packed as the CI packs this system's. */
+    juce::File makeFakeRelease (const juce::File& folder)
+    {
+        const auto platform = Updater::currentPlatform();
+        auto pack = folder.getChildFile ("pacote");
+        pack.createDirectory();
+        auto archive = folder.getChildFile (Updater::assetName (platform));
+        juce::File binary = platform == Updater::Platform::macOS ? pack.getChildFile ("Imp.app/Contents/MacOS/Imp")
+                          : platform == Updater::Platform::windowsOS ? pack.getChildFile ("Imp.exe") : pack.getChildFile ("Imp-Linux/Imp");
+        binary.getParentDirectory().createDirectory();
+        binary.replaceWithText ("novo");
+        binary.setExecutePermission (true);
+        if (platform == Updater::Platform::windowsOS)
+        {
+            juce::ZipFile::Builder zip;
+            zip.addFile (binary, 6, "Imp.exe");
+            juce::FileOutputStream out (archive);
+            if (! out.openedOk() || ! zip.writeToStream (out, nullptr)) return {};
+            return archive;
+        }
+        juce::StringArray args;
+        if (platform == Updater::Platform::macOS)
+            args = { "/usr/bin/ditto", "-c", "-k", "--keepParent", pack.getChildFile ("Imp.app").getFullPathName(), archive.getFullPathName() };
+        else
+            args = { "tar", "-czf", archive.getFullPathName(), "-C", pack.getFullPathName(), "Imp-Linux" };
+        juce::ChildProcess p;
+        if (! p.start (args, 0) || ! p.waitForProcessToFinish (60000) || p.getExitCode() != 0) return {};
+        return archive;
     }
 
     /** The texts a component and its children show: labels, buttons, tooltips, lists. */
@@ -1112,6 +1144,131 @@ void UiSelfTest::build()
         w->setVisible (false);
         Assistant::Settings::setApiKey ({});
         Assistant::Settings::setFile ({});
+    } });
+
+    // Updates from inside the app: a file stands for GitHub and a fake Imp gets replaced
+    auto updateFolder = folder.getChildFile ("atualizacao");
+    auto fakeApp = updateFolder.getChildFile ("instalado").getChildFile (Updater::currentPlatform() == Updater::Platform::macOS ? "Imp.app"
+                                                                          : Updater::currentPlatform() == Updater::Platform::windowsOS ? "Imp.exe" : "Imp");
+    auto fakeBinary = [fakeApp]
+    {
+        return Updater::currentPlatform() == Updater::Platform::macOS ? fakeApp.getChildFile ("Contents/MacOS/Imp") : fakeApp;
+    };
+    steps.push_back ({ "atualizacao", [this, updateFolder, fakeApp, fakeBinary]
+    {
+        updateFolder.deleteRecursively();
+        updateFolder.createDirectory();
+        Updater::setSettingsFile (updateFolder.getChildFile ("atualizacoes.xml"));
+        auto archive = makeFakeRelease (updateFolder);
+        check (archive.existsAsFile(), "pacote de teste para " + Updater::assetName (Updater::currentPlatform()));
+        fakeBinary().getParentDirectory().createDirectory();
+        fakeBinary().replaceWithText ("antigo");
+
+        juce::DynamicObject::Ptr asset = new juce::DynamicObject();
+        asset->setProperty ("name", archive.getFileName());
+        asset->setProperty ("size", archive.getSize());
+        asset->setProperty ("browser_download_url", juce::URL (archive).toString (false));
+        asset->setProperty ("digest", "sha256:" + juce::SHA256 (archive).toHexString());
+        juce::DynamicObject::Ptr release = new juce::DynamicObject();
+        release->setProperty ("tag_name", "v99.0.0");
+        release->setProperty ("name", "Imp 99.0.0");
+        release->setProperty ("body", "### Novidades\n- **Efeitos** na LITE\n- Atualizar sem sair do app");
+        release->setProperty ("html_url", "https://github.com/jpmvale/imp-daw/releases/tag/v99.0.0");
+        release->setProperty ("assets", juce::Array<juce::var> { juce::var (asset.get()) });
+        auto json = updateFolder.getChildFile ("latest.json");
+        json.replaceWithText (juce::JSON::toString (juce::var (release.get())));
+        Updater::setLatestReleaseUrl (juce::URL (json));
+
+        main.checkForUpdates (true);
+        auto* w = main.getUpdateWindow();
+        check (w != nullptr && w->isVisible(), "Ajuda > Procurar atualizacoes abre a janela");
+        waitBeforeNextStep ([this] { auto* uw = main.getUpdateWindow(); return uw != nullptr && uw->getView().getState() != UpdateView::State::checking; }, 100);
+    } });
+    steps.push_back ({ "atualizacao: versao nova", [this, fakeApp, windowSnapshot]
+    {
+        auto* w = main.getUpdateWindow();
+        if (w == nullptr) return;
+        auto& v = w->getView();
+        check (v.getState() == UpdateView::State::available && v.title.getText().contains ("99.0.0"), "mostra a versao nova: " + v.title.getText() + " " + v.status.getText());
+        check (v.notes.getText().contains ("Efeitos na LITE") && ! v.notes.getText().contains ("**") && v.updateButton.isVisible() && v.updateButton.isEnabled()
+               && v.skipButton.isVisible(), "novidades e botoes");
+        windowSnapshot (w->getContentComponent(), "31-atualizacao");
+        if (! Language::isSource())
+        {
+            juce::StringArray texts, portuguese;
+            collectTexts (v, texts, &v.notes);
+            for (auto& t : texts)
+                if (looksPortuguese (t)) portuguese.add (t.substring (0, 60));
+            check (portuguese.isEmpty(), "atualizacao em " + Language::getCurrent() + ": " + portuguese.joinIntoString (" | "));
+        }
+        v.appToReplace = fakeApp;
+        v.updateButton.triggerClick();
+        waitBeforeNextStep ([this] { auto* uw = main.getUpdateWindow(); return uw != nullptr && ! uw->getView().isBusy()
+                                                                              && uw->getView().getState() != UpdateView::State::available; }, 150);
+    } });
+    steps.push_back ({ "atualizacao: instalada", [this, updateFolder, fakeApp, fakeBinary]
+    {
+        auto* w = main.getUpdateWindow();
+        if (w == nullptr) return;
+        auto& v = w->getView();
+        check (v.getState() == UpdateView::State::installed && fakeBinary().loadFileAsString() == "novo",
+               "baixa, confere e troca o Imp: " + v.title.getText() + " " + v.status.getText());
+        check (v.updateButton.isVisible() && v.updateButton.getButtonText() == "Reabrir agora"_t, "oferece reabrir");
+        v.laterButton.onClick();
+        check (! w->isVisible(), "Depois fecha a janela");
+
+        // Pular esta versão: no question at start-up any more
+        Updater::Release r;
+        Updater::parseRelease (updateFolder.getChildFile ("latest.json").loadFileAsString(), r);
+        v.showRelease (r);
+        v.skipButton.onClick();
+        check (Updater::loadSettings().skipped == "99.0.0" && ! Updater::shouldOfferAtStart (r, "0.1.0", Updater::loadSettings()), "pular esta versao");
+        r.version = "0.0.1";
+        v.showUpToDate (r);
+        check (! v.updateButton.isVisible() && v.laterButton.getButtonText() == "Fechar"_t, "sem versao nova: so Fechar");
+        Updater::cleanUp (fakeApp);
+        Updater::setLatestReleaseUrl ({});
+        Updater::setSettingsFile ({});
+    } });
+
+    // After a crash: the report and the question (nothing is sent here)
+    steps.push_back ({ "travamento", [this, windowSnapshot]
+    {
+        auto crashes = folder.getChildFile ("travamentos");
+        crashes.deleteRecursively();
+        CrashReports::setFolder (crashes);
+        CrashReports::write ("9.9.9", "0: imp::FuncaoQueTravou + 0x10");
+        main.offerCrashReport();
+        auto* alert = dynamic_cast<juce::AlertWindow*> (juce::Component::getCurrentlyModalComponent());
+        check (alert != nullptr, "pergunta se envia o relatorio");
+        if (alert == nullptr) return;
+        juce::TextEditor* report = nullptr;
+        juce::ToggleButton* dontAsk = nullptr;
+        for (auto* c : alert->getChildren())
+        {
+            if (auto* e = dynamic_cast<juce::TextEditor*> (c)) report = e;
+            if (auto* t = dynamic_cast<juce::ToggleButton*> (c)) dontAsk = t;
+        }
+        check (report != nullptr && report->getText().contains ("imp::FuncaoQueTravou") && report->getText().startsWith ("Imp 9.9.9"), "mostra o relatorio antes");
+        windowSnapshot (alert, "32-travamento");
+        if (! Language::isSource())
+        {
+            juce::StringArray texts, portuguese;
+            collectTexts (*alert, texts, report);
+            for (auto& t : texts)
+                if (looksPortuguese (t)) portuguese.add (t.substring (0, 60));
+            check (portuguese.isEmpty(), "travamento em " + Language::getCurrent() + ": " + portuguese.joinIntoString (" | "));
+        }
+        if (dontAsk != nullptr)
+            dontAsk->setToggleState (true, juce::dontSendNotification);
+        alert->exitModalState (0);   // Não enviar
+        waitBeforeNextStep ([crashes] { return CrashReports::pending().isEmpty(); }, 30);
+    } });
+    steps.push_back ({ "travamento: respondido", [this]
+    {
+        check (CrashReports::pending().isEmpty() && ! CrashReports::shouldAsk(), "Nao enviar: nada sai e nao pergunta de novo");
+        CrashReports::setShouldAsk (true);
+        CrashReports::setFolder ({});
     } });
 
     steps.push_back ({ "fim", [this] { finish(); } });

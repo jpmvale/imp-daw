@@ -23,6 +23,10 @@
 #include "model/Templates.h"
 #include "model/MidiEffects.h"
 #include "model/Patterns.h"
+#include "model/Updater.h"
+#include "model/CrashReports.h"
+#include "model/SandboxOS.h"
+#include <filesystem>
 #include "model/ClipEdit.h"
 #include "model/Takes.h"
 #include "model/MidiEdit.h"
@@ -9138,6 +9142,249 @@ namespace
         std::cout << "roadmap fixture: " << (p.saveAs (dest).wasOk() ? "ok" : "falhou") << std::endl;
     }
 
+    //==============================================================================
+    // Fase 0: updates from inside the app, crash reports
+
+    // Packs `folder` (whose content is what the release has inside) as the CI does for `platform`
+    bool packRelease (const juce::File& folder, const juce::File& archive, imp::Updater::Platform platform)
+    {
+        archive.deleteFile();
+        if (platform == imp::Updater::Platform::windowsOS)
+        {
+            juce::ZipFile::Builder zip;
+            for (auto& f : folder.findChildFiles (juce::File::findFiles, true))
+                zip.addFile (f, 6, f.getRelativePathFrom (folder).replaceCharacter ('\\', '/'));
+            juce::FileOutputStream out (archive);
+            return out.openedOk() && zip.writeToStream (out, nullptr);
+        }
+        juce::ChildProcess p;
+        juce::StringArray args;
+        if (platform == imp::Updater::Platform::macOS)
+            args = { "/usr/bin/ditto", "-c", "-k", "--keepParent", folder.getChildFile ("Imp.app").getFullPathName(), archive.getFullPathName() };
+        else
+            args = { "tar", "-czf", archive.getFullPathName(), "-C", folder.getFullPathName(), "Imp-Linux" };
+        return p.start (args, 0) && p.waitForProcessToFinish (60000) && p.getExitCode() == 0 && archive.existsAsFile();
+    }
+
+    bool isExecutable (const juce::File& f)
+    {
+        std::error_code ec;
+        auto perms = std::filesystem::status (f.getFullPathName().toStdString(), ec).permissions();
+        return ! ec && (perms & std::filesystem::perms::owner_exec) != std::filesystem::perms::none;
+    }
+
+    void testUpdater (const juce::File& tmp)
+    {
+        std::cout << "Atualizacao dentro do app" << std::endl;
+        namespace U = imp::Updater;
+        check (U::compareVersions ("0.3.0", "0.2.0") > 0 && U::compareVersions ("v0.10.0", "0.9.9") > 0 && U::compareVersions ("0.2", "0.2.0") == 0
+               && U::compareVersions ("0.3.0-beta", "0.3.0") < 0 && U::compareVersions ("0.2.1", "v0.2.1") == 0 && U::compareVersions ("1.0.0", "0.99.99") > 0,
+               "versoes comparadas como numeros");
+
+        // GitHub's answer (releases/latest)
+        const juce::String json = R"({"tag_name":"v0.3.0","name":"Imp 0.3.0","draft":false,"prerelease":false,
+            "html_url":"https://github.com/jpmvale/imp-daw/releases/tag/v0.3.0","body":"### Novidades\r\n- **Efeitos** na LITE\r\n",
+            "assets":[{"name":"Imp-macOS.zip","size":100,"browser_download_url":"https://example.com/Imp-macOS.zip","digest":"sha256:ABCD"},
+                      {"name":"Imp-Windows.zip","size":200,"browser_download_url":"https://example.com/Imp-Windows.zip"},
+                      {"name":"Imp-Linux.tar.gz","size":300,"browser_download_url":"https://example.com/Imp-Linux.tar.gz","digest":null}]})";
+        U::Release r;
+        check (U::parseRelease (json, r) && r.version == "0.3.0" && r.assets.size() == 3 && r.notes.contains ("Efeitos") && ! r.notes.containsChar ('\r'),
+               "le a resposta do GitHub");
+        auto mac = U::findAsset (r, U::Platform::macOS), win = U::findAsset (r, U::Platform::windowsOS), lin = U::findAsset (r, U::Platform::linuxOS);
+        check (mac != nullptr && mac->sha256 == "abcd" && win != nullptr && win->size == 200 && lin != nullptr && lin->sha256.isEmpty()
+               && lin->url.toString (false) == "https://example.com/Imp-Linux.tar.gz", "o arquivo de cada sistema");
+        U::Release ignored;
+        check (! U::parseRelease (R"({"tag_name":"v9.0.0","draft":true})", ignored) && ! U::parseRelease ("<html>", ignored)
+               && ! U::parseRelease (R"({"tag_name":"nightly"})", ignored), "rascunho e respostas estranhas nao contam");
+
+        // When to offer it at start-up
+        U::Settings s;
+        const auto now = juce::Time::getCurrentTime();
+        check (U::shouldOfferAtStart (r, "0.2.0", s, now) && ! U::shouldOfferAtStart (r, "0.3.0", s, now) && ! U::shouldOfferAtStart (r, "0.4.0", s, now),
+               "oferece so versao mais nova");
+        s.skipped = "0.3.0";
+        check (! U::shouldOfferAtStart (r, "0.2.0", s, now), "pular esta versao");
+        s.skipped = "0.2.5";
+        s.lastOffered = "0.3.0";
+        s.lastOfferedAt = now - juce::RelativeTime::hours (2);
+        check (! U::shouldOfferAtStart (r, "0.2.0", s, now) && U::shouldOfferAtStart (r, "0.2.0", s, now + juce::RelativeTime::days (1)), "uma vez por dia");
+        auto beta = r;
+        beta.prerelease = true;
+        check (! U::shouldOfferAtStart (beta, "0.2.0", s, now + juce::RelativeTime::days (1)), "pre-release nao aparece sozinha");
+        s.checkOnStart = false;
+        check (! U::shouldOfferAtStart (r, "0.2.0", s, now + juce::RelativeTime::days (1)), "desligado nao procura");
+        U::setSettingsFile (tmp.getChildFile ("atualizacoes.xml"));
+        U::saveSettings (s);
+        auto loaded = U::loadSettings();
+        check (! loaded.checkOnStart && loaded.skipped == "0.2.5" && loaded.lastOffered == "0.3.0"
+               && std::abs ((loaded.lastOfferedAt - s.lastOfferedAt).inSeconds()) < 1.0, "guarda as escolhas");
+        U::setSettingsFile ({});
+
+        // Asking (a file stands for GitHub)
+        auto answer = tmp.getChildFile ("latest.json");
+        answer.replaceWithText (json);
+        U::setLatestReleaseUrl (juce::URL (answer));
+        U::Release fetched;
+        check (U::fetchLatest (fetched, "0.2.0").wasOk() && fetched.version == "0.3.0", "pergunta a ultima versao");
+        answer.replaceWithText ("{}");
+        check (U::fetchLatest (fetched, "0.2.0").failed(), "resposta estranha vira erro");
+        U::setLatestReleaseUrl ({});
+
+        // Download: size and SHA-256 checked, nothing left when they don't match
+        auto payload = tmp.getChildFile ("payload.bin");
+        {
+            juce::MemoryBlock data (300000);
+            juce::Random rnd (7);
+            for (size_t i = 0; i < data.getSize(); ++i)
+                data[i] = (char) rnd.nextInt (256);
+            payload.replaceWithData (data.getData(), data.getSize());
+        }
+        U::Asset asset;
+        asset.name = "payload.bin";
+        asset.url = juce::URL (payload);
+        asset.size = payload.getSize();
+        asset.sha256 = juce::SHA256 (payload).toHexString().toLowerCase();
+        auto dest = tmp.getChildFile ("baixado").getChildFile ("payload.bin");
+        float last = 0.0f;
+        auto ok = U::download (asset, dest, [&last] (float p) { last = p; return true; });
+        check (ok.wasOk() && dest.hasIdenticalContentTo (payload) && last > 0.99f, "baixa e confere o SHA-256: " + ok.getErrorMessage());
+        auto wrongHash = asset;
+        wrongHash.sha256 = juce::String::repeatedString ("0", 64);
+        auto dest2 = tmp.getChildFile ("baixado").getChildFile ("errado.bin");
+        check (U::download (wrongHash, dest2).failed() && ! dest2.exists() && ! dest2.getSiblingFile ("errado.bin.baixando").exists(), "SHA-256 errado: nada fica");
+        auto wrongSize = asset;
+        wrongSize.sha256 = {};
+        wrongSize.size = 5;
+        check (U::download (wrongSize, dest2).failed() && ! dest2.exists(), "tamanho errado: nada fica");
+        check (U::download (asset, dest2, [] (float) { return false; }).failed() && ! dest2.exists(), "cancelar no meio");
+
+        // Install on this system: a fake Imp replaced by a "new" one
+        const auto platform = U::currentPlatform();
+        auto installed = tmp.getChildFile ("instalado");
+        auto pack = tmp.getChildFile ("pacote");
+        installed.deleteRecursively();
+        installed.createDirectory();
+        auto binaryOf = [platform] (const juce::File& app)
+        {
+            return platform == U::Platform::macOS ? app.getChildFile ("Contents/MacOS/Imp") : app;
+        };
+        auto makeApp = [&] (const juce::File& app, const juce::String& text)
+        {
+            auto bin = binaryOf (app);
+            bin.getParentDirectory().createDirectory();
+            bin.replaceWithText (text);
+            bin.setExecutePermission (true);
+            if (platform == U::Platform::macOS)
+                app.getChildFile ("Contents/Info.plist").replaceWithText ("<plist/>");
+        };
+        // A release with the Imp inside (or, withImp false, something else)
+        auto packed = [&] (bool withImp, const juce::String& text)
+        {
+            pack.deleteRecursively();
+            pack.createDirectory();
+            auto top = platform == U::Platform::macOS ? pack.getChildFile ("Imp.app")
+                     : platform == U::Platform::windowsOS ? pack : pack.getChildFile ("Imp-Linux");
+            if (! withImp)
+                top.getChildFile ("LEIA-ME.txt").replaceWithText (text);   // (a .app needs Contents/MacOS)
+            else if (platform == U::Platform::macOS)
+                makeApp (top, text);
+            else
+                makeApp (top.getChildFile (platform == U::Platform::windowsOS ? "Imp.exe" : "Imp"), text);
+            auto archive = tmp.getChildFile (U::assetName (platform));
+            return packRelease (pack, archive, platform) ? archive : juce::File();
+        };
+        const auto appName = platform == U::Platform::macOS ? "Imp.app" : (platform == U::Platform::windowsOS ? "Imp.exe" : "Imp");
+        auto app = installed.getChildFile (appName);
+        makeApp (app, "antigo");
+        auto archive = packed (true, "novo");
+        check (archive.existsAsFile(), "pacote de teste " + U::assetName (platform));
+        auto installedOk = U::install (archive, app, platform);
+        check (installedOk.wasOk() && binaryOf (app).loadFileAsString() == "novo", "troca o Imp pela versao nova: " + installedOk.getErrorMessage());
+        check (binaryOf (U::backupOf (app, platform)).loadFileAsString() == "antigo", "o antigo fica ao lado ate a proxima abertura");
+        if (platform != U::Platform::windowsOS)
+            check (isExecutable (binaryOf (app)), "o Imp novo pode ser executado");
+        check (! installed.getChildFile (".imp-atualizacao").exists(), "sem sobras do pacote");
+        U::cleanUp (app);
+        check (! U::backupOf (app, platform).exists() && binaryOf (app).loadFileAsString() == "novo", "a proxima abertura apaga o antigo e so ele");
+
+        auto empty = packed (false, "nada");
+        check (U::install (empty, app, platform).failed() && binaryOf (app).loadFileAsString() == "novo" && ! U::backupOf (app, platform).exists(),
+               "pacote sem o Imp: nada muda");
+       #if ! JUCE_WINDOWS
+        auto again = packed (true, "mais novo");
+        std::filesystem::permissions (installed.getFullPathName().toStdString(), std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+        const bool canWrite = installed.getChildFile ("teste").create().wasOk();   // root writes anyway
+        installed.getChildFile ("teste").deleteFile();
+        auto denied = U::install (again, app, platform);
+        std::filesystem::permissions (installed.getFullPathName().toStdString(), std::filesystem::perms::owner_all);
+        if (! canWrite)
+            check (denied.failed() && denied.getErrorMessage().contains ("site") && binaryOf (app).loadFileAsString() == "novo", "pasta sem permissao: avisa e nada muda");
+       #endif
+
+        // The new Imp starts on its own (and outlives this process)
+        check (U::isRelaunch ("--imp-atualizado:1234 \"/tmp/a b.impdaw\"") && ! U::isRelaunch ("musica.impdaw")
+               && U::withoutRelaunchFlag ("--imp-atualizado:1234 \"/tmp/a b.impdaw\"") == "\"/tmp/a b.impdaw\""
+               && U::withoutRelaunchFlag ("--imp-atualizado:99").isEmpty() && U::withoutRelaunchFlag ("musica.impdaw") == "musica.impdaw",
+               "linha de comando do Imp reaberto");
+        auto touched = tmp.getChildFile ("reaberto.txt");
+        touched.deleteFile();
+        auto self = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+        check (imp::sandbox::launchDetached ({ self.getFullPathName().toStdString(), ("--imp-touch:" + touched.getFullPathName()).toStdString() }), "abre outro processo");
+        for (int i = 0; i < 100 && ! touched.existsAsFile(); ++i)
+            juce::Thread::sleep (100);
+        check (touched.loadFileAsString().trim() == "ok", "o processo novo rodou");
+    }
+
+    void testCrashReports (const juce::File& tmp)
+    {
+        std::cout << "Relatorio de travamento" << std::endl;
+        namespace C = imp::CrashReports;
+        auto folder = tmp.getChildFile ("Travamentos");
+        folder.deleteRecursively();
+        C::setFolder (folder);
+        const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getFullPathName();
+        auto text = C::makeReport ("0.3.0", "0: " + home + "/imp/Imp + 0x10\n1: main", juce::Time (2026, 11, 17, 12, 0, 0));
+        check (text.startsWith ("Imp 0.3.0\n") && text.contains ("OS: ") && text.contains ("Stack:\n0: ~/imp/Imp") && ! text.contains (home),
+               "relatorio sem a pasta da pessoa");
+        check (C::pending().isEmpty() && C::shouldAsk(), "nada pendente no comeco");
+        auto first = C::write ("0.3.0", "pilha 1");
+        auto second = C::write ("0.3.0", "pilha 2");
+        check (C::pending().size() == 2 && first != second && C::pending()[1] == second, "dois relatorios, em ordem");
+        C::markAnswered (first);
+        check (C::pending().size() == 1 && folder.getChildFile ("respondidos").getNumberOfChildFiles (juce::File::findFiles) == 1, "respondido sai da lista");
+
+        bool cut = true;
+        auto url = C::issueUrl (second.loadFileAsString(), cut);
+        const auto body = url.getParameterValues()[url.getParameterNames().indexOf ("body")];
+        const auto title = url.getParameterValues()[url.getParameterNames().indexOf ("title")];
+        check (! cut && url.toString (false) == "https://github.com/jpmvale/imp-daw/issues/new" && body.contains ("pilha 2")
+               && title.startsWith ("Travamento: Imp 0.3.0"), "issue no GitHub com o relatorio: " + title);
+        juce::String big;
+        for (int i = 0; i < 3000; ++i)
+            big << i << ": imp::Funcao" << i << " + 0x1234\n";
+        auto bigUrl = C::issueUrl (C::makeReport ("0.3.0", big), cut);
+        const auto bigBody = bigUrl.getParameterValues()[bigUrl.getParameterNames().indexOf ("body")];
+        check (cut && bigUrl.toString (true).length() <= 7500 && bigBody.contains ("0: imp::Funcao0 ") && ! bigBody.contains ("2999:"),
+               "relatorio longo: vai o comeco da pilha");
+        C::setShouldAsk (false);
+        check (! C::shouldAsk(), "nao perguntar de novo");
+        C::setShouldAsk (true);
+
+        // A real crash, in another process
+        auto crashFolder = tmp.getChildFile ("travamento-real");
+        crashFolder.deleteRecursively();
+        juce::ChildProcess child;
+        auto self = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+        check (child.start (juce::StringArray { self.getFullPathName(), "--imp-crash-test:" + crashFolder.getFullPathName() }, 0), "processo que trava");
+        child.waitForProcessToFinish (120000);
+        C::setFolder (crashFolder);
+        auto reports = C::pending();
+        auto report = reports.isEmpty() ? juce::String() : reports[0].loadFileAsString();
+        check (reports.size() == 1 && report.startsWith ("Imp teste-de-travamento") && report.fromFirstOccurrenceOf ("Stack:", false, false).trim().isNotEmpty(),
+               "o travamento deixou o relatorio: " + report.substring (0, 400));
+        C::setFolder ({});
+    }
+
 }
 
 // A crash prints where it happened (the CI log is all there is to go on; Windows builds
@@ -9189,6 +9436,24 @@ int main (int argc, char** argv)
     juce::String commandLine;
     for (int i = 1; i < argc; ++i)
         commandLine << (i > 1 ? " " : "") << argv[i];
+    // The update test's "new Imp" (started detached): leaves a note and ends
+    if (commandLine.startsWith ("--imp-touch:"))
+    {
+        juce::File (commandLine.fromFirstOccurrenceOf (":", false, false)).replaceWithText ("ok");
+        return 0;
+    }
+    // The crash report test: crashes on purpose with the Imp's crash handler on
+    if (commandLine.startsWith ("--imp-crash-test:"))
+    {
+       #if JUCE_WINDOWS
+        SetErrorMode (SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);   // no "stopped working" window
+       #endif
+        imp::CrashReports::setFolder (juce::File (commandLine.fromFirstOccurrenceOf (":", false, false)));
+        imp::CrashReports::install ("teste-de-travamento");
+        volatile int* nowhere = nullptr;
+        *nowhere = 1;
+        return 0;
+    }
     if (imp::PluginSandbox::isChildCommandLine (commandLine))
     {
         juce::ScopedJuceInitialiser_GUI init;
@@ -9300,6 +9565,15 @@ int main (int argc, char** argv)
             testManual (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "assistant")
             testAssistant (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "update")
+        {
+            auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-atualizacao-teste");
+            tmp.deleteRecursively();
+            tmp.createDirectory();
+            testUpdater (tmp);
+            testCrashReports (tmp);
+            tmp.deleteRecursively();
+        }
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "reverse")
         {
             for (int round = 0; round < juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ROUNDS", "1").getIntValue(); ++round)
@@ -9336,6 +9610,14 @@ int main (int argc, char** argv)
             testSampleLibrary (engine);
             testManual (engine);
             testAssistant (engine);
+            {
+                auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-atualizacao-teste");
+                tmp.deleteRecursively();
+                tmp.createDirectory();
+                testUpdater (tmp);
+                testCrashReports (tmp);
+                tmp.deleteRecursively();
+            }
             testReverseToggle (engine);
         }
     }

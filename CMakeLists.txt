@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Imp VERSION 0.2.0 LANGUAGES C CXX)
+project(Imp VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -103,6 +103,7 @@ function(imp_configure target)
         juce::juce_audio_devices
         juce::juce_audio_processors
         juce::juce_audio_utils
+        juce::juce_cryptography
         juce::juce_recommended_config_flags)
     set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
     if (APPLE)
@@ -141,6 +142,8 @@ set(CORE_SOURCES
     src/model/SampleLibrary.cpp
     src/model/Manual.cpp
     src/model/Assistant.cpp
+    src/model/Updater.cpp
+    src/model/CrashReports.cpp
     src/model/ClipOps.cpp
     src/model/ProjectFiles.cpp
     src/model/PluginGuard.cpp
@@ -204,6 +207,7 @@ set(UI_SOURCES
     src/ui/SampleLibraryView.cpp
     src/ui/ManualView.cpp
     src/ui/AssistantView.cpp
+    src/ui/UpdateView.cpp
     src/ui/Tutorial.cpp
     src/ui/Tutorials.cpp
     src/ui/PianoRoll.cpp
