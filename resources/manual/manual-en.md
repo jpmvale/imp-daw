@@ -164,6 +164,30 @@ Each third-party plugin runs **isolated**, in its own process: if it crashes, on
 
 A plugin that made the Imp close while loading stays turned off; **Plugins > Turned-off plugins** turns it back on.
 
+# Production assistant (AI)
+
+The assistant is a chat with **Claude**, by Anthropic, that reads and changes the open project. It is optional and uses **your own Anthropic API key**: each request is billed to your account.
+
+## Getting started
+
+1. Open **Help > Production assistant (AI)** (Cmd/Ctrl + Shift + A).
+2. Click **Create a key on Anthropic's website**, create the key and paste it in the window's field.
+3. Click **Save key**. It is saved on this computer only.
+
+## What to ask for
+
+- "Make a hip-hop beat at 90 BPM": it adds a drum track and programs the pattern.
+- "Write a bass line for the synth's chords": it reads the notes and writes a new MIDI clip.
+- "Put reverb on the bass and turn the drums down 3 dB": it changes effects and the mixer.
+- "Find a drum loop at 90 BPM": it searches the library and puts the sound in the arrangement.
+- "How do I sidechain?": it answers with what is in this manual.
+
+Everything the assistant changes in one answer becomes **one undo step**: Cmd/Ctrl + Z takes it all back at once. Each change shows up in the chat with a ✓.
+
+## Privacy
+
+What you write goes to Anthropic along with what the assistant reads from the project: track names, notes, effects and sound names. Audio is never sent. **New chat** starts over, and so does opening another project.
+
 # Shortcuts
 
 | Key | Action |
@@ -186,6 +210,7 @@ A plugin that made the Imp close while loading stays turned off; **Plugins > Tur
 | Cmd/Ctrl + E | Export |
 | Cmd/Ctrl + B | Render to audio |
 | F1 | Manual |
+| Cmd/Ctrl + Shift + A | Production assistant |
 
 **Help > Keyboard shortcuts** changes any shortcut: click the shortcut and press the new key.
 

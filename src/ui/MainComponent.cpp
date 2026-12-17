@@ -39,7 +39,14 @@ MainComponent::MainComponent (te::Engine& e, Project& p) : engine (e), project (
         if (wasClean)
             project.getEdit().resetChangedStatus();
     };
-    project.onEditAboutToChange = [this] { releaseViews(); link->editAboutToChange(); controllers->editAboutToChange(); };
+    project.onEditAboutToChange = [this]
+    {
+        releaseViews();
+        link->editAboutToChange();
+        controllers->editAboutToChange();
+        if (assistant != nullptr)
+            assistant->reset();   // another song: the conversation was about the old one
+    };
     engine.getDeviceManager().addChangeListener (this);
 
     // Split between the arrangement (top) and the editors (bottom)
@@ -199,6 +206,8 @@ MainComponent::~MainComponent()
     project.onEditAboutToChange = nullptr;
     historyWindow = nullptr;
     manualWindow = nullptr;
+    assistantWindow = nullptr;
+    assistant = nullptr;
     releaseViews();
     state = nullptr;
     controllers = nullptr;
@@ -575,6 +584,7 @@ bool MainComponent::runCommand (const juce::String& id)
     else if (id == "redo")       project.getUndoManager().redo();
     else if (id == "history")    showUndoHistory();
     else if (id == "manual")     showManual();
+    else if (id == "assistant")  showAssistant();
     else if (id == "duplicate")  duplicateSelection();
     else if (id == "copy")       copySelection (false);
     else if (id == "cut")        copySelection (true);
@@ -838,6 +848,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
     else if (index == 5)
     {
         item ("Manual"_t, shortcuts.describe ("manual"), [this] { showManual(); });
+        item ("Assistente de produção (IA)..."_t, shortcuts.describe ("assistant"), [this] { showAssistant(); });
         juce::PopupMenu tours;
         for (auto& t : getTutorials())
             tours.addItem (t.title, [this, id = t.id] { startTutorial (id); });

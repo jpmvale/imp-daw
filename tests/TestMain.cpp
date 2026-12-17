@@ -3,6 +3,10 @@
 #include <set>
 #include <map>
 #include <csignal>
+#include <mutex>
+#if JUCE_LINUX || JUCE_MAC
+ #include <sys/stat.h>
+#endif
 #include "model/Project.h"
 #include "model/EngineBehaviour.h"
 #include "model/SynthPresets.h"
@@ -58,6 +62,7 @@
 #include "model/Language.h"
 #include "model/SampleLibrary.h"
 #include "model/Manual.h"
+#include "model/Assistant.h"
 #include "model/MixEffects.h"
 #include "model/ModEffects.h"
 #include "model/ConvolutionReverb.h"
@@ -3073,6 +3078,260 @@ namespace
             }
         }
         return texts;
+    }
+
+    void testAssistant (te::Engine& engine)
+    {
+        std::cout << "Assistente de producao (IA)" << std::endl;
+        namespace AT = imp::AssistantTools;
+        using A = imp::Assistant;
+        imp::Language::setCurrent ("pt");
+
+        // The tools: unique names, an object schema each, valid JSON
+        const auto defs = AT::getDefinitions();
+        std::set<juce::String> names;
+        bool schemas = true;
+        for (auto& t : *defs.getArray())
+        {
+            names.insert (t["name"].toString());
+            schemas = schemas && t["input_schema"]["type"].toString() == "object" && t["description"].toString().length() > 20;
+        }
+        check (names.size() == 13 && (int) names.size() == defs.getArray()->size(), "13 ferramentas, nomes unicos (" + juce::String ((int) names.size()) + ")");
+        check (schemas, "cada ferramenta tem descricao e esquema de objeto");
+        check (juce::JSON::parse (juce::JSON::toString (defs, true)).getArray()->size() == 13, "as ferramentas viram JSON valido");
+
+        imp::Project p (engine);
+        p.createNew (false);
+        AT::Context ctx { p, nullptr, {} };
+        auto run = [&] (const char* name, const juce::String& json) { return AT::run (ctx, name, juce::JSON::parse (json)); };
+        auto tracks = [&] { return te::getAudioTracks (p.getEdit()); };
+
+        // Tracks
+        auto r = run ("add_track", R"({"kind":"drums","name":"Bateria"})");
+        check (! r.error && tracks().size() == 1 && imp::getTrackKind (*tracks()[0]) == imp::TrackKind::drums, "add_track: bateria");
+        const auto preset = imp::SynthPresets::getNames()[2];
+        r = run ("add_track", "{\"kind\":\"synth\",\"name\":\"Baixo\",\"sound\":" + juce::JSON::toString (preset) + "}");
+        auto synth = tracks().size() == 2 ? tracks()[1]->pluginList.findFirstPluginOfType<te::FourOscPlugin>() : nullptr;
+        check (! r.error && synth != nullptr && synth->state.getProperty ("impPreset").toString() == preset, "add_track: sintetizador com o preset pedido");
+        check (r.summary.contains ("Baixo"), "o resumo para o usuario cita a faixa: " + r.summary);
+        r = run ("add_track", R"({"kind":"spaceship"})");
+        check (r.error && tracks().size() == 2, "tipo de faixa desconhecido da erro");
+        r = run ("add_track", R"({"kind":"synth","sound":"nao existe"})");
+        check (r.error && r.content.contains ("Presets"), "preset desconhecido lista os presets");
+
+        // Tempo
+        r = run ("set_tempo", R"({"bpm":95})");
+        check (! r.error && std::abs (p.getBpm() - 95.0) < 0.01, "set_tempo: 95 BPM");
+        r = run ("set_tempo", R"({"bpm":900})");
+        check (r.error && std::abs (p.getBpm() - 95.0) < 0.01, "andamento fora da faixa da erro");
+
+        // Drums
+        r = run ("set_drum_pattern", R"({"track":"Bateria","rows":{"kick":"x...x...x...x...","snare":"....X.......X...","closed_hat":"o.x.o.x.o.x.o.x."}})");
+        auto stepClip = dynamic_cast<te::StepClip*> (tracks()[0]->getClips().getFirst());
+        bool drumsOk = ! r.error && stepClip != nullptr;
+        if (drumsOk)
+        {
+            auto pattern = stepClip->getPattern (0);
+            drumsOk = pattern.getNote (0, 0) && ! pattern.getNote (0, 1) && pattern.getNote (0, 12)
+                   && pattern.getNote (1, 4) && pattern.getVelocities (1)[4] == 127
+                   && pattern.getNote (3, 0) && pattern.getVelocities (3)[0] == 60 && pattern.getVelocities (3)[2] == 100;
+        }
+        check (drumsOk, "set_drum_pattern: bumbo, caixa com acento, chimbal com notas fantasmas");
+        r = run ("set_drum_pattern", R"({"track":"Bateria","rows":{"cowbell":"x...............","kick":"x..............."}})");
+        check (r.error && stepClip != nullptr && stepClip->getPattern (0).getNote (0, 4), "linha desconhecida da erro sem mudar nada");
+        r = run ("set_drum_pattern", R"({"track":"Bateria","rows":{"kick":"x.x"}})");
+        check (r.error, "linha com numero errado de passos da erro");
+        const auto groove = imp::Language::translate (imp::Patterns::getDrumPatternNames()[1]);
+        r = run ("set_drum_pattern", "{\"track\":0,\"bar\":5,\"bars\":2,\"groove\":" + juce::JSON::toString (groove) + "}");
+        check (! r.error && tracks()[0]->getClips().size() == 2
+               && std::abs (tracks()[0]->getClips()[1]->getStartBeat().inBeats() - 16.0) < 0.01
+               && std::abs (tracks()[0]->getClips()[1]->getEndBeat().inBeats() - 24.0) < 0.01,
+               "groove pronto num clipe novo no compasso 5 (2 compassos)");
+        r = run ("set_drum_pattern", R"({"track":"Baixo","rows":{"kick":"x..............."}})");
+        check (r.error, "padrao de bateria so em faixa de bateria");
+
+        // MIDI
+        r = run ("write_midi_clip", R"({"track":"Baixo","bar":2,"notes":[{"pitch":36,"start":0,"length":1},{"pitch":43,"start":1.5,"length":0.5,"velocity":90},{"pitch":41,"start":3,"length":1}]})");
+        auto midi = dynamic_cast<te::MidiClip*> (tracks()[1]->getClips().getFirst());
+        check (! r.error && midi != nullptr && midi->getSequence().getNotes().size() == 3
+               && std::abs (midi->getStartBeat().inBeats() - 4.0) < 0.01 && std::abs (midi->getEndBeat().inBeats() - 8.0) < 0.01,
+               "write_midi_clip: 3 notas no compasso 2, um compasso de clipe: " + r.content
+               + (midi != nullptr ? " " + juce::String (midi->getStartBeat().inBeats()) + "-" + juce::String (midi->getEndBeat().inBeats())
+                                    + " notas " + juce::String (midi->getSequence().getNotes().size()) : juce::String()));
+        r = run ("write_midi_clip", R"({"track":"Baixo","bar":2,"notes":[{"pitch":38,"start":0,"length":4}]})");
+        check (! r.error && tracks()[1]->getClips().size() == 1 && r.content.contains ("replaced_clips"), "escrever de novo no mesmo lugar troca o clipe");
+        r = run ("write_midi_clip", R"({"track":"Baixo","notes":[{"pitch":200,"start":0,"length":1}]})");
+        check (r.error, "nota fora de 0-127 da erro");
+        p.addAudioTrack ("Voz");
+        r = run ("write_midi_clip", R"({"track":"Voz","notes":[{"pitch":60,"start":0,"length":1}]})");
+        check (r.error, "notas MIDI nao vao em faixa de audio");
+
+        // Reading
+        r = run ("get_project", "{}");
+        auto project = juce::JSON::parse (r.content);
+        check (! r.error && (int) project["tracks"].getArray()->size() == 3 && std::abs ((double) project["bpm"] - 95.0) < 0.01
+               && project["tracks"][0]["clips"][0]["rows"]["kick"].toString() == "x...x...x...x..."
+               && project["tracks"][1]["clips"][0]["start"]["bar"].toString() == "2",
+               "get_project: faixas, andamento, linhas da bateria e posicao em compassos");
+        r = run ("get_clip_notes", R"({"track":1,"clip":0})");
+        check (! r.error && juce::JSON::parse (r.content)["notes"][0]["pitch"].toString() == "38", "get_clip_notes le as notas");
+        r = run ("get_clip_notes", R"({"track":"Ninguem","clip":0})");
+        check (r.error && r.content.contains ("Bateria"), "faixa desconhecida lista as faixas");
+
+        // Mix and effects
+        r = run ("add_effect", "{\"track\":\"Baixo\",\"effect\":\"" + juce::String (imp::getBuiltInEffects()[9].xmlTypeName) + "\"}");
+        check (! r.error && p.getUserPlugins (*tracks()[1]).size() == 2, "add_effect: reverb no baixo");
+        r = run ("add_effect", R"({"track":"Baixo","effect":"flanger magico"})");
+        check (r.error, "efeito desconhecido da erro");
+        r = run ("set_track", R"({"track":"Baixo","volume_db":-6,"pan":-0.5,"mute":true,"name":"Baixo grave"})");
+        auto vol = imp::Project::getVolumePlugin (*tracks()[1]);
+        check (! r.error && vol != nullptr && std::abs (vol->getVolumeDb() + 6.0f) < 0.1f && std::abs (vol->getPan() + 0.5f) < 0.01f
+               && tracks()[1]->isMuted (false) && tracks()[1]->getName() == "Baixo grave", "set_track: volume, pan, mudo e nome");
+
+        // Manual and library
+        r = run ("search_manual", R"({"query":"exportar mp3"})");
+        check (! r.error && r.content.contains ("MP3"), "search_manual acha o capitulo de exportar");
+        r = run ("search_manual", R"({"query":"como faço para exportar minha musica em mp3 para o spotify"})");
+        check (! r.error && r.content.contains ("MP3"), "pergunta longa ainda acha o capitulo");
+        r = run ("search_sounds", R"({"query":"kick"})");
+        check (r.error, "sem biblioteca, search_sounds explica");
+        r = run ("add_sound", R"({"sound":"s9"})");
+        check (r.error, "som desconhecido da erro");
+        r = run ("teleport", "{}");
+        check (r.error, "ferramenta desconhecida da erro");
+
+        // Deleting
+        r = run ("delete_clip", R"({"track":"Bateria","clip":1})");
+        check (! r.error && tracks()[0]->getClips().size() == 1, "delete_clip");
+        r = run ("delete_track", R"({"track":"Voz"})");
+        check (! r.error && tracks().size() == 2, "delete_track");
+
+        //==============================================================================
+        // The conversation, with a scripted API
+        auto settings = juce::File::createTempFile (".xml");
+        A::Settings::setFile (settings);
+        A::Settings::setApiKey ("sk-ant-teste");
+        check (A::Settings::getApiKey() == "sk-ant-teste" && A::Settings::hasSavedKey(), "a chave fica salva");
+       #if JUCE_LINUX || JUCE_MAC
+        struct stat info {};
+        check (::stat (settings.getFullPathName().toRawUTF8(), &info) == 0 && (info.st_mode & 0077) == 0, "so o usuario le o arquivo da chave");
+       #endif
+
+        std::mutex lock;
+        std::vector<A::Request> requests;
+        std::vector<A::Response> script;
+        size_t next = 0;
+        auto reply = [] (const juce::String& json) { A::Response r; r.status = 200; r.body = json; return r; };
+        A assistant (p);
+        assistant.setTransport ([&] (const A::Request& req)
+        {
+            std::lock_guard<std::mutex> l (lock);
+            requests.push_back (req);
+            return next < script.size() ? script[next++] : reply (R"({"content":[{"type":"text","text":"?"}],"stop_reason":"end_turn"})");
+        });
+        auto wait = [&]
+        {
+            for (int i = 0; i < 500 && assistant.isBusy(); ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            return ! assistant.isBusy();
+        };
+        auto body = [&] (size_t i) { std::lock_guard<std::mutex> l (lock); return i < requests.size() ? juce::JSON::parse (requests[i].body) : juce::var(); };
+
+        script = { reply (R"({"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5","content":[)"
+                          R"({"type":"thinking","thinking":"","signature":"sig-123"},{"type":"text","text":"Vou acelerar."},)"
+                          R"({"type":"tool_use","id":"toolu_1","name":"set_tempo","input":{"bpm":128}},)"
+                          R"({"type":"tool_use","id":"toolu_2","name":"get_project","input":{}}],"stop_reason":"tool_use"})"),
+                   reply (R"({"content":[{"type":"text","text":"Pronto: **128 BPM**."}],"stop_reason":"end_turn"})") };
+        p.getUndoManager().beginNewTransaction();
+        assistant.send ("Acelera para 128");
+        check (wait() && std::abs (p.getBpm() - 128.0) < 0.01, "a conversa roda a ferramenta: 128 BPM");
+        check (requests.size() == 2, "dois pedidos (ferramenta e resposta final)");
+        auto first = body (0);
+        check (first["model"].toString() == "claude-opus-5-5" && (int) first["max_tokens"] == 16000
+               && first["output_config"]["effort"].toString() == "medium" && first["fallbacks"].toString() == "default"
+               && first["cache_control"]["type"].toString() == "ephemeral" && first["tools"].getArray()->size() == 13
+               && first["system"].toString().contains ("Brazilian Portuguese"),
+               "pedido: modelo, esforco, fallbacks, cache, ferramentas e idioma");
+        check (requests[0].headers.contains ("x-api-key: sk-ant-teste") && requests[0].headers.contains ("anthropic-version: 2026-10-21")
+               && requests[0].headers.contains ("anthropic-beta: server-side-fallback-2026-07-01") && requests[0].url == A::apiUrl,
+               "cabecalhos: chave, versao e fallback");
+        auto second = body (1);
+        auto msgs = second["messages"];
+        check (msgs.getArray() != nullptr && msgs.getArray()->size() == 3
+               && msgs[1]["role"].toString() == "assistant" && msgs[1]["content"][0]["signature"].toString() == "sig-123"
+               && msgs[2]["content"][0]["tool_use_id"].toString() == "toolu_1" && msgs[2]["content"][1]["tool_use_id"].toString() == "toolu_2"
+               && ! msgs[2]["content"][0].hasProperty ("is_error") && msgs[2]["content"][1]["content"].toString().contains ("\"bpm\""),
+               "a resposta volta inteira (com o pensamento) e os resultados com os ids certos");
+        const auto& entries = assistant.getEntries();
+        check (entries.size() == 4 && entries[0].type == A::Entry::Type::user && entries[1].text == "Vou acelerar."
+               && entries[2].type == A::Entry::Type::action && entries[2].text.contains ("128") && entries[3].text.contains ("**128 BPM**"),
+               "a janela mostra pedido, resposta, a mudanca feita e a resposta final");
+        p.getUndoManager().undo();
+        check (std::abs (p.getBpm() - 95.0) < 0.01, "um Ctrl+Z desfaz o que o assistente fez");
+
+        // Errors: bad key, then try again
+        script = { [] { A::Response r; r.status = 401; r.body = R"({"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}})"; return r; }(),
+                   reply (R"({"content":[{"type":"text","text":"Oi!"}],"stop_reason":"end_turn"})") };
+        next = 0;
+        assistant.send ("Oi");
+        check (wait() && assistant.getEntries().back().type == A::Entry::Type::error
+               && assistant.getEntries().back().text.contains ("invalid x-api-key") && assistant.canRetry(),
+               "chave recusada: erro explicado e da para tentar de novo");
+        assistant.retry();
+        check (wait() && assistant.getEntries().back().text == "Oi!" && ! assistant.canRetry(), "tentar de novo funciona");
+
+        // A declined answer: its tools don't run, and the conversation stays valid
+        script = { reply (R"({"content":[{"type":"tool_use","id":"toolu_9","name":"set_tempo","input":{"bpm":60}}],"stop_reason":"refusal"})") };
+        next = 0;
+        assistant.send ("Algo recusado");
+        const bool refused = wait();
+        const auto lastMessage = assistant.getMessages().getLast();
+        check (refused && std::abs (p.getBpm() - 95.0) < 0.01 && lastMessage["role"].toString() == "user"
+               && (bool) lastMessage["content"][0]["is_error"] && assistant.getEntries().back().type == A::Entry::Type::notice,
+               "recusa: a ferramenta nao roda e a conversa continua valida");
+        script = {};
+        next = 0;
+        assistant.send ("Outra coisa");
+        const bool answered = wait();
+        auto merged = body (requests.size() - 1)["messages"];
+        const int numMerged = merged.getArray() != nullptr ? merged.getArray()->size() : 0;
+        check (answered && numMerged % 2 == 1 && merged[numMerged - 1]["content"][1]["text"].toString() == "Outra coisa",
+               "a proxima mensagem entra junto com os resultados pendentes");
+
+        // Network error
+        script = { [] { A::Response r; r.networkError = true; return r; }() };
+        next = 0;
+        assistant.send ("Sem internet");
+        check (wait() && assistant.getEntries().back().type == A::Entry::Type::error && assistant.canRetry(), "sem internet: erro e tentar de novo");
+
+        // Too many rounds: it stops
+        assistant.reset();
+        check (assistant.getEntries().empty() && assistant.getMessages().isEmpty(), "nova conversa limpa tudo");
+        script.clear();
+        for (int i = 0; i < 30; ++i)
+            script.push_back (reply ("{\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_l" + juce::String (i) + "\",\"name\":\"get_project\",\"input\":{}}],\"stop_reason\":\"tool_use\"}"));
+        next = 0;
+        const size_t before = requests.size();
+        assistant.send ("Loop");
+        check (wait() && requests.size() - before == (size_t) A::maxSteps && assistant.getEntries().back().type == A::Entry::Type::notice
+               && assistant.getMessages().getLast()["role"].toString() == "user",
+               "para depois de " + juce::String (A::maxSteps) + " rodadas de ferramentas");
+
+        // Stop: the late answer is dropped
+        assistant.reset();
+        assistant.setTransport ([&] (const A::Request&)
+        {
+            juce::Thread::sleep (300);
+            return reply (R"({"content":[{"type":"tool_use","id":"toolu_s","name":"set_tempo","input":{"bpm":70}}],"stop_reason":"tool_use"})");
+        });
+        assistant.send ("Devagar");
+        assistant.stop();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (500);
+        check (! assistant.isBusy() && std::abs (p.getBpm() - 95.0) < 0.01 && assistant.canRetry(), "parar descarta a resposta atrasada");
+
+        A::Settings::setApiKey ({});
+        check (! settings.existsAsFile() && ! A::Settings::hasSavedKey(), "apagar a chave apaga o arquivo");
+        A::Settings::setFile ({});
     }
 
     void testManual (te::Engine&)
@@ -8523,6 +8782,8 @@ int main (int argc, char** argv)
             testSampleLibrary (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "manual")
             testManual (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "assistant")
+            testAssistant (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "reverse")
         {
             for (int round = 0; round < juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ROUNDS", "1").getIntValue(); ++round)
@@ -8558,6 +8819,7 @@ int main (int argc, char** argv)
             testLanguage (engine);
             testSampleLibrary (engine);
             testManual (engine);
+            testAssistant (engine);
             testReverseToggle (engine);
         }
     }

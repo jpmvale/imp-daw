@@ -13,6 +13,7 @@
 #include "ui/StepSequencerView.h"
 #include "ui/AudioClipEditor.h"
 #include "ui/BrowserPanel.h"
+#include "ui/AssistantView.h"
 #include "ui/MixerView.h"
 #include "ui/DeviceChainView.h"
 #include "ui/WelcomeScreen.h"
@@ -101,9 +102,15 @@ namespace imp
         void startTutorial (const juce::String& id);
         std::vector<Tutorial> getTutorials();
         TutorialOverlay* getTutorialOverlay() const   { return tutorial.get(); }
+        /** Ajuda > Assistente de produção: chat with Claude that reads and changes the project. */
+        void showAssistant();
+        AssistantWindow* getAssistantWindow() const   { return assistantWindow.get(); }
+        Assistant* getAssistant() const               { return assistant.get(); }
     private:
         std::unique_ptr<ManualWindow> manualWindow;
         std::unique_ptr<TutorialOverlay> tutorial;
+        std::unique_ptr<Assistant> assistant;
+        std::unique_ptr<AssistantWindow> assistantWindow;
     public:
     private:
         bool shouldShowWelcomeOnStartup() const;

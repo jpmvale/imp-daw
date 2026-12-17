@@ -34,6 +34,7 @@ namespace imp
 
         void showLibrary (bool);
         bool isShowingLibrary() const      { return libraryShowing; }
+        SampleLibrary::Library* getLibrary() const   { return library.get(); }
 
         // For the interface test
         std::unique_ptr<SampleLibrary::Library> library;

@@ -140,6 +140,7 @@ set(CORE_SOURCES
     src/model/Language.cpp
     src/model/SampleLibrary.cpp
     src/model/Manual.cpp
+    src/model/Assistant.cpp
     src/model/ClipOps.cpp
     src/model/ProjectFiles.cpp
     src/model/PluginGuard.cpp
@@ -202,6 +203,7 @@ set(UI_SOURCES
     src/ui/BrowserPanel.cpp
     src/ui/SampleLibraryView.cpp
     src/ui/ManualView.cpp
+    src/ui/AssistantView.cpp
     src/ui/Tutorial.cpp
     src/ui/Tutorials.cpp
     src/ui/PianoRoll.cpp

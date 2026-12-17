@@ -175,4 +175,21 @@ void MainComponent::showManual()
     manualWindow->setVisible (true);
     manualWindow->toFront (true);
 }
+
+void MainComponent::showAssistant()
+{
+    if (assistant == nullptr)
+        assistant = std::make_unique<Assistant> (project, [this] { return browser != nullptr ? browser->getLibrary() : nullptr; });
+    if (assistantWindow == nullptr)
+    {
+        assistantWindow = std::make_unique<AssistantWindow> (*assistant);
+        // Beside the song, on the right of the Imp's window
+        auto area = getScreenBounds();
+        const int w = 440, h = std::min (680, std::max (420, area.getHeight() - 40));
+        assistantWindow->setBounds (std::max (0, area.getRight() - w - 16), area.getY() + 20, w, h);
+    }
+    assistantWindow->setVisible (true);
+    assistantWindow->toFront (true);
+    assistantWindow->getView().input.grabKeyboardFocus();
+}
 }

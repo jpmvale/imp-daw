@@ -20,6 +20,7 @@
 #include "model/SandboxOS.h"
 #include "model/Language.h"
 #include "model/Manual.h"
+#include "model/Assistant.h"
 
 namespace imp
 {
@@ -993,6 +994,109 @@ void UiSelfTest::build()
     steps.push_back ({ "tutorial fechado", [this]
     {
         check (main.getTutorialOverlay() == nullptr, "Terminar fecha o tutorial");
+    } });
+
+    // The production assistant, with scripted answers (no network, no key of the user's)
+    auto windowSnapshot = [this] (juce::Component* content, const juce::String& name)
+    {
+        if (content == nullptr)
+            return;
+        auto image = content->createComponentSnapshot (content->getLocalBounds(), true, 1.0f);
+        auto file = folder.getChildFile (name + ".png");
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        juce::PNGImageFormat png;
+        check (out.openedOk() && png.writeImageToStream (image, out), "tela " + name + " desenhada");
+    };
+    steps.push_back ({ "assistente", [this, &project, shared, windowSnapshot]
+    {
+        Assistant::Settings::setFile (folder.getChildFile ("assistente-teste.xml"));
+        Assistant::Settings::setApiKey ({});
+        main.runCommand ("assistant");
+        auto* w = main.assistantWindow.get();
+        check (w != nullptr && w->isVisible(), "Cmd+Shift+A abre o assistente");
+        if (w == nullptr || main.getAssistant() == nullptr)
+            return;
+        auto& v = w->getView();
+        const bool envKey = juce::SystemStats::getEnvironmentVariable ("ANTHROPIC_API_KEY", {}).isNotEmpty();
+        check (envKey || v.isShowingKeyPanel(), "sem chave, a janela pede a chave e explica o custo");
+        check (v.examples.size() == 4 && v.examples[0]->isVisible(), "exemplos para comecar");
+        windowSnapshot (w->getContentComponent(), "29-assistente");
+
+        if (! Language::isSource())
+        {
+            juce::StringArray portuguese;
+            std::function<void (juce::Component&)> scan = [&] (juce::Component& c)
+            {
+                juce::StringArray texts;
+                if (auto l = dynamic_cast<juce::Label*> (&c))       texts.add (l->getText());
+                if (auto b = dynamic_cast<juce::Button*> (&c))      texts.addArray ({ b->getButtonText(), b->getTooltip().startsWith ("http") ? juce::String() : b->getTooltip() });
+                if (auto e = dynamic_cast<juce::TextEditor*> (&c))  texts.add (e->getTextToShowWhenEmpty());
+                for (auto& t : texts)
+                    if (looksPortuguese (t)) portuguese.add (t.substring (0, 60));
+                for (auto* child : c.getChildren())
+                    scan (*child);
+            };
+            scan (v);
+            check (portuguese.isEmpty(), "assistente em " + Language::getCurrent() + ": "
+                   + juce::String (portuguese.size()) + " textos em portugues" + (portuguese.isEmpty() ? juce::String() : ": " + portuguese.joinIntoString (" | ")));
+        }
+
+        v.showKeyPanel (true);
+        v.keyBox.setText ("sk-ant-teste-interface", false);
+        v.saveKeyButton.onClick();
+        check (Assistant::Settings::getApiKey() == "sk-ant-teste-interface" && ! v.isShowingKeyPanel(), "salvar a chave fecha o painel");
+
+        // The answer: tempo, a drum track and its beat, then a sentence
+        auto count = std::make_shared<std::atomic<int>> (0);
+        main.getAssistant()->setTransport ([count] (const Assistant::Request&)
+        {
+            Assistant::Response r;
+            r.status = 200;
+            r.body = (*count)++ == 0
+              ? R"({"content":[{"type":"thinking","thinking":"","signature":"s"},)"
+                R"({"type":"tool_use","id":"toolu_a","name":"set_tempo","input":{"bpm":90}},)"
+                R"({"type":"tool_use","id":"toolu_b","name":"add_track","input":{"kind":"drums","name":"Beat 1"}},)"
+                R"({"type":"tool_use","id":"toolu_c","name":"set_drum_pattern","input":{"track":"Beat 1","rows":{"kick":"x......x..x.....","snare":"....X.......X...","closed_hat":"x.x.x.x.x.x.x.xo"}}}],"stop_reason":"tool_use"})"
+              : R"({"content":[{"type":"text","text":"Pronto: uma batida de **hip-hop a 90 BPM** na faixa Beat 1."}],"stop_reason":"end_turn"})";
+            return r;
+        });
+        (*shared)["assistantTracks"] = te::getAudioTracks (project.getEdit()).size();
+        (*shared)["assistantBpm"] = project.getBpm();
+        project.getUndoManager().beginNewTransaction();
+        v.examples[0]->onClick();
+        check (main.getAssistant()->isBusy() && v.sendButton.getButtonText() == "Parar"_t, "enviando: o botao vira Parar");
+        waitBeforeNextStep ([this] { return main.getAssistant() == nullptr || ! main.getAssistant()->isBusy(); }, 25);
+    } });
+    steps.push_back ({ "assistente: resposta", [this, &project, shared, windowSnapshot]
+    {
+        auto* a = main.getAssistant();
+        auto* w = main.assistantWindow.get();
+        if (a == nullptr || w == nullptr)
+            return;
+        auto tracks = te::getAudioTracks (project.getEdit());
+        auto last = tracks.getLast();
+        auto step = last != nullptr ? dynamic_cast<te::StepClip*> (last->getClips().getFirst()) : nullptr;
+        check (! a->isBusy() && last != nullptr && last->getName() == "Beat 1" && step != nullptr && step->getPattern (0).getNote (0, 7)
+               && std::abs (project.getBpm() - 90.0) < 0.01, "o assistente fez a batida: faixa, padrao e andamento");
+        const auto& entries = a->getEntries();
+        check (entries.size() == 5 && entries[1].type == Assistant::Entry::Type::action && entries[4].type == Assistant::Entry::Type::assistant,
+               "a conversa mostra o pedido, as 3 mudancas e a resposta (" + juce::String ((int) entries.size()) + ")");
+        if (! Language::isSource())
+            for (size_t i = 1; i < std::min<size_t> (4, entries.size()); ++i)
+                check (! looksPortuguese (entries[i].text), "mudanca em " + Language::getCurrent() + ": " + entries[i].text);
+        check (w->getView().getTranscript().getHeight() > 150, "as bolhas da conversa tem altura");
+        windowSnapshot (w->getContentComponent(), "30-assistente-conversa");
+
+        project.getUndoManager().undo();
+        check (te::getAudioTracks (project.getEdit()).size() == (int) (*shared)["assistantTracks"]
+               && std::abs (project.getBpm() - (*shared)["assistantBpm"]) < 0.01, "um Ctrl+Z desfaz tudo o que o assistente fez");
+
+        a->reset();
+        check (a->getEntries().empty() && w->getView().examples[0]->isVisible(), "nova conversa volta aos exemplos");
+        w->setVisible (false);
+        Assistant::Settings::setApiKey ({});
+        Assistant::Settings::setFile ({});
     } });
 
     steps.push_back ({ "fim", [this] { finish(); } });

@@ -31,6 +31,7 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Navegador de sons** (tecla B): pastas de sons (kit do Imp, Música, Downloads ou qualquer pasta), clique para ouvir, arraste para uma faixa ou um slot da Session View, clique duplo adiciona à faixa selecionada.
 - **Biblioteca de sons** (aba Biblioteca do navegador): 151 sons feitos pelo próprio Imp (CC0) e as suas pastas, com busca por nome, categoria, BPM e tom ("808 c#", "loop 90"), filtros, favoritos e prévia dos loops no andamento do projeto.
 - **Manual e tutoriais** (Ajuda > Manual, F1): o manual inteiro dentro do app, com busca, e tutoriais passo a passo que apontam onde clicar (primeira batida, melodia, loop da biblioteca, mixar e exportar).
+- **Assistente de produção (IA, opcional)** (Ajuda > Assistente de produção): um chat com o Claude, usando a sua chave da API da Anthropic, que lê o projeto e faz o que você pede (batidas, linhas de baixo, efeitos, mixer, sons da biblioteca) em um passo de desfazer.
 - **Português e inglês**: a interface e o manual seguem a língua do sistema; Arquivo > Idioma / Language troca. Outras línguas entram com uma tabela de tradução (veja o CHANGELOG).
 - **Importar MIDI** (.mid): arraste para uma faixa de instrumento ou use Arquivo > Importar.
 - **Faixas de retorno** (reverb, delay ou chorus compartilhados): botão "+ Retorno" no mixer; cada faixa ganha um knob de envio (A, B...). O projeto de exemplo já vem com um retorno de reverb.

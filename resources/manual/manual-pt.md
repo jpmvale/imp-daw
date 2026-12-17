@@ -164,6 +164,30 @@ Cada plugin de terceiros roda **isolado**, no seu próprio processo: se ele trav
 
 Um plugin que fez o Imp fechar ao carregar fica desligado; **Plugins > Plugins desligados** liga de novo.
 
+# Assistente de produção (IA)
+
+O assistente é um chat com o **Claude**, da Anthropic, que lê e muda o projeto aberto. Ele é opcional e usa a **sua chave da API** da Anthropic: cada pedido é cobrado na sua conta.
+
+## Começar
+
+1. Abra **Ajuda > Assistente de produção (IA)** (Cmd/Ctrl + Shift + A).
+2. Clique em **Criar uma chave no site da Anthropic**, crie a chave e cole no campo da janela.
+3. Clique em **Salvar a chave**. Ela fica salva só neste computador.
+
+## O que pedir
+
+- "Faça uma batida de hip-hop a 90 BPM": ele cria a faixa de bateria e programa o padrão.
+- "Escreva uma linha de baixo para os acordes do sintetizador": ele lê as notas e escreve um clipe MIDI novo.
+- "Coloque reverb no baixo e abaixe a bateria 3 dB": ele mexe nos efeitos e no mixer.
+- "Ache um loop de bateria a 90 BPM": ele busca na biblioteca e coloca o som no arranjo.
+- "Como faço sidechain?": ele responde com o que está neste manual.
+
+Tudo o que o assistente muda numa resposta vira **um passo de desfazer**: Cmd/Ctrl + Z volta tudo de uma vez. Cada mudança aparece na conversa com um ✓.
+
+## Privacidade
+
+O que você escreve vai para a Anthropic junto com o que o assistente lê do projeto: nomes das faixas, notas, efeitos e nomes dos sons. O áudio não é enviado. **Nova conversa** começa do zero, e abrir outro projeto também.
+
 # Atalhos
 
 | Tecla | Ação |
@@ -186,6 +210,7 @@ Um plugin que fez o Imp fechar ao carregar fica desligado; **Plugins > Plugins d
 | Cmd/Ctrl + E | Exportar |
 | Cmd/Ctrl + B | Renderizar em áudio |
 | F1 | Manual |
+| Cmd/Ctrl + Shift + A | Assistente de produção |
 
 **Ajuda > Atalhos do teclado** muda qualquer atalho: clique no atalho e aperte a tecla nova.
 
