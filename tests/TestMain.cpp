@@ -4,6 +4,8 @@
 #include <map>
 #include <csignal>
 #include <mutex>
+#include <atomic>
+#include <cstdio>
 #if JUCE_LINUX || JUCE_MAC
  #include <sys/stat.h>
 #endif
@@ -8669,8 +8671,43 @@ namespace
 static void testsCrashed (void*)
 {
     std::cout.flush();
-    std::cerr << "\n*** ImpTests caiu. Pilha:\n" << juce::SystemStats::getStackBacktrace() << std::endl;
+    std::fputs ("\n*** ImpTests caiu. Pilha:\n", stderr);
+    std::fflush (stderr);
+    std::cerr << juce::SystemStats::getStackBacktrace() << std::endl;
 }
+
+#if JUCE_WINDOWS
+ // Below every test: windows.h defines macros such as "near"
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #include <windows.h>
+ // Sees a crash before anything else can (heap corruption never reaches the crash handler):
+ // prints the code and where, then the stack when it is safe to walk it
+ static LONG WINAPI testsException (EXCEPTION_POINTERS* ep)
+ {
+     const auto code = (unsigned long) ep->ExceptionRecord->ExceptionCode;
+     const bool fatal = code == 0xC0000005 || code == 0xC0000374 || code == 0xC00000FD || code == 0xC0000409
+                     || code == 0xC000001D || code == 0xC0000094 || code == 0xC0000096;
+     static std::atomic<int> reported { 0 };
+     if (! fatal || reported++ > 2)
+         return EXCEPTION_CONTINUE_SEARCH;
+     char module[MAX_PATH] = "?";
+     HMODULE handle = nullptr;
+     auto address = ep->ExceptionRecord->ExceptionAddress;
+     if (GetModuleHandleExA (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR) address, &handle))
+         GetModuleFileNameA (handle, module, MAX_PATH);
+     std::fprintf (stderr, "\n*** excecao 0x%08lX em %s+0x%llx (thread %lu)\n", code, module,
+                   (unsigned long long) ((const char*) address - (const char*) handle), (unsigned long) GetCurrentThreadId());
+     std::fflush (stderr);
+     if (code == 0xC0000005 || code == 0xC000001D || code == 0xC0000094 || code == 0xC0000096)
+         std::cerr << juce::SystemStats::getStackBacktrace() << std::endl;
+     return EXCEPTION_CONTINUE_SEARCH;
+ }
+#endif
 
 int main (int argc, char** argv)
 {
@@ -8696,6 +8733,7 @@ int main (int argc, char** argv)
    #if JUCE_WINDOWS
     // abort() (pure virtual call, uncaught exception) isn't an SEH crash
     std::signal (SIGABRT, [] (int) { testsCrashed (nullptr); std::_Exit (3); });
+    AddVectoredExceptionHandler (1, testsException);
    #endif
 
     juce::ScopedJuceInitialiser_GUI init;

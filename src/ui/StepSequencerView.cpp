@@ -152,7 +152,7 @@ void StepSequencerView::setClip (te::StepClip* c)
         stepsBox.setSelectedId (c->getPattern (0).getNumNotes(), juce::dontSendNotification);
         if (auto t = dynamic_cast<te::AudioTrack*> (c->getTrack()))
             kitBox.setSelectedItemIndex (DrumKit::getKitIds().indexOf (state.project.getDrumKit (*t)), juce::dontSendNotification);
-        titleLabel.setText (c->getTrack()->getName() + juce::String::fromUTF8 (" \xe2\x80\x94 ") + c->getName(), juce::dontSendNotification);
+        titleLabel.setText ((c->getTrack() != nullptr ? c->getTrack()->getName() : juce::String()) + juce::String::fromUTF8 (" \xe2\x80\x94 ") + c->getName(), juce::dontSendNotification);
     }
     else
     {
@@ -242,7 +242,11 @@ void StepSequencerView::paint (juce::Graphics& g)
     const int numChans = clip->getChannels().size();
     const float cellW = area.getWidth() / (float) numSteps;
     const int playing = currentStep();
-    auto colour = clip->getTrack()->getColour();
+    // Its track was just deleted: the watcher drops the clip soon, but a repaint can come
+    // first (stopping the transport repaints the playing step)
+    auto track = clip->getTrack();
+    if (track == nullptr) return;
+    auto colour = track->getColour();
 
     for (int c = 0; c < numChans; ++c)
     {

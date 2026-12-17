@@ -986,7 +986,14 @@ void UiSelfTest::build()
         project.getTransport().stop (false, false);
         project.getEdit().tempoSequence.getTempo (0)->setBpm ((*shared)["bpm"]);
         if (auto track = state.getSelectedTrack(); track != nullptr && getTrackKind (*track) == TrackKind::drums)
+        {
             project.deleteTrack (*track);
+            // The step sequencer still shows the deleted track's clip until its watcher runs:
+            // drawing it now used to crash (seen on CI after stopping the transport)
+            if (main.stepSeq != nullptr)
+                main.stepSeq->createComponentSnapshot (main.stepSeq->getLocalBounds(), true, 1.0f);
+            check (true, "o step sequencer desenha mesmo com a faixa do clipe apagada");
+        }
         if (main.manualWindow != nullptr)
             main.manualWindow->setVisible (false);
         waitBeforeNextStep ([this] { return main.getTutorialOverlay() == nullptr; }, 10);
