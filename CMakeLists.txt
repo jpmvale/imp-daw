@@ -247,6 +247,11 @@ if (IMP_BUILD_TESTS)
     target_link_libraries(ImpTests PRIVATE ImpAssets)
     target_compile_definitions(ImpTests PRIVATE IMP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}" IMP_BINARY_DIR="${CMAKE_BINARY_DIR}")
     imp_configure(ImpTests)
+    if (MSVC)
+        # Symbols, so a crash in the tests prints function names (crash handler in TestMain)
+        target_compile_options(ImpTests PRIVATE /Z7)
+        target_link_options(ImpTests PRIVATE /DEBUG)
+    endif()
 
     # A VST3 that crashes and hangs on purpose, for the plugin sandbox test
     juce_add_plugin(ImpTestPlugin

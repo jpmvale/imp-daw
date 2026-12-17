@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include <set>
 #include <map>
+#include <csignal>
 #include "model/Project.h"
 #include "model/EngineBehaviour.h"
 #include "model/SynthPresets.h"
@@ -8404,6 +8405,14 @@ namespace
 
 }
 
+// A crash prints where it happened (the CI log is all there is to go on; Windows builds
+// the tests with symbols for this)
+static void testsCrashed (void*)
+{
+    std::cout.flush();
+    std::cerr << "\n*** ImpTests caiu. Pilha:\n" << juce::SystemStats::getStackBacktrace() << std::endl;
+}
+
 int main (int argc, char** argv)
 {
     // Started by the plugin sandbox test to host one plugin
@@ -8424,6 +8433,11 @@ int main (int argc, char** argv)
         return 0;
     }
     imp::PluginSandbox::setExecutable (juce::File::getSpecialLocation (juce::File::currentExecutableFile));
+    juce::SystemStats::setApplicationCrashHandler (testsCrashed);
+   #if JUCE_WINDOWS
+    // abort() (pure virtual call, uncaught exception) isn't an SEH crash
+    std::signal (SIGABRT, [] (int) { testsCrashed (nullptr); std::_Exit (3); });
+   #endif
 
     juce::ScopedJuceInitialiser_GUI init;
     {
