@@ -138,6 +138,7 @@ set(CORE_SOURCES
     src/model/ClipEdit.cpp
     src/model/Takes.cpp
     src/model/Language.cpp
+    src/model/SampleLibrary.cpp
     src/model/ClipOps.cpp
     src/model/ProjectFiles.cpp
     src/model/PluginGuard.cpp
@@ -198,6 +199,7 @@ set(UI_SOURCES
     src/ui/SessionView.cpp
     src/ui/AudioClipEditor.cpp
     src/ui/BrowserPanel.cpp
+    src/ui/SampleLibraryView.cpp
     src/ui/PianoRoll.cpp
     src/ui/StepSequencerView.cpp
     src/ui/MixerView.cpp

@@ -1,5 +1,7 @@
 // Headless tests for the Imp model layer: run with `ctest` or ./ImpTests
 #include <JuceHeader.h>
+#include <set>
+#include <map>
 #include "model/Project.h"
 #include "model/EngineBehaviour.h"
 #include "model/SynthPresets.h"
@@ -53,6 +55,7 @@
 #include "model/ProjectFiles.h"
 #include "model/PluginGuard.h"
 #include "model/Language.h"
+#include "model/SampleLibrary.h"
 #include "model/MixEffects.h"
 #include "model/ModEffects.h"
 #include "model/ConvolutionReverb.h"
@@ -3068,6 +3071,218 @@ namespace
             }
         }
         return texts;
+    }
+
+    void testSampleLibrary (te::Engine&)
+    {
+        std::cout << "Biblioteca de sons" << std::endl;
+        namespace SL = imp::SampleLibrary;
+
+        // What a file name says
+        struct NameCase { const char* path; const char* category; double bpm; int key; bool minor; };
+        const NameCase names[] = {
+            { "/x/Drums/Kicks/Kick_Hard_01.wav",          "kick",   0,   -1, false },
+            { "/x/Samples/808s/808 Long C#m.wav",         "808",    0,    1, true },
+            { "/x/Loops/Boom Bap Drums 90 BPM.wav",       "drums",  90,  -1, false },
+            { "/x/Sons/Bateria/caixa seca.wav",           "snare",  0,   -1, false },
+            { "/x/FX/Riser_8bars.wav",                    "fx",     0,   -1, false },
+            { "/x/Vocals/Vox_Chop_Am_120bpm.wav",         "vocal",  120,  9, true },
+            { "/x/Pads/Warm Pad in F.wav",                "synth",  0,    5, false },
+            { "/x/Kick A.wav",                            "kick",   0,   -1, false },
+            { "/x/Percussão/Pandeiro.wav",                "perc",   0,   -1, false },
+            { "/x/stuff/hihat_open Bb.wav",               "hat",    0,   10, false },
+            { "/x/Meus sons/sem nome.wav",                "",       0,   -1, false },
+        };
+        for (auto& c : names)
+        {
+            const auto g = SL::guessFromPath (juce::String::fromUTF8 (c.path));
+            check (g.category == c.category && std::abs (g.bpm - c.bpm) < 0.01 && g.key == c.key && (c.key < 0 || g.minor == c.minor),
+                   juce::String::fromUTF8 (c.path) + " -> " + g.category + " " + juce::String (g.bpm) + " BPM, tom " + juce::String (g.key) + (g.minor ? "m" : ""));
+        }
+        check (SL::guessFromPath ("/x/Loops/Trap.wav").loopWord && ! SL::guessFromPath ("/x/One shots/Trap.wav").loopWord, "pasta Loops marca loop");
+        check (SL::normalise (juce::String::fromUTF8 ("Música AÇÃO")) == "musica acao", "busca sem acentos");
+
+        // The Imp's own sounds
+        auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-biblioteca-teste");
+        root.deleteRecursively();
+        auto builtIn = root.getChildFile ("Biblioteca");
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        float lastProgress = -1.0f;
+        const bool made = SL::createBuiltIn (builtIn, [&lastProgress] (float p) { lastProgress = p; return true; });
+        const double seconds = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+        check (made && SL::isBuiltInReady (builtIn) && lastProgress >= 1.0f, "sons do Imp feitos em " + juce::String (seconds, 1) + " s");
+        check (builtIn.getChildFile ("LICENCA.txt").loadFileAsString().contains ("CC0"), "sons livres (CC0), sem samples de terceiros");
+        const auto entries = SL::readBuiltIn (builtIn);
+        check (entries.size() >= 120, juce::String (entries.size()) + " sons do Imp");
+
+        std::set<juce::String> categories;
+        juce::StringArray problems;
+        std::set<int> keys808;
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        const auto table = imp::Language::getTable ("en");
+        for (auto& e : entries)
+        {
+            categories.insert (e.category);
+            if (! table.containsKey (e.label) && problems.size() < 8)
+                problems.add ("sem ingles: " + e.label);
+            if (e.category == "808")
+                keys808.insert (e.key);
+            if (e.kind == SL::Kind::midi)
+            {
+                juce::MidiFile mf;
+                juce::FileInputStream in (e.file);
+                int notes = 0;
+                if (in.openedOk() && mf.readFrom (in))
+                    for (int t = 0; t < mf.getNumTracks(); ++t)
+                        for (auto* ev : *mf.getTrack (t))
+                            notes += ev->message.isNoteOn() ? 1 : 0;
+                if (notes == 0 && problems.size() < 8)
+                    problems.add ("MIDI sem notas: " + e.file.getFileName());
+                continue;
+            }
+            std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (e.file));
+            if (r == nullptr) { problems.add ("nao abre: " + e.file.getFileName()); continue; }
+            juce::AudioBuffer<float> b ((int) r->numChannels, (int) r->lengthInSamples);
+            r->read (&b, 0, b.getNumSamples(), 0, true, true);
+            const float peak = b.getMagnitude (0, b.getNumSamples());
+            const double len = (double) r->lengthInSamples / r->sampleRate;
+            bool ok = peak > 0.05f && peak <= 1.0f && std::abs (len - e.seconds) < 0.01;
+            if (e.kind == SL::Kind::loop && e.bpm > 0.0)
+            {
+                // Whole bars: drum loops 2, chord loops 4 (one chord per bar)
+                const double bar = 4.0 * 60.0 / e.bpm;
+                ok = ok && std::abs (len / bar - std::round (len / bar)) < 0.001 && std::round (len / bar) >= 2.0;
+            }
+            if (e.kind == SL::Kind::oneShot)
+                ok = ok && len < 9.0;
+            if (! ok && problems.size() < 8)
+                problems.add (e.file.getFileName() + " (pico " + juce::String (peak, 2) + ", " + juce::String (len, 2) + " s)");
+        }
+        for (auto& c : SL::getCategories())
+            if (! table.containsKey (c.label) && problems.size() < 8)
+                problems.add ("categoria sem ingles: " + c.label);
+        check (problems.isEmpty(), "todos os sons abrem, tem som, duram o certo e tem nome em ingles" + (problems.isEmpty() ? juce::String() : ": " + problems.joinIntoString (", ")));
+        juce::StringArray missing;
+        for (auto id : { "kick", "snare", "clap", "hat", "cymbal", "tom", "perc", "808", "bass", "chords", "synth", "fx", "drums" })
+            if (categories.count (id) == 0)
+                missing.add (id);
+        check (missing.isEmpty(), "sons em todas as categorias" + (missing.isEmpty() ? juce::String() : ": faltam " + missing.joinIntoString (", ")));
+        check (keys808.size() == 12, "808 nas 12 notas (" + juce::String ((int) keys808.size()) + ")");
+
+        // The library: the Imp's sounds plus a folder of the user's
+        auto userFolder = root.getChildFile ("Meus sons");
+        auto writeTone = [] (const juce::File& f, double secs)
+        {
+            f.getParentDirectory().createDirectory();
+            juce::AudioBuffer<float> b (1, (int) (secs * 44100.0));
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                b.setSample (0, i, 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * 220.0 * i / 44100.0));
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> out = f.createOutputStream();
+            if (auto w = wav.createWriterFor (out, juce::AudioFormatWriterOptions{}.withSampleRate (44100.0).withNumChannels (1).withBitsPerSample (16)))
+                w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        };
+        writeTone (userFolder.getChildFile ("Kicks/Meu Kick 01.wav"), 0.3);
+        writeTone (userFolder.getChildFile ("Loops/Groove 120 BPM Am.wav"), 4.0);
+        userFolder.getChildFile ("leia-me.txt").replaceWithText ("nao e som");
+        userFolder.getChildFile ("quebrado.wav").replaceWithText ("nao e wav");
+        builtIn.getChildFile ("drums").findChildFiles (juce::File::findFiles, false, "*.mid")[0].copyFileTo (userFolder.getChildFile ("ritmo.mid"));
+
+        auto settings = root.getChildFile ("biblioteca-usuario.xml");
+        {
+            SL::Library lib (settings, builtIn);
+            check (lib.getEntries().size() == entries.size(), "sons do Imp aparecem na hora");
+            lib.addFolder (userFolder);
+            lib.waitUntilReady (20000);
+            const auto all = lib.getEntries();
+            const SL::Entry* myKick = nullptr;
+            const SL::Entry* myLoop = nullptr;
+            int mine = 0;
+            for (auto& e : all)
+                if (! e.builtIn)
+                {
+                    ++mine;
+                    if (e.file.getFileName() == "Meu Kick 01.wav") myKick = &e;
+                    if (e.file.getFileName() == "Groove 120 BPM Am.wav") myLoop = &e;
+                }
+            check (mine == 3, "a pasta do usuario entra com 3 sons (sem o texto e o wav quebrado): " + juce::String (mine));
+            check (myKick != nullptr && myKick->category == "kick" && myKick->kind == SL::Kind::oneShot && std::abs (myKick->seconds - 0.3) < 0.01,
+                   "o bumbo do usuario: categoria, one-shot e duracao");
+            check (myLoop != nullptr && myLoop->kind == SL::Kind::loop && myLoop->bpm == 120.0 && myLoop->key == 9 && myLoop->minor,
+                   "o loop do usuario: 120 BPM, Am");
+            check (lib.getStatus().contains (juce::String (all.size())), "status com o total: " + lib.getStatus());
+
+            auto count = [&lib] (const SL::Query& q, std::function<bool (const SL::Entry&)> all = {})
+            {
+                auto r = lib.search (q);
+                for (auto& e : r)
+                    if (all && ! all (e)) return -1;
+                return r.size();
+            };
+            SL::Query q;
+            q.text = "bumbo";
+            const int kicks = count (q, [] (const SL::Entry& e) { return e.category == "kick"; });
+            check (kicks >= 13, "buscar 'bumbo' acha os bumbos (" + juce::String (kicks) + ")");
+            q.text = "kick";
+            check (count (q) == kicks, "'kick' acha os mesmos");
+            q.text = "808 c#";
+            auto found = lib.search (q);
+            check (! found.isEmpty() && found[0].category == "808" && found[0].key == 1, "'808 c#' acha o 808 em C#");
+            q.text = "loop 90";
+            found = lib.search (q);
+            check (! found.isEmpty() && found[0].bpm == 90.0, "'loop 90' acha loops a 90 BPM primeiro");
+            q.text = "am";
+            check (count (q, [] (const SL::Entry& e) { return (e.key == 9 && e.minor) || SL::normalise (e.getName()).contains ("am"); }) > 0, "'am' acha o que esta em La menor");
+            q.text = juce::String::fromUTF8 ("percussão");
+            check (count (q) >= 18, "busca com acento");
+            q.text = "nada disso existe";
+            check (count (q) == 0, "busca sem resultado");
+            SL::Query fx;
+            fx.category = "fx";
+            check (count (fx, [] (const SL::Entry& e) { return e.category == "fx"; }) >= 12, "categoria FX");
+            SL::Query midi;
+            midi.kind = (int) SL::Kind::midi;
+            check (count (midi, [] (const SL::Entry& e) { return e.kind == SL::Kind::midi; }) >= 21, "so MIDI");
+
+            lib.setFavourite (myKick != nullptr ? myKick->file : juce::File(), true);
+            SL::Query favs;
+            favs.favouritesOnly = true;
+            check (count (favs) == 1, "favoritos");
+        }
+        {
+            SL::Library again (settings, builtIn);
+            SL::Query favs;
+            favs.favouritesOnly = true;
+            check (again.search (favs).size() == 1 && again.getFolders().size() == 1 && again.getEntries().size() == entries.size() + 3,
+                   "pasta, favorito e indice ficam guardados");
+            again.removeFolder (userFolder);
+            check (again.getEntries().size() == entries.size(), "tirar a pasta tira os sons dela");
+
+            imp::Language::setCurrent ("en");
+            SL::Query q;
+            q.text = "kick";
+            auto r = again.search (q);
+            check (! r.isEmpty() && r[0].getName() == "Kick 01" && SL::getCategoryName ("hat") == "Hi-hat",
+                   "em ingles: " + (r.isEmpty() ? juce::String() : r[0].getName()) + ", " + SL::getCategoryName ("hat"));
+            q.text = "bumbo";
+            check (again.search (q).size() == r.size(), "em ingles, buscar em portugues tambem acha");
+            imp::Language::setCurrent ("pt");
+        }
+
+        // Preview in tempo: longer, same pitch
+        juce::AudioBuffer<float> tone (1, 44100);
+        for (int i = 0; i < tone.getNumSamples(); ++i)
+            tone.setSample (0, i, 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * 440.0 * i / 44100.0));
+        auto slower = SL::stretch (tone, 1.25, 44100.0);
+        int crossings = 0;
+        for (int i = 11025 + 1; i < 11025 + 22050; ++i)
+            crossings += (slower.getSample (0, i - 1) < 0.0f) != (slower.getSample (0, i) < 0.0f) ? 1 : 0;
+        const double hz = crossings / 2.0 / 0.5;
+        check (slower.getNumSamples() == 55125 && std::abs (hz - 440.0) < 8.0, "previa no andamento: 1,25x mais longa, mesmo tom (" + juce::String (hz, 1) + " Hz)");
+
+        if (juce::SystemStats::getEnvironmentVariable ("IMP_KEEP_LIBRARY", {}).isEmpty())   // set it to listen to the sounds
+            root.deleteRecursively();
     }
 
     void testLanguage (te::Engine&)
@@ -8209,6 +8424,8 @@ int main (int argc, char** argv)
             testPluginSandbox (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "language")
             testLanguage (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "library")
+            testSampleLibrary (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "reverse")
         {
             for (int round = 0; round < juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ROUNDS", "1").getIntValue(); ++round)
@@ -8242,6 +8459,7 @@ int main (int argc, char** argv)
             testBigProject (engine);
             testPluginSandbox (engine);
             testLanguage (engine);
+            testSampleLibrary (engine);
             testReverseToggle (engine);
         }
     }

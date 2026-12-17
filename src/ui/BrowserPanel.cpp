@@ -20,6 +20,40 @@ BrowserPanel::BrowserPanel (AppState& s) : state (s)
     titleLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     addAndMakeVisible (titleLabel);
 
+    // Library or folders
+    for (auto* b : { &libraryTab, &foldersTab })
+    {
+        b->setClickingTogglesState (true);
+        b->setRadioGroupId (4242);
+        b->setColour (juce::TextButton::buttonOnColourId, Colours::accent);
+        addAndMakeVisible (b);
+    }
+    libraryTab.setButtonText ("Biblioteca"_t);
+    libraryTab.setTooltip ("Sons do Imp e das suas pastas, com busca e categorias"_t);
+    foldersTab.setButtonText ("Pastas"_t);
+    foldersTab.setTooltip ("Os arquivos do computador, pasta por pasta"_t);
+    libraryTab.onClick = [this] { if (libraryTab.getToggleState()) showLibrary (true); };
+    foldersTab.onClick = [this] { if (foldersTab.getToggleState()) showLibrary (false); };
+
+    library = std::make_unique<SampleLibrary::Library> (
+        juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Imp").getChildFile ("biblioteca-usuario.xml"),
+        SampleLibrary::getBuiltInFolder());
+    libraryView = std::make_unique<SampleLibraryView> (*library, dragDescription);
+    libraryView->onPreview = [this] (const SampleLibrary::Entry& e) { preview (e.file, e.kind == SampleLibrary::Kind::loop ? e.bpm : 0.0); };
+    libraryView->onChosen = [this] (const SampleLibrary::Entry& e)
+    {
+        stopPreview();
+        if (onFileChosen) onFileChosen (e.file);
+    };
+    library->onChange = [this] { libraryView->update(); };
+    addChildComponent (*libraryView);
+    library->refresh();
+
+    tempoButton.setButtonText ("No andamento"_t);
+    tempoButton.setTooltip ("Loops tocam na prévia no BPM do projeto, sem mudar o tom"_t);
+    tempoButton.setToggleState (true, juce::dontSendNotification);
+    addAndMakeVisible (tempoButton);
+
     placeBox.onChange = [this]
     {
         const int i = placeBox.getSelectedId() - 1;
@@ -59,11 +93,25 @@ BrowserPanel::BrowserPanel (AppState& s) : state (s)
 
     auto saved = juce::File (lastFolderFile (state.edit().engine).loadFileAsString().trim());
     setFolder (saved.isDirectory() ? saved : places[0]);
+    showLibrary (true);
+}
+
+void BrowserPanel::showLibrary (bool shouldShow)
+{
+    libraryShowing = shouldShow;
+    libraryTab.setToggleState (shouldShow, juce::dontSendNotification);
+    foldersTab.setToggleState (! shouldShow, juce::dontSendNotification);
+    libraryView->setVisible (shouldShow);
+    placeBox.setVisible (! shouldShow);
+    tree.setVisible (! shouldShow);
+    resized();
 }
 
 BrowserPanel::~BrowserPanel()
 {
     state.edit().engine.getDeviceManager().deviceManager.removeAudioCallback (&player);
+    ++previewGeneration;
+    library->onChange = nullptr;
     transport.setSource (nullptr);
     player.setSource (nullptr);
     tree.removeListener (this);
@@ -137,16 +185,44 @@ juce::File BrowserPanel::getDraggedFile (const juce::DragAndDropTarget::SourceDe
 
     if (auto t = dynamic_cast<juce::FileTreeComponent*> (details.sourceComponent.get()))
         return t->getSelectedFile();
+    if (auto l = dynamic_cast<SampleLibraryView::List*> (details.sourceComponent.get()))
+        return l->getDragFile ? l->getDragFile() : juce::File();
 
     return {};
 }
 
 //==============================================================================
-void BrowserPanel::preview (const juce::File& f)
+void BrowserPanel::preview (const juce::File& f, double fileBpm)
 {
     stopPreview();
     if (! previewButton.getToggleState() || ! isAudioFile (f))
         return;
+
+    // A loop "in tempo": stretched to the project's BPM on a background thread, same pitch
+    const double projectBpm = state.edit().tempoSequence.getBpmAt (te::TimePosition());
+    if (fileBpm > 0.0 && tempoButton.getToggleState() && std::abs (projectBpm - fileBpm) > 0.05)
+    {
+        const int generation = ++previewGeneration;
+        juce::Component::SafePointer<BrowserPanel> safe (this);
+        juce::Thread::launch ([safe, f, ratio = fileBpm / projectBpm, generation]
+        {
+            juce::AudioFormatManager fm;
+            fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (f));
+            if (reader == nullptr || reader->lengthInSamples > (juce::int64) (reader->sampleRate * 60.0))
+                return;
+            juce::AudioBuffer<float> audio ((int) juce::jlimit (1u, 2u, reader->numChannels), (int) reader->lengthInSamples);
+            reader->read (&audio, 0, audio.getNumSamples(), 0, true, true);
+            auto stretched = SampleLibrary::stretch (audio, ratio, reader->sampleRate);
+            const double rate = reader->sampleRate;
+            juce::MessageManager::callAsync ([safe, generation, rate, b = std::move (stretched)]() mutable
+            {
+                if (safe != nullptr && safe->previewGeneration == generation)
+                    safe->playBuffer (std::move (b), rate);
+            });
+        });
+        return;
+    }
 
     if (auto reader = formats.createReaderFor (f))
     {
@@ -158,11 +234,21 @@ void BrowserPanel::preview (const juce::File& f)
     }
 }
 
+void BrowserPanel::playBuffer (juce::AudioBuffer<float> audio, double sampleRate)
+{
+    stopPreview();
+    memorySource = std::make_unique<juce::MemoryAudioSource> (audio, true, false);
+    transport.setSource (memorySource.get(), 0, nullptr, sampleRate);
+    transport.setPosition (0.0);
+    transport.start();
+}
+
 void BrowserPanel::stopPreview()
 {
     transport.stop();
     transport.setSource (nullptr);
     readerSource.reset();
+    memorySource.reset();
 }
 
 void BrowserPanel::selectionChanged() {}
@@ -192,21 +278,33 @@ void BrowserPanel::paint (juce::Graphics& g)
     g.setColour (Colours::textDim);
     g.setFont (juce::FontOptions (11.0f));
     g.drawFittedText ("Arraste para uma faixa ou slot. Clique duplo adiciona à faixa selecionada."_t,
-                      getLocalBounds().removeFromBottom (58).reduced (8, 2).removeFromBottom (30),
+                      getLocalBounds().removeFromBottom (32).reduced (8, 2),
                       juce::Justification::topLeft, 2);
 }
 
 void BrowserPanel::resized()
 {
     auto r = getLocalBounds().reduced (6);
-    titleLabel.setBounds (r.removeFromTop (22));
-    placeBox.setBounds (r.removeFromTop (26));
+    auto top = r.removeFromTop (22);
+    foldersTab.setBounds (top.removeFromRight (58).reduced (0, 1));
+    libraryTab.setBounds (top.removeFromRight (74).reduced (0, 1));
+    titleLabel.setBounds (top);
     r.removeFromTop (4);
 
-    auto bottom = r.removeFromBottom (56);
+    auto bottom = r.removeFromBottom (78);
     auto row = bottom.removeFromTop (24);
-    previewButton.setBounds (row.removeFromLeft (130));
+    previewButton.setBounds (row.removeFromLeft (juce::jmin (130, row.getWidth() / 2)));
     previewVolume.setBounds (row);
-    tree.setBounds (r);
+    tempoButton.setBounds (bottom.removeFromTop (22));
+    tempoButton.setVisible (libraryShowing);
+
+    if (libraryShowing)
+        libraryView->setBounds (r);
+    else
+    {
+        placeBox.setBounds (r.removeFromTop (26));
+        r.removeFromTop (4);
+        tree.setBounds (r);
+    }
 }
 }

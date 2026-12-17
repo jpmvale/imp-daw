@@ -755,6 +755,130 @@ void UiSelfTest::build()
         *sandboxed = nullptr;
     } });
 
+    // The sound library: the Imp's own sounds, search, category, kind, preview in tempo,
+    // drag onto the arrangement (the loop follows the project's tempo)
+    steps.push_back ({ "biblioteca", [this]
+    {
+        if (! main.browserVisible)
+            main.toggleBrowser();
+        auto& b = *main.browser;
+        b.showLibrary (true);
+        check (b.libraryView->isVisible() && b.libraryTab.getToggleState(), "a aba Biblioteca abre");
+        waitBeforeNextStep ([&b] { return ! b.library->isBusy() && b.library->getEntries().size() >= 150; }, 100);
+    } });
+
+    steps.push_back ({ "biblioteca: busca", [this, &state, shared]
+    {
+        auto& b = *main.browser;
+        auto& v = *b.libraryView;
+        const int total = b.library->getEntries().size();
+        v.searchBox.setText ({}, false);
+        v.update();
+        check (total >= 150 && v.getResults().size() == total, "a biblioteca tem os sons do Imp: " + juce::String (total) + ", " + b.library->getStatus());
+
+        auto results = [&v] (const juce::String& text, std::function<bool (const SampleLibrary::Entry&)> ok) -> juce::String
+        {
+            v.searchBox.setText (text, false);
+            v.update();
+            int bad = 0;
+            for (auto& e : v.getResults())
+                bad += ok (e) ? 0 : 1;
+            return juce::String (v.getResults().size()) + (bad > 0 ? ", " + juce::String (bad) + " errados" : juce::String());
+        };
+        const auto kicks = results (Language::isSource() ? "bumbo" : "kick", [] (const SampleLibrary::Entry& e) { return e.category == "kick"; });
+        check (kicks.getIntValue() >= 12 && ! kicks.contains ("errados"), "buscar bumbo mostra so bumbos: " + kicks);
+
+        v.searchBox.setText ({}, false);
+        int fxId = 0;
+        for (size_t i = 0; i < SampleLibrary::getCategories().size(); ++i)
+            if (SampleLibrary::getCategories()[i].id == "fx")
+                fxId = (int) i + 2;
+        v.categoryBox.setSelectedId (fxId, juce::sendNotificationSync);
+        const auto fx = results ({}, [] (const SampleLibrary::Entry& e) { return e.category == "fx"; });
+        check (fx.getIntValue() >= 12 && ! fx.contains ("errados"), "categoria FX: " + fx);
+        v.categoryBox.setSelectedId (1, juce::sendNotificationSync);
+        v.kindBox.setSelectedId (4, juce::sendNotificationSync);
+        const auto midi = results ({}, [] (const SampleLibrary::Entry& e) { return e.kind == SampleLibrary::Kind::midi; });
+        check (midi.getIntValue() >= 20 && ! midi.contains ("errados"), "so MIDI: " + midi);
+        v.kindBox.setSelectedId (3, juce::sendNotificationSync);
+
+        // A drum loop at 90 BPM: click to hear it at the project's tempo
+        results ("90", [] (const SampleLibrary::Entry&) { return true; });
+        check (! v.getResults().isEmpty() && std::abs (v.getResults()[0].bpm - 90.0) < 0.01 && v.getResults()[0].kind == SampleLibrary::Kind::loop,
+               "'90' nos loops acha o loop a 90 BPM");
+        if (v.getResults().isEmpty())
+            return;
+        auto pos = v.list.getRowPosition (0, true).getCentre();
+        if (auto row = v.list.getComponentAt (pos))
+        {
+            const auto local = row->getLocalPoint (&v.list, pos).toFloat();
+            row->mouseDown (mouse (*row, local, local, juce::ModifierKeys::leftButtonModifier, false));
+            row->mouseUp (mouse (*row, local, local, {}, false));
+        }
+        check (v.list.getSelectedRow() == 0, "clicar seleciona o som");
+        (*shared)["loopSeconds"] = v.getResults()[0].seconds;
+        (*shared)["projectBpm"] = state.edit().tempoSequence.getBpmAt (te::TimePosition());
+        snapshot ("25-biblioteca");
+        auto* browser = &b;
+        waitBeforeNextStep ([browser] { return browser->isPreviewPlaying(); }, 25);
+    } });
+
+    steps.push_back ({ "biblioteca: previa e arrastar", [this, &project, shared]
+    {
+        auto& b = *main.browser;
+        auto& v = *b.libraryView;
+        const double expected = (*shared)["loopSeconds"] * 90.0 / (*shared)["projectBpm"];
+        check (b.isPreviewPlaying() && std::abs (b.getPreviewLengthSeconds() - expected) < 0.1,
+               "a previa toca o loop no andamento do projeto (" + juce::String (b.getPreviewLengthSeconds(), 2) + " s, esperado "
+               + juce::String (expected, 2) + " s)");
+
+        // Drag the loop below the last track: a new audio track with the loop, following the tempo
+        juce::DragAndDropTarget::SourceDetails details (juce::var (BrowserPanel::dragDescription), &v.list, {});
+        const auto file = BrowserPanel::getDraggedFile (details);
+        check (! v.getResults().isEmpty() && file == v.getResults()[0].file, "arrastar leva o arquivo do som");
+        auto& lanes = main.arrangement->lanes;
+        details.localPosition = { 40, lanes.getHeight() - 4 };
+        const int tracksBefore = project.getTracks().size();
+        const int clipsBefore = countClips();
+        check (lanes.isInterestedInDragSource (details), "o arranjo aceita o som da biblioteca");
+        lanes.itemDropped (details);
+        te::WaveAudioClip* dropped = nullptr;
+        for (auto c : allClips())
+            if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
+                if (w->getOriginalFile() == file)
+                    dropped = w;
+        check (countClips() == clipsBefore + 1 && dropped != nullptr && dropped->getAutoTempo()
+                 && std::abs (AudioClips::getSourceBpm (*dropped) - 90.0) < 0.01,
+               "o loop entra numa faixa nova e segue o andamento (" + juce::String (dropped != nullptr ? AudioClips::getSourceBpm (*dropped) : 0.0, 1) + " BPM)");
+        project.getUndoManager().undo();
+        check (countClips() == clipsBefore && project.getTracks().size() == tracksBefore, "desfazer tira o loop");
+
+        // In another language the library speaks it too (names, categories, controls)
+        if (! Language::isSource())
+        {
+            v.kindBox.setSelectedId (1, juce::sendNotificationSync);
+            v.searchBox.setText ({}, false);
+            v.update();
+            juce::StringArray texts;
+            collectTexts (b, texts, nullptr);
+            texts.add (v.searchBox.getTextToShowWhenEmpty());
+            for (auto& e : v.getResults())
+                texts.add (e.getName() + " " + e.describe());
+            texts.removeEmptyStrings();
+            texts.removeDuplicates (false);
+            juce::StringArray portuguese;
+            for (auto& t : texts)
+                if (looksPortuguese (t))
+                    portuguese.add ("\"" + t + "\"");
+            check (portuguese.isEmpty(), "biblioteca em " + Language::getDisplayName (Language::getCurrent()) + ": " + juce::String (texts.size())
+                   + " textos, " + juce::String (portuguese.size()) + " em portugues" + (portuguese.isEmpty() ? juce::String() : ": " + portuguese.joinIntoString (", ").substring (0, 1500)));
+        }
+        v.kindBox.setSelectedId (1, juce::sendNotificationSync);
+        v.searchBox.setText ({}, false);
+        v.update();
+        snapshot ("26-biblioteca-lista");
+    } });
+
     steps.push_back ({ "fim", [this] { finish(); } });
 }
 

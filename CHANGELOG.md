@@ -68,6 +68,13 @@
 - **Outras línguas**: as traduções ficam numa tabela de texto. Copie a tabela inglesa (resources/lang/en.txt) para a pasta "idiomas" dentro da pasta de dados do Imp (no Mac ~/Library/Imp, no Windows %APPDATA%\Imp, no Linux ~/.config/Imp) com o código da língua no nome (es.txt, fr.txt...), traduza o lado direito de cada linha e a língua aparece no menu.
 - Projetos feitos numa língua abrem na outra: nomes de presets, batidas e progressões ficam guardados do mesmo jeito e aparecem na língua escolhida.
 
+### Biblioteca de sons
+- **Biblioteca no Navegador** (aba **Biblioteca**, ao lado de **Pastas**): busca por nome, categoria, BPM e tom ao mesmo tempo ("bumbo", "808 c#", "loop 90", "Am"), em português ou inglês, com ou sem acento. Filtros por categoria (bumbo, caixa, palmas, chimbal, pratos, tons, percussão, 808, baixo, acordes, sintetizador, FX, voz, bateria) e por tipo (one-shots, loops, MIDI).
+- **151 sons do próprio Imp**, livres para qualquer uso (CC0, sem samples de terceiros): bumbos, caixas, palmas, chimbais, pratos, tons, percussões, 808 em todas as notas, baixos, stabs, pads, risers, impactos e outros efeitos, loops de bateria de cada batida pronta (áudio e MIDI) e progressões de acordes (áudio e MIDI). Eles são criados na primeira vez que o Imp abre, em cerca de um segundo.
+- **Suas pastas na biblioteca**: em **+ Pasta**, escolha pastas de sons suas. O Imp adivinha a categoria, o BPM e o tom pelo nome do arquivo e das pastas ("Kicks/Kick_Hard_01.wav", "Vox_Chop_Am_120bpm.wav"). Os arquivos ficam onde estão.
+- **Favoritos**: clique na estrela de um som; o botão ★ mostra só os favoritos.
+- **Prévia no andamento**: com **No andamento** ligado, os loops tocam na prévia no BPM do projeto, sem mudar o tom. Arrastados para o arranjo, eles também seguem o andamento.
+
 ### Web
 - No **Imp LITE** os sons do kit também tocam inteiros e os chimbais se cortam, como no app.
 

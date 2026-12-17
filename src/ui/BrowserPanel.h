@@ -2,11 +2,14 @@
 #include <JuceHeader.h>
 #include "ui/AppState.h"
 #include "model/Language.h"
+#include "model/SampleLibrary.h"
+#include "ui/SampleLibraryView.h"
 
 namespace imp
 {
-    /** Side panel listing audio and MIDI files: click to hear, drag onto a track
-        or a Session View slot, double-click to add to the selected track. */
+    /** Side panel with the sound library (search, tags, favourites) and the computer's
+        folders: click to hear, drag onto a track or a Session View slot, double-click
+        to add to the selected track. */
     class BrowserPanel : public juce::Component,
                          private juce::FileBrowserListener
     {
@@ -29,8 +32,22 @@ namespace imp
         /** Called on double-click: add the file to the project. */
         std::function<void (const juce::File&)> onFileChosen;
 
+        void showLibrary (bool);
+        bool isShowingLibrary() const      { return libraryShowing; }
+
+        // For the interface test
+        std::unique_ptr<SampleLibrary::Library> library;
+        std::unique_ptr<SampleLibraryView> libraryView;
+        juce::TextButton libraryTab, foldersTab;
+        juce::ToggleButton tempoButton;
+        bool isPreviewPlaying() const      { return transport.isPlaying(); }
+        double getPreviewLengthSeconds() const  { return transport.getLengthInSeconds(); }
+
     private:
         AppState& state;
+        bool libraryShowing = true;
+        int previewGeneration = 0;
+        std::unique_ptr<juce::MemoryAudioSource> memorySource;
         juce::TimeSliceThread thread { "Imp browser" };
         juce::WildcardFileFilter filter { "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.mid;*.midi", "*", "Audio e MIDI"_t };
         juce::DirectoryContentsList contents { &filter, thread };
@@ -51,7 +68,8 @@ namespace imp
         void fillPlaces();
         void setFolder (const juce::File&);
         void chooseFolder();
-        void preview (const juce::File&);
+        void preview (const juce::File&, double fileBpm = 0.0);
+        void playBuffer (juce::AudioBuffer<float>, double sampleRate);
         void stopPreview();
 
         void selectionChanged() override;
