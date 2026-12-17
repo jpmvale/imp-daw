@@ -1,5 +1,6 @@
 #include "ui/ShortcutEditor.h"
 #include "ui/Theme.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -11,8 +12,8 @@ struct ShortcutEditor::Row : public juce::Component
         addAndMakeVisible (name);
         addAndMakeVisible (key);
         addAndMakeVisible (clear);
-        clear.setTooltip ("Tirar o atalho");
-        key.setTooltip ("Clique e aperte a nova tecla (Esc cancela)");
+        clear.setTooltip ("Tirar o atalho"_t);
+        key.setTooltip ("Clique e aperte a nova tecla (Esc cancela)"_t);
         key.onClick = [this] { editor.startListening (id); };
         clear.onClick = [this] { editor.shortcuts.clearKey (id); editor.refresh(); };
     }
@@ -68,7 +69,7 @@ void ShortcutEditor::refresh()
     for (auto r : rows)
     {
         const bool listening = r->id == listeningFor;
-        auto text = listening ? juce::String::fromUTF8 ("Aperte a tecla...") : shortcuts.describe (r->id);
+        auto text = listening ? "Aperte a tecla..."_t : shortcuts.describe (r->id);
         r->key.setButtonText (text.isEmpty() ? juce::String::fromUTF8 ("—") : text);
         r->key.setToggleState (listening, juce::dontSendNotification);
         r->key.setColour (juce::TextButton::buttonOnColourId, Colours::accent);
@@ -79,8 +80,8 @@ void ShortcutEditor::refresh()
 void ShortcutEditor::startListening (const juce::String& id)
 {
     listeningFor = id;
-    note.setText (juce::String::fromUTF8 ("Aperte a combinação de teclas para \"") + Shortcuts::findCommand (id)->name
-                  + juce::String::fromUTF8 ("\". Esc cancela."), juce::dontSendNotification);
+    note.setText ("Aperte a combinação de teclas para \""_t + Shortcuts::findCommand (id)->name
+                  + "\". Esc cancela."_t, juce::dontSendNotification);
     refresh();
     grabKeyboardFocus();
 }
@@ -102,7 +103,7 @@ bool ShortcutEditor::keyPressed (const juce::KeyPress& k)
     const auto other = shortcuts.setKey (id, k);
     auto text = Shortcuts::findCommand (id)->name + ": " + Shortcuts::describe (k);
     if (other.isNotEmpty())
-        text << juce::String::fromUTF8 ("  (\"") << Shortcuts::findCommand (other)->name << juce::String::fromUTF8 ("\" ficou sem atalho)");
+        text << juce::String::fromUTF8 ("  (\"") << Shortcuts::findCommand (other)->name << "\" ficou sem atalho)"_t;
     note.setText (text, juce::dontSendNotification);
     refresh();
     return true;

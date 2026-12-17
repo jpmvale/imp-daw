@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "ui/AppState.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -28,8 +29,8 @@ namespace imp
         te::Track::Ptr track;
         juce::ComboBox waveBox, syncBox, rateBox;
         juce::Label waveLabel, syncLabel, rateLabel, targetsLabel;
-        juce::ToggleButton bipolarButton { "Bipolar (oscila para os dois lados)" };
-        juce::TextButton removeButton { "X" }, addTargetButton { "+ Destino" };
+        juce::ToggleButton bipolarButton { "Bipolar (oscila para os dois lados)"_t };
+        juce::TextButton removeButton { "X" }, addTargetButton { "+ Destino"_t };
         juce::OwnedArray<ParamKnob> knobs;
         std::unique_ptr<Scope> scope;
         juce::Viewport targetsView;

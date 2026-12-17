@@ -4,6 +4,7 @@
 #include "model/MusicXml.h"
 #include "model/Session.h"
 #include "model/Timeline.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -32,12 +33,12 @@ namespace
     {
         switch (v)
         {
-            case N::Value::whole:        return "Semibreve (4 tempos)";
-            case N::Value::half:         return "Mínima (2 tempos)"_u;
-            case N::Value::quarter:      return "Semínima (1 tempo)"_u;
-            case N::Value::eighth:       return "Colcheia (meio tempo)";
-            case N::Value::sixteenth:    return "Semicolcheia (1/4 de tempo)";
-            case N::Value::thirtySecond: return "Fusa (1/8 de tempo)";
+            case N::Value::whole:        return "Semibreve (4 tempos)"_t;
+            case N::Value::half:         return "Mínima (2 tempos)"_t;
+            case N::Value::quarter:      return "Semínima (1 tempo)"_t;
+            case N::Value::eighth:       return "Colcheia (meio tempo)"_t;
+            case N::Value::sixteenth:    return "Semicolcheia (1/4 de tempo)"_t;
+            case N::Value::thirtySecond: return "Fusa (1/8 de tempo)"_t;
         }
         return {};
     }
@@ -152,27 +153,27 @@ NotationView::NotationView (AppState& s) : state (s)
     titleLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     addAndMakeVisible (titleLabel);
 
-    modeBox.addItem ("Este clipe", 1);
-    modeBox.addItem ("Faixa inteira", 2);
+    modeBox.addItem ("Este clipe"_t, 1);
+    modeBox.addItem ("Faixa inteira"_t, 2);
     modeBox.setSelectedId (1, juce::dontSendNotification);
-    modeBox.setTooltip ("Mostra só o clipe selecionado (dá para editar) ou todos os clipes da faixa no arranjo (para ver e imprimir)");
+    modeBox.setTooltip ("Mostra só o clipe selecionado (dá para editar) ou todos os clipes da faixa no arranjo (para ver e imprimir)"_t);
     modeBox.onChange = [this] { wholeTrack = modeBox.getSelectedId() == 2; selected.clear(); rebuild(); };
     addAndMakeVisible (modeBox);
 
-    clefBox.addItem ("Clave: automática"_u, 1);
-    clefBox.addItem ("Clave de sol", 2);
-    clefBox.addItem ("Clave de fá"_u, 3);
-    clefBox.addItem ("Piano (sol e fá)"_u, 4);
-    clefBox.addItem ("Bateria", 5);
-    clefBox.setTooltip ("Clave da pauta (fica salva na faixa)");
+    clefBox.addItem ("Clave: automática"_t, 1);
+    clefBox.addItem ("Clave de sol"_t, 2);
+    clefBox.addItem ("Clave de fá"_t, 3);
+    clefBox.addItem ("Piano (sol e fá)"_t, 4);
+    clefBox.addItem ("Bateria"_t, 5);
+    clefBox.setTooltip ("Clave da pauta (fica salva na faixa)"_t);
     clefBox.onChange = [this] { setClefSetting (clefBox.getSelectedId() - 1); rebuild(); };
     addAndMakeVisible (clefBox);
 
-    gridBox.addItem ("Grade 1/8", 1);
-    gridBox.addItem ("Grade 1/16", 2);
-    gridBox.addItem ("Grade 1/32", 3);
+    gridBox.addItem ("Grade 1/8"_t, 1);
+    gridBox.addItem ("Grade 1/16"_t, 2);
+    gridBox.addItem ("Grade 1/32"_t, 3);
     gridBox.setSelectedId (2, juce::dontSendNotification);
-    gridBox.setTooltip ("A menor nota da partitura: as notas tocadas são arredondadas para ela");
+    gridBox.setTooltip ("A menor nota da partitura: as notas tocadas são arredondadas para ela"_t);
     gridBox.onChange = [this]
     {
         const double values[] = { 0.5, 0.25, 0.125 };
@@ -184,32 +185,32 @@ NotationView::NotationView (AppState& s) : state (s)
     const N::Value values[] = { N::Value::whole, N::Value::half, N::Value::quarter, N::Value::eighth, N::Value::sixteenth };
     for (auto v : values)
     {
-        auto b = figures.add (new FigureButton (figureGlyph (v), "Escrever " + figureName (v).toLowerCase() + ". Clique na pauta para pôr a nota"_u));
+        auto b = figures.add (new FigureButton (figureGlyph (v), "Escrever "_t + figureName (v).toLowerCase() + ". Clique na pauta para pôr a nota"_t));
         b->onClick = [this, v] { inputValue = v; updateControls(); };
         addAndMakeVisible (b);
     }
     {
-        auto dot = figures.add (new FigureButton (0xE1E7, "Ponto de aumento: a nota dura metade a mais"));
+        auto dot = figures.add (new FigureButton (0xE1E7, "Ponto de aumento: a nota dura metade a mais"_t));
         dot->onClick = [this] { inputDot = ! inputDot; updateControls(); };
         addAndMakeVisible (dot);
     }
 
-    zoomOut.setTooltip ("Diminuir a partitura");
-    zoomIn.setTooltip ("Aumentar a partitura");
+    zoomOut.setTooltip ("Diminuir a partitura"_t);
+    zoomIn.setTooltip ("Aumentar a partitura"_t);
     zoomOut.onClick = [this] { zoom = juce::jmax (0.6f, zoom / 1.2f); rebuild(); };
     zoomIn.onClick = [this] { zoom = juce::jmin (2.5f, zoom * 1.2f); rebuild(); };
     addAndMakeVisible (zoomOut);
     addAndMakeVisible (zoomIn);
 
     keyLabel.setColour (juce::Label::textColourId, Colours::textDim);
-    keyLabel.setTooltip ("Tom da partitura: a escala da música (botão Escala do piano roll) ou, sem escala, o tom descoberto pelas notas");
+    keyLabel.setTooltip ("Tom da partitura: a escala da música (botão Escala do piano roll) ou, sem escala, o tom descoberto pelas notas"_t);
     addAndMakeVisible (keyLabel);
 
-    exportButton.setTooltip ("Salvar em PDF para imprimir, ou em MusicXML para abrir no MuseScore, Sibelius, Finale ou Dorico");
+    exportButton.setTooltip ("Salvar em PDF para imprimir, ou em MusicXML para abrir no MuseScore, Sibelius, Finale ou Dorico"_t);
     exportButton.onClick = [this] { showExportMenu(); };
     addAndMakeVisible (exportButton);
 
-    emptyLabel.setText ("Selecione um clipe MIDI para ver a partitura. Para trazer uma partitura de outro programa: Arquivo > Importar partitura (MusicXML)."_u,
+    emptyLabel.setText ("Selecione um clipe MIDI para ver a partitura. Para trazer uma partitura de outro programa: Arquivo > Importar partitura (MusicXML)."_t,
                         juce::dontSendNotification);
     emptyLabel.setJustificationType (juce::Justification::centred);
     emptyLabel.setColour (juce::Label::textColourId, Colours::textDim);
@@ -383,9 +384,9 @@ void NotationView::updateControls()
     figures[5]->setToggleState (inputDot, juce::dontSendNotification);
     figures[5]->setEnabled (canEdit());
     exportButton.setEnabled (layout != nullptr);
-    hintLabel.setText (wholeTrack ? "Faixa inteira: para ver, tocar e imprimir. Para editar, escolha \"Este clipe\"."
-                                  : canEdit() ? "Clique na pauta para escrever. Setas mudam a nota (Shift: oitava, Alt: meio tom), Delete apaga."
-                                  : stepClip != nullptr ? "Clipe do step sequencer: edite os passos na aba Step sequencer."
+    hintLabel.setText (wholeTrack ? "Faixa inteira: para ver, tocar e imprimir. Para editar, escolha \"Este clipe\"."_t
+                                  : canEdit() ? "Clique na pauta para escrever. Setas mudam a nota (Shift: oitava, Alt: meio tom), Delete apaga."_t
+                                  : stepClip != nullptr ? "Clipe do step sequencer: edite os passos na aba Step sequencer."_t
                                                         : juce::String(), juce::dontSendNotification);
     for (auto* b : figures) b->repaint();
 }
@@ -624,11 +625,11 @@ bool NotationView::keyPressed (const juce::KeyPress& key)
 void NotationView::showExportMenu()
 {
     juce::PopupMenu m;
-    m.addItem ("Salvar em PDF (para imprimir)...", [this] { exportPdf(); });
-    m.addItem (wholeTrack ? "MusicXML desta faixa..." : "MusicXML deste clipe...", [this] { exportMusicXml (false); });
-    m.addItem (juce::String::fromUTF8 ("MusicXML da música inteira (todas as faixas)..."), [this] { exportMusicXml (true); });
+    m.addItem ("Salvar em PDF (para imprimir)..."_t, [this] { exportPdf(); });
+    m.addItem (wholeTrack ? "MusicXML desta faixa..."_t : "MusicXML deste clipe..."_t, [this] { exportMusicXml (false); });
+    m.addItem ("MusicXML da música inteira (todas as faixas)..."_t, [this] { exportMusicXml (true); });
     m.addSeparator();
-    m.addItem ("Importar partitura (MusicXML)...", [this] { chooseScoreToImport (state, chooser); });
+    m.addItem ("Importar partitura (MusicXML)..."_t, [this] { chooseScoreToImport (state, chooser); });
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&exportButton));
 }
 
@@ -636,7 +637,7 @@ void NotationView::exportPdf()
 {
     if (layout == nullptr) return;
     auto name = score.title.isNotEmpty() ? score.title : state.project.getName();
-    chooser = std::make_shared<juce::FileChooser> ("Salvar partitura em PDF",
+    chooser = std::make_shared<juce::FileChooser> ("Salvar partitura em PDF"_t,
                                                    juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (juce::File::createLegalFileName (name) + ".pdf"),
                                                    "*.pdf");
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -649,7 +650,7 @@ void NotationView::exportPdf()
         const bool ok = N::writePdf (N::renderPages (sc), f);
         juce::MouseCursor::hideWaitCursor();
         if (ok) f.revealToUser();
-        else juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Partitura", juce::String::fromUTF8 ("Não deu para salvar o PDF."));
+        else juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Partitura"_t, "Não deu para salvar o PDF."_t);
     });
 }
 
@@ -662,11 +663,11 @@ void NotationView::exportMusicXml (bool wholeSong)
         parts.push_back ({ getTrack() != nullptr ? getTrack()->getName() : score.title, score, -1 });
     if (parts.empty())
     {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Partitura", juce::String::fromUTF8 ("Não há notas para exportar."));
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Partitura"_t, "Não há notas para exportar."_t);
         return;
     }
     const auto title = wholeSong ? state.project.getName() : score.title;
-    chooser = std::make_shared<juce::FileChooser> ("Exportar MusicXML",
+    chooser = std::make_shared<juce::FileChooser> ("Exportar MusicXML"_t,
                                                    juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (juce::File::createLegalFileName (title) + ".musicxml"),
                                                    "*.musicxml");
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -676,13 +677,13 @@ void NotationView::exportMusicXml (bool wholeSong)
         if (f == juce::File()) return;
         f = f.withFileExtension ("musicxml");
         if (MusicXml::writeFile (parts, title, f)) f.revealToUser();
-        else juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Partitura", juce::String::fromUTF8 ("Não deu para salvar o arquivo."));
+        else juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Partitura"_t, "Não deu para salvar o arquivo."_t);
     });
 }
 
 void NotationView::chooseScoreToImport (AppState& state, std::shared_ptr<juce::FileChooser>& chooser)
 {
-    chooser = std::make_shared<juce::FileChooser> ("Importar partitura (MusicXML)",
+    chooser = std::make_shared<juce::FileChooser> ("Importar partitura (MusicXML)"_t,
                                                    juce::File::getSpecialLocation (juce::File::userDocumentsDirectory),
                                                    "*.musicxml;*.mxl;*.xml");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -702,7 +703,7 @@ void NotationView::importScore (AppState& state, const juce::File& f)
     juce::MouseCursor::hideWaitCursor();
     if (tracks.isEmpty())
     {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Importar partitura", error);
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Importar partitura"_t, error);
         return;
     }
     if (auto first = tracks.getFirst(); first != nullptr && ! first->getClips().isEmpty())

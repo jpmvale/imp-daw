@@ -3,6 +3,7 @@
 #include "model/LimiterPlugin.h"
 #include "model/AudioClips.h"
 #include "model/Surround.h"
+#include "model/Language.h"
 
 namespace imp::Export
 {
@@ -104,11 +105,11 @@ juce::String getFormatName (Format f)
 {
     switch (f)
     {
-        case Format::wav:   return tr ("WAV (24 bits, sem perdas)");
-        case Format::flac:  return tr ("FLAC (24 bits, sem perdas e menor)");
-        case Format::ogg:   return tr ("OGG Vorbis (comprimido)");
+        case Format::wav:   return "WAV (24 bits, sem perdas)"_t;
+        case Format::flac:  return "FLAC (24 bits, sem perdas e menor)"_t;
+        case Format::ogg:   return "OGG Vorbis (comprimido)"_t;
         case Format::mp3:   return tr ("MP3 320 kbps");
-        case Format::midi:  return tr ("MIDI (só as notas)");
+        case Format::midi:  return "MIDI (só as notas)"_t;
     }
     return {};
 }
@@ -186,9 +187,9 @@ bool canHoldSpeakers (Format f, int numChannels)
 juce::StringArray getSpeakersNames (te::Edit& edit)
 {
     const auto f = Surround::getFormat (edit);
-    return { Surround::getShortName (f) + " (" + juce::String (Surround::getNumChannels (f)) + tr (" canais, um por caixa)"),
-             tr ("Estéreo (downmix)"),
-             tr ("Fones de ouvido (binaural)") };
+    return { Surround::getShortName (f) + " (" + juce::String (Surround::getNumChannels (f)) + " canais, um por caixa)"_t,
+             "Estéreo (downmix)"_t,
+             "Fones de ouvido (binaural)"_t };
 }
 
 //==============================================================================
@@ -203,7 +204,7 @@ static juce::Result renderSpec (te::Edit& edit, const te::RenderSpecification& s
 
     auto job = te::createRenderJob (edit, spec);
     if (! job)
-        return juce::Result::fail (tr ("Não foi possível preparar a exportação de ") + what + ".");
+        return juce::Result::fail ("Não foi possível preparar a exportação de "_t + what + ".");
     if (! channels.isEmpty())
         job->params.channelConfig = channels;
 
@@ -215,7 +216,7 @@ static juce::Result renderSpec (te::Edit& edit, const te::RenderSpecification& s
     }
 
     if (! spec.destination.existsAsFile())
-        return juce::Result::fail (tr ("A exportação de ") + what + tr (" falhou."));
+        return juce::Result::fail ("A exportação de "_t + what + " falhou."_t);
 
     return juce::Result::ok();
 }
@@ -246,7 +247,7 @@ static juce::String stemFileName (int index, te::Track& t, const juce::String& e
 {
     auto name = juce::File::createLegalFileName (t.getName()).trim();
     if (name.isEmpty())
-        name = "Faixa";
+        name = "Faixa"_t;
     return juce::String (index).paddedLeft ('0', 2) + " " + name + ext;
 }
 
@@ -331,13 +332,13 @@ static juce::Result renderMidi (Project& project, const juce::File& dest, te::Ti
     }
 
     if (! tempoAdded)
-        return juce::Result::fail (tr ("Nenhuma faixa de instrumento ou bateria tem notas para exportar."));
+        return juce::Result::fail ("Nenhuma faixa de instrumento ou bateria tem notas para exportar."_t);
 
     auto target = dest.withFileExtension (".mid");
     target.deleteFile();
     juce::FileOutputStream os (target);
     if (! os.openedOk() || ! out.writeTo (os))
-        return juce::Result::fail (tr ("Não foi possível escrever ") + target.getFullPathName());
+        return juce::Result::fail ("Não foi possível escrever "_t + target.getFullPathName());
 
     if (written != nullptr)
         written->add (target);
@@ -363,7 +364,7 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
 
     auto range = getRange (project, s.loopOnly);
     if (range.isEmpty())
-        return juce::Result::fail (tr ("O projeto está vazio."));
+        return juce::Result::fail ("O projeto está vazio."_t);
 
     const bool wasChanged = edit.hasChangedSinceSaved();
     struct RestoreChanged
@@ -375,14 +376,14 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
     DisableMuted disableMuted { edit };
 
     if (! AudioClips::waitUntilPlayable (edit))
-        return juce::Result::fail (tr ("Algum clipe de áudio ainda está sendo preparado. Tente de novo em instantes."));
+        return juce::Result::fail ("Algum clipe de áudio ainda está sendo preparado. Tente de novo em instantes."_t);
 
     if (s.format == Format::midi)
         return renderMidi (project, dest, range, written);
 
     auto format = getAudioFormat (edit.engine, s.format);
     if (format == nullptr)
-        return juce::Result::fail (tr ("Este formato não está disponível neste computador."));
+        return juce::Result::fail ("Este formato não está disponível neste computador."_t);
 
     te::RenderSpecification base;
     base.format = toRenderFormat (s.format);
@@ -422,9 +423,9 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
         {
             const int n = Surround::getNumChannels (surround);
             if (! canHoldSpeakers (s.format, n))
-                return juce::Result::fail (getFormatName (s.format) + tr (" não guarda ") + juce::String (n)
-                                           + tr (" canais. Exporte em WAV") + (n <= 8 ? tr (" ou FLAC") : juce::String())
-                                           + tr (", ou escolha estéreo ou fones."));
+                return juce::Result::fail (getFormatName (s.format) + " não guarda "_t + juce::String (n)
+                                           + " canais. Exporte em WAV"_t + (n <= 8 ? " ou FLAC"_t : juce::String())
+                                           + ", ou escolha estéreo ou fones."_t);
             if (monitor != nullptr)
                 monitor->setMode (Surround::Monitor::speakers);
             channels = te::ChannelConfiguration::fromChannelSet (Surround::getChannelSet (surround));
@@ -533,10 +534,10 @@ juce::Result render (Project& project, const juce::File& dest, const Settings& s
 
     auto tracks = getStemTracks (project);
     if (tracks.isEmpty())
-        return juce::Result::fail (tr ("Nenhuma faixa tem clipes para exportar."));
+        return juce::Result::fail ("Nenhuma faixa tem clipes para exportar."_t);
 
     if (! dest.isDirectory() && ! dest.createDirectory())
-        return juce::Result::fail (tr ("Não foi possível criar a pasta ") + dest.getFullPathName());
+        return juce::Result::fail ("Não foi possível criar a pasta "_t + dest.getFullPathName());
 
     int index = 1;
     for (auto t : tracks)
@@ -563,7 +564,7 @@ juce::Result renderTrack (Project& project, te::AudioTrack& track, te::TimeRange
     edit.getTransport().stop (false, true);
     DisableMuted disableMuted { edit };
     if (! AudioClips::waitUntilPlayable (edit))
-        return juce::Result::fail (tr ("Algum clipe de áudio ainda está sendo preparado. Tente de novo em instantes."));
+        return juce::Result::fail ("Algum clipe de áudio ainda está sendo preparado. Tente de novo em instantes."_t);
 
     te::RenderSpecification spec;
     spec.format = te::RenderFormat::wav;
@@ -589,7 +590,7 @@ juce::Result renderToBuffer (Project& project, bool loopOnly, bool masterPlugins
     auto temp = juce::File::createTempFile (".wav");
     auto r = render (project, temp, s);
     if (r.wasOk() && ! readWav (project.getEdit().engine, temp, dest, sampleRate))
-        r = juce::Result::fail (tr ("Não foi possível ler o áudio renderizado."));
+        r = juce::Result::fail ("Não foi possível ler o áudio renderizado."_t);
     temp.deleteFile();
     return r;
 }

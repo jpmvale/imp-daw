@@ -1,5 +1,6 @@
 #include "model/ClipEdit.h"
 #include "model/AudioToMidi.h"
+#include "model/Language.h"
 
 namespace imp::ClipEdit
 {
@@ -154,7 +155,7 @@ te::Clip* join (const juce::Array<te::Clip*>& toJoin, const juce::File& folder)
     params.useMasterPlugins = false;
     params.canRenderInMono = false;
     params.checkNodesForAudio = false;
-    te::Renderer::renderToFile ("Juntar clipes", params);
+    te::Renderer::renderToFile ("Juntar clipes"_t, params);
     if (! file.existsAsFile())
         return nullptr;
 

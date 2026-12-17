@@ -31,6 +31,7 @@
 #include "model/Grooves.h"
 #include "model/Mastering.h"
 #include "model/Racks.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -68,31 +69,30 @@ bool isMidiTrack (const te::AudioTrack& t)
 
 const std::vector<EffectType>& getBuiltInEffects()
 {
-    const auto u = [] (const char* text) { return juce::String::fromUTF8 (text); };
     static const std::vector<EffectType> effects {
-        { "Equalizador",              te::EqualiserPlugin::xmlTypeName,  u ("EQ e filtros") },
-        { "Filtro",                   te::LowPassPlugin::xmlTypeName,    u ("EQ e filtros") },
-        { "Auto-filtro",              AutoFilterPlugin::xmlTypeName,     u ("EQ e filtros") },
-        { "Compressor",               te::CompressorPlugin::xmlTypeName, u ("Dinâmica") },
-        { "Multibanda (OTT)",         MultibandPlugin::xmlTypeName,      u ("Dinâmica") },
-        { "Transientes",              TransientPlugin::xmlTypeName,      u ("Dinâmica") },
-        { "Limiter",                  LimiterPlugin::xmlTypeName,        u ("Dinâmica") },
-        { "Noise gate",               GatePlugin::xmlTypeName,           u ("Dinâmica") },
-        { "De-esser (voz)",           DeEsserPlugin::xmlTypeName,        u ("Dinâmica") },
-        { "Reverb",                   ImpReverbPlugin::xmlTypeName,      u ("Espaço") },
-        { u ("Reverb de convolução"), ConvolutionReverbPlugin::xmlTypeName, u ("Espaço") },
-        { "Delay",                    te::DelayPlugin::xmlTypeName,      u ("Espaço") },
-        { "Reverb simples",           te::ReverbPlugin::xmlTypeName,     u ("Espaço") },
-        { "Chorus",                   te::ChorusPlugin::xmlTypeName,     u ("Modulação") },
-        { "Phaser",                   te::PhaserPlugin::xmlTypeName,     u ("Modulação") },
-        { "Auto-pan e tremolo",       AutoPanPlugin::xmlTypeName,        u ("Modulação") },
-        { u ("Saturação"),            SaturatorPlugin::xmlTypeName,      u ("Cor e lo-fi") },
-        { "Lo-fi",                    LoFiPlugin::xmlTypeName,           u ("Cor e lo-fi") },
-        { "Afinador (voz)",           VocalTunerPlugin::xmlTypeName,     u ("Voz") },
-        { "Vocoder",                  VocoderPlugin::xmlTypeName,        u ("Voz") },
-        { "Pitch shift",              te::PitchShiftPlugin::xmlTypeName, u ("Voz") },
-        { "Utilidade",                UtilityPlugin::xmlTypeName,        u ("Ferramentas") },
-        { "Analisador de espectro",   SpectrumPlugin::xmlTypeName,       u ("Ferramentas") },
+        { "Equalizador"_t,              te::EqualiserPlugin::xmlTypeName,  "EQ e filtros"_t },
+        { "Filtro"_t,                   te::LowPassPlugin::xmlTypeName,    "EQ e filtros"_t },
+        { "Auto-filtro"_t,              AutoFilterPlugin::xmlTypeName,     "EQ e filtros"_t },
+        { "Compressor",               te::CompressorPlugin::xmlTypeName, "Dinâmica"_t },
+        { "Multibanda (OTT)"_t,         MultibandPlugin::xmlTypeName,      "Dinâmica"_t },
+        { "Transientes"_t,              TransientPlugin::xmlTypeName,      "Dinâmica"_t },
+        { "Limiter",                  LimiterPlugin::xmlTypeName,        "Dinâmica"_t },
+        { "Noise gate",               GatePlugin::xmlTypeName,           "Dinâmica"_t },
+        { "De-esser (voz)"_t,           DeEsserPlugin::xmlTypeName,        "Dinâmica"_t },
+        { "Reverb",                   ImpReverbPlugin::xmlTypeName,      "Espaço"_t },
+        { "Reverb de convolução"_t, ConvolutionReverbPlugin::xmlTypeName, "Espaço"_t },
+        { "Delay",                    te::DelayPlugin::xmlTypeName,      "Espaço"_t },
+        { "Reverb simples"_t,           te::ReverbPlugin::xmlTypeName,     "Espaço"_t },
+        { "Chorus",                   te::ChorusPlugin::xmlTypeName,     "Modulação"_t },
+        { "Phaser",                   te::PhaserPlugin::xmlTypeName,     "Modulação"_t },
+        { "Auto-pan e tremolo"_t,       AutoPanPlugin::xmlTypeName,        "Modulação"_t },
+        { "Saturação"_t,            SaturatorPlugin::xmlTypeName,      "Cor e lo-fi"_t },
+        { "Lo-fi",                    LoFiPlugin::xmlTypeName,           "Cor e lo-fi"_t },
+        { "Afinador (voz)"_t,           VocalTunerPlugin::xmlTypeName,     "Voz"_t },
+        { "Vocoder",                  VocoderPlugin::xmlTypeName,        "Voz"_t },
+        { "Pitch shift",              te::PitchShiftPlugin::xmlTypeName, "Voz"_t },
+        { "Utilidade"_t,                UtilityPlugin::xmlTypeName,        "Ferramentas"_t },
+        { "Analisador de espectro"_t,   SpectrumPlugin::xmlTypeName,       "Ferramentas"_t },
     };
     return effects;
 }
@@ -302,7 +302,7 @@ void Project::addDemoContent()
 {
     setBpm (120.0);
 
-    if (auto drums = addDrumTrack ("Bateria"))
+    if (auto drums = addDrumTrack ("Bateria"_t))
     {
         if (auto clip = dynamic_cast<te::StepClip*> (drums->getClips().getFirst()))
         {
@@ -316,7 +316,7 @@ void Project::addDemoContent()
         }
     }
 
-    if (auto synth = addInstrumentTrack ("Sintetizador"))
+    if (auto synth = addInstrumentTrack ("Sintetizador"_t))
     {
         if (auto clip = addMidiClip (*synth, 0_bp, 16_bd))
         {
@@ -333,13 +333,13 @@ void Project::addDemoContent()
     // A reverb return, with a little of the synth sent to it
     if (addReturnTrack (ImpReverbPlugin::xmlTypeName, "Reverb") != nullptr)
         for (auto t : getTracks())
-            if (t->getName() == "Sintetizador")
+            if (t->getName() == "Sintetizador"_t)
                 setSendDb (*t, 0, -12.0f);
 
     // Session View: scene 1 plays the same as the arrangement, scene 2 is a busier variation
     Session::ensureSlots (*edit);
-    Session::setSceneName (*edit, 0, "Verso");
-    Session::setSceneName (*edit, 1, juce::String::fromUTF8 ("Refr\xc3\xa3o"));
+    Session::setSceneName (*edit, 0, "Verso"_t);
+    Session::setSceneName (*edit, 1, "Refr\xc3\xa3o"_t);
 
     for (auto t : getTracks())
         if (auto c = t->getClips().getFirst())
@@ -395,11 +395,11 @@ juce::Result Project::load (const juce::File& f)
 {
     recovered = false;
     if (! f.existsAsFile())
-        return juce::Result::fail (juce::String::fromUTF8 ("Arquivo não encontrado: ") + f.getFullPathName());
+        return juce::Result::fail ("Arquivo não encontrado: "_t + f.getFullPathName());
 
     auto loaded = openEditFile (engine, f);
     if (loaded == nullptr)
-        return juce::Result::fail (juce::String::fromUTF8 ("Não foi possível abrir o projeto."));
+        return juce::Result::fail ("Não foi possível abrir o projeto."_t);
 
     file = f;
     setEdit (std::move (loaded));
@@ -409,7 +409,7 @@ juce::Result Project::load (const juce::File& f)
 juce::Result Project::save()
 {
     if (! hasFile())
-        return juce::Result::fail (juce::String::fromUTF8 ("O projeto ainda não tem arquivo."));
+        return juce::Result::fail ("O projeto ainda não tem arquivo."_t);
 
     return saveAs (file);
 }
@@ -421,7 +421,7 @@ juce::Result Project::saveAs (const juce::File& f)
     edit->flushState();
 
     if (! te::EditFileOperations (*edit).writeToFile (target, false))
-        return juce::Result::fail (juce::String::fromUTF8 ("Não foi possível salvar em ") + target.getFullPathName());
+        return juce::Result::fail ("Não foi possível salvar em "_t + target.getFullPathName());
 
     file = target;
     edit->editFileRetriever = [target] { return target; };
@@ -540,7 +540,7 @@ juce::Result Project::recover (const RecoveryCopy& rc)
 {
     auto loaded = openEditFile (engine, rc.copy);
     if (loaded == nullptr)
-        return juce::Result::fail (juce::String::fromUTF8 ("Não foi possível abrir a cópia de recuperação."));
+        return juce::Result::fail ("Não foi possível abrir a cópia de recuperação."_t);
 
     loaded->state.removeProperty (recoveryOriginalID, nullptr);
     loaded->state.removeProperty (recoveryNameID, nullptr);
@@ -562,7 +562,7 @@ juce::Result Project::recover (const RecoveryCopy& rc)
 
 juce::String Project::getName() const
 {
-    return hasFile() ? file.getFileNameWithoutExtension() : juce::String (juce::String::fromUTF8 ("Sem título"));
+    return hasFile() ? file.getFileNameWithoutExtension() : "Sem título"_t;
 }
 
 te::TimeDuration Project::getSongLength() const
@@ -610,7 +610,7 @@ te::AudioTrack* Project::insertTrack (const juce::String& name, TrackKind kind)
 
 te::AudioTrack* Project::addInstrumentTrack (const juce::String& name)
 {
-    auto track = insertTrack (name.isNotEmpty() ? name : nextTrackName ("Instrumento"), TrackKind::instrument);
+    auto track = insertTrack (name.isNotEmpty() ? name : nextTrackName ("Instrumento"_t), TrackKind::instrument);
     if (track == nullptr)
         return nullptr;
 
@@ -646,7 +646,7 @@ te::AudioTrack* Project::addSamplerTrack (const juce::File& sound, int rootNote,
 te::AudioTrack* Project::add808Track (const juce::String& name)
 {
     auto track = addSamplerTrack (DrumKit::getOrCreate808 (DrumKit::getDefaultDirectory()), DrumKit::bass808RootNote,
-                                  name.isNotEmpty() ? name : juce::String ("Baixo 808"));
+                                  name.isNotEmpty() ? name : "Baixo 808"_t);
     if (track != nullptr)
         if (auto s = getSampler (*track))
         {
@@ -741,7 +741,7 @@ SamplerInstrument* Project::getSampler (te::AudioTrack& t)
 
 te::AudioTrack* Project::addDrumTrack (const juce::String& name)
 {
-    auto track = insertTrack (name.isNotEmpty() ? name : nextTrackName ("Bateria"), TrackKind::drums);
+    auto track = insertTrack (name.isNotEmpty() ? name : nextTrackName ("Bateria"_t), TrackKind::drums);
     if (track == nullptr)
         return nullptr;
 
@@ -912,7 +912,7 @@ void Project::completeTracks()
 
 te::AudioTrack* Project::addAudioTrack (const juce::String& name)
 {
-    return insertTrack (name.isNotEmpty() ? name : nextTrackName (juce::String::fromUTF8 ("Áudio")), TrackKind::audio);
+    return insertTrack (name.isNotEmpty() ? name : nextTrackName ("Áudio"_t), TrackKind::audio);
 }
 
 void Project::deleteTrack (te::AudioTrack& t)
@@ -948,7 +948,7 @@ te::FolderTrack* Project::createGroup (const juce::Array<te::AudioTrack*>& toGro
         return nullptr;
 
     int n = getGroups().size();
-    folder->setName (name.isNotEmpty() ? name : "Grupo " + juce::String (n));
+    folder->setName (name.isNotEmpty() ? name : "Grupo "_t + juce::String (n));
     static const juce::Colour groupColours[] = { juce::Colour (0xff90a4ae), juce::Colour (0xffb39ddb), juce::Colour (0xffa5d6a7),
                                                  juce::Colour (0xffffcc80), juce::Colour (0xff80deea) };
     folder->setColour (groupColours[(n - 1) % juce::numElementsInArray (groupColours)]);
@@ -1059,7 +1059,7 @@ te::StepClip* Project::addStepClip (te::AudioTrack& track, te::BeatPosition star
     auto& ts = edit->tempoSequence;
     te::TimeRange range (ts.toTime (start), ts.toTime (start + length));
 
-    auto clip = dynamic_cast<te::StepClip*> (track.insertNewClip (te::TrackItem::Type::step, juce::String::fromUTF8 ("Padrão"), range, nullptr));
+    auto clip = dynamic_cast<te::StepClip*> (track.insertNewClip (te::TrackItem::Type::step, "Padrão"_t, range, nullptr));
     if (clip == nullptr)
         return nullptr;
 
@@ -1217,7 +1217,7 @@ te::AudioTrack* Project::addReturnTrack (const juce::String& effectXmlType, cons
     while (used.contains (bus)) ++bus;
 
     const auto letter = juce::String::charToString ((juce::juce_wchar) ('A' + bus));
-    auto track = insertTrack (name.isNotEmpty() ? name : "Retorno " + letter, TrackKind::returnBus);
+    auto track = insertTrack (name.isNotEmpty() ? name : "Retorno "_t + letter, TrackKind::returnBus);
     if (track == nullptr)
         return nullptr;
 
@@ -1505,14 +1505,14 @@ juce::Result Project::setFrozen (te::AudioTrack& t, bool shouldFreeze)
     if (shouldFreeze)
     {
         if (getTrackKind (t) == TrackKind::returnBus)
-            return juce::Result::fail (juce::String::fromUTF8 ("Faixas de retorno não podem ser congeladas."));
+            return juce::Result::fail ("Faixas de retorno não podem ser congeladas."_t);
         if (t.getClips().isEmpty())
-            return juce::Result::fail (t.getName() + juce::String::fromUTF8 (" não tem clipes para congelar."));
+            return juce::Result::fail (t.getName() + " não tem clipes para congelar."_t);
     }
 
     auto r = t.setFrozen (shouldFreeze, te::Track::individualFreeze);
     if (r.failed())
-        return juce::Result::fail (juce::String::fromUTF8 ("Não deu para congelar ") + t.getName() + (r.getErrorMessage().isNotEmpty() ? ": " + r.getErrorMessage() : juce::String()));
+        return juce::Result::fail ("Não deu para congelar "_t + t.getName() + (r.getErrorMessage().isNotEmpty() ? ": " + r.getErrorMessage() : juce::String()));
     return juce::Result::ok();
 }
 

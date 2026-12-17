@@ -4,6 +4,7 @@
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
 #include "model/ScoreLayout.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -50,7 +51,7 @@ namespace imp
         juce::Label titleLabel, keyLabel, emptyLabel, hintLabel;
         juce::ComboBox modeBox, clefBox, gridBox;
         juce::OwnedArray<FigureButton> figures;
-        juce::TextButton zoomOut { "-" }, zoomIn { "+" }, exportButton { "Exportar" };
+        juce::TextButton zoomOut { "-" }, zoomIn { "+" }, exportButton { "Exportar"_t };
         TreeWatcher watcher;
         std::shared_ptr<juce::FileChooser> chooser;
         int lastPlayheadSystem = -1;

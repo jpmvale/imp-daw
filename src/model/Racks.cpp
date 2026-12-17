@@ -3,6 +3,7 @@
 #include "model/MidiEffects.h"
 #include "model/SamplerInstrument.h"
 #include "model/Modulation.h"
+#include "model/Language.h"
 
 namespace imp::Racks
 {
@@ -114,11 +115,11 @@ juce::String getPresetName (Preset p)
 {
     switch (p)
     {
-        case Preset::emptyEffects:        return "Rack de efeitos vazio";
-        case Preset::emptyInstruments:    return "Rack de instrumentos vazio";
-        case Preset::parallelCompression: return juce::String::fromUTF8 ("Compressão paralela");
-        case Preset::instrumentLayers:    return "Camadas de instrumento";
-        case Preset::keyboardSplit:       return juce::String::fromUTF8 ("Divisão de teclado");
+        case Preset::emptyEffects:        return "Rack de efeitos vazio"_t;
+        case Preset::emptyInstruments:    return "Rack de instrumentos vazio"_t;
+        case Preset::parallelCompression: return "Compressão paralela"_t;
+        case Preset::instrumentLayers:    return "Camadas de instrumento"_t;
+        case Preset::keyboardSplit:       return "Divisão de teclado"_t;
         case Preset::numPresets:          break;
     }
     return {};
@@ -128,11 +129,11 @@ juce::String getPresetDescription (Preset p)
 {
     switch (p)
     {
-        case Preset::emptyEffects:        return juce::String::fromUTF8 ("cadeias de efeitos lado a lado");
-        case Preset::emptyInstruments:    return juce::String::fromUTF8 ("vários instrumentos tocando juntos");
-        case Preset::parallelCompression: return juce::String::fromUTF8 ("o som seco mais uma cópia bem comprimida");
-        case Preset::instrumentLayers:    return juce::String::fromUTF8 ("o instrumento da faixa com cordas por baixo");
-        case Preset::keyboardSplit:       return juce::String::fromUTF8 ("baixo na mão esquerda, o instrumento da faixa na direita");
+        case Preset::emptyEffects:        return "cadeias de efeitos lado a lado"_t;
+        case Preset::emptyInstruments:    return "vários instrumentos tocando juntos"_t;
+        case Preset::parallelCompression: return "o som seco mais uma cópia bem comprimida"_t;
+        case Preset::instrumentLayers:    return "o instrumento da faixa com cordas por baixo"_t;
+        case Preset::keyboardSplit:       return "baixo na mão esquerda, o instrumento da faixa na direita"_t;
         case Preset::numPresets:          break;
     }
     return {};
@@ -182,7 +183,7 @@ juce::Array<Chain> getChains (te::RackType& type)
     {
         chains.getReference (i).index = i;
         if (chains[i].name.isEmpty())
-            chains.getReference (i).name = "Cadeia " + juce::String (i + 1);
+            chains.getReference (i).name = "Cadeia "_t + juce::String (i + 1);
     }
 
     for (auto p : plugins)
@@ -220,7 +221,7 @@ juce::String describePlugin (te::Plugin& p)
         if (auto type = p.getOwnerRackType())
             for (auto& c : getChains (*type))
                 if (c.fader == &p)
-                    return c.name.startsWithIgnoreCase ("Cadeia") ? c.name : c.name + " (cadeia)";
+                    return c.name.startsWithIgnoreCase ("Cadeia"_t) ? c.name : c.name + " (cadeia)"_t;
     return p.getName();
 }
 
@@ -296,18 +297,18 @@ te::RackInstance* createPreset (Project& project, te::Track& track, Preset prese
     switch (preset)
     {
         case Preset::emptyEffects:
-            return create (project, track, Kind::effect, "Rack de efeitos");
+            return create (project, track, Kind::effect, "Rack de efeitos"_t);
 
         case Preset::emptyInstruments:
-            return create (project, track, Kind::instrument, "Rack de instrumentos");
+            return create (project, track, Kind::instrument, "Rack de instrumentos"_t);
 
         case Preset::parallelCompression:
         {
-            auto rack = create (project, track, Kind::effect, juce::String::fromUTF8 ("Compressão paralela"));
+            auto rack = create (project, track, Kind::effect, "Compressão paralela"_t);
             if (rack == nullptr) return nullptr;
             auto& type = *rack->type;
-            renameChain (type, 0, "Seco");
-            const int wet = addChain (type, "Comprimido");
+            renameChain (type, 0, "Seco"_t);
+            const int wet = addChain (type, "Comprimido"_t);
             if (auto comp = dynamic_cast<te::CompressorPlugin*> (addPlugin (type, wet, te::CompressorPlugin::xmlTypeName)))
             {
                 comp->thresholdGain.setParameter (juce::Decibels::decibelsToGain (-30.0f), juce::sendNotification);
@@ -316,7 +317,7 @@ te::RackInstance* createPreset (Project& project, te::Track& track, Preset prese
                 comp->releaseMs.setParameter (120.0f, juce::sendNotification);
                 comp->outputDb.setParameter (8.0f, juce::sendNotification);
             }
-            macroForChainLevel (type, 0, wet, "Comprimido", -6.0f);
+            macroForChainLevel (type, 0, wet, "Comprimido"_t, -6.0f);
             return rack;
         }
 
@@ -339,17 +340,17 @@ te::RackInstance* createPreset (Project& project, te::Track& track, Preset prese
 
             if (split)
             {
-                renameChain (type, 0, juce::String::fromUTF8 ("Mão direita"));
+                renameChain (type, 0, "Mão direita"_t);
                 setKeyRange (type, 0, 60, 127);
-                const int left = addChain (type, juce::String::fromUTF8 ("Mão esquerda"));
+                const int left = addChain (type, "Mão esquerda"_t);
                 addLibraryInstrument (type, left, "baixo");
                 setKeyRange (type, left, 0, 59);
             }
             else
             {
-                const int pad = addChain (type, "Cordas");
+                const int pad = addChain (type, "Cordas"_t);
                 addLibraryInstrument (type, pad, "cordas");
-                macroForChainLevel (type, 0, pad, "Cordas", -8.0f);
+                macroForChainLevel (type, 0, pad, "Cordas"_t, -8.0f);
             }
             return rack;
         }
@@ -385,7 +386,7 @@ int addChain (te::RackType& type, const juce::String& name)
 
     fader->state.setProperty (faderID, true, nullptr);
     fader->state.setProperty (chainID, index, nullptr);
-    fader->state.setProperty (chainNameID, name.isNotEmpty() ? name : "Cadeia " + juce::String (index + 1), nullptr);
+    fader->state.setProperty (chainNameID, name.isNotEmpty() ? name : "Cadeia "_t + juce::String (index + 1), nullptr);
     if (! type.addPlugin (fader, { 0.9f, (float) (index + 1) / 10.0f }, false))
         return -1;
     rewire (type);

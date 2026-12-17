@@ -1,6 +1,7 @@
 #include "model/GranularSynth.h"
 #include "model/ProjectFiles.h"
 #include "model/InstrumentLibrary.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -39,26 +40,25 @@ GranularSynth::GranularSynth (te::PluginCreationInfo info) : ImpSynth (info)
     struct Def { juce::CachedValue<float>& value; te::AutomatableParameter::Ptr& param; const char* id; juce::String name;
                  juce::NormalisableRange<float> range; float def; std::function<juce::String (float)> text; };
     const juce::NormalisableRange<float> timeRange { 0.0f, 5000.0f, 0.0f, 0.3f };
-    auto u8 = [] (const char* s) { return juce::String::fromUTF8 (s); };
 
     const Def defs[] = {
-        { positionValue,  positionParam,  "position",  u8 ("Posição"), { 0.0f, 1.0f }, 0.3f, percent },
-        { sprayValue,     sprayParam,     "spray",     u8 ("Espalhar"), { 0.0f, 1.0f }, 0.05f, percent },
-        { sizeValue,      sizeParam,      "size",      u8 ("Grão"), { 5.0f, 1000.0f, 0.0f, 0.4f }, 120.0f, ms },
-        { densityValue,   densityParam,   "density",   "Densidade", { 1.0f, 200.0f, 0.0f, 0.4f }, 30.0f,
-          [] (float v) { return juce::String (juce::roundToInt (v)) + juce::String::fromUTF8 (" grãos/s"); } },
-        { scanValue,      scanParam,      "scan",      "Andar", { -1.0f, 1.0f }, 0.0f,
+        { positionValue,  positionParam,  "position",  "Posição"_t, { 0.0f, 1.0f }, 0.3f, percent },
+        { sprayValue,     sprayParam,     "spray",     "Espalhar"_t, { 0.0f, 1.0f }, 0.05f, percent },
+        { sizeValue,      sizeParam,      "size",      "Grão"_t, { 5.0f, 1000.0f, 0.0f, 0.4f }, 120.0f, ms },
+        { densityValue,   densityParam,   "density",   "Densidade"_t, { 1.0f, 200.0f, 0.0f, 0.4f }, 30.0f,
+          [] (float v) { return juce::String (juce::roundToInt (v)) + " grãos/s"_t; } },
+        { scanValue,      scanParam,      "scan",      "Andar"_t, { -1.0f, 1.0f }, 0.0f,
           [] (float v) { return std::abs (v) < 0.005f ? juce::String ("parado") : juce::String (v, 2) + "x"; } },
-        { pitchRandValue, pitchRandParam, "pitchRand", "Variar tom", { 0.0f, 1200.0f, 0.0f, 0.4f }, 0.0f,
+        { pitchRandValue, pitchRandParam, "pitchRand", "Variar tom"_t, { 0.0f, 1200.0f, 0.0f, 0.4f }, 0.0f,
           [] (float v) { return juce::String (juce::roundToInt (v)) + " cents"; } },
-        { spreadValue,    spreadParam,    "spread",    "Abertura", { 0.0f, 1.0f }, 0.5f, percent },
-        { reverseValue,   reverseParam,   "reverse",   u8 ("Ao contrário"), { 0.0f, 1.0f }, 0.0f, percent },
+        { spreadValue,    spreadParam,    "spread",    "Abertura"_t, { 0.0f, 1.0f }, 0.5f, percent },
+        { reverseValue,   reverseParam,   "reverse",   "Ao contrário"_t, { 0.0f, 1.0f }, 0.0f, percent },
         { attackValue,    attackParam,    "attack",    "Attack", timeRange, 300.0f, ms },
         { decayValue,     decayParam,     "decay",     "Decay", timeRange, 500.0f, ms },
         { sustainValue,   sustainParam,   "sustain",   "Sustain", { 0.0f, 1.0f }, 1.0f, percent },
         { releaseValue,   releaseParam,   "release",   "Release", timeRange, 900.0f, ms },
         { glideValue,     glideParam,     "glide",     "Glide", { 0.0f, 1000.0f, 0.0f, 0.4f }, 0.0f, ms },
-        { gainValue,      gainParam,      "gain",      "Ganho", { -40.0f, 12.0f }, 0.0f, [] (float v) { return juce::String (v, 1) + " dB"; } },
+        { gainValue,      gainParam,      "gain",      "Ganho"_t, { -40.0f, 12.0f }, 0.0f, [] (float v) { return juce::String (v, 1) + " dB"; } },
     };
     for (auto& d : defs)
     {
@@ -97,10 +97,9 @@ void GranularSynth::restorePluginStateFromValueTree (const juce::ValueTree& v)
 //==============================================================================
 const std::vector<GranularSynth::Source>& GranularSynth::getSources()
 {
-    auto u8 = [] (const char* s) { return juce::String::fromUTF8 (s); };
     static const std::vector<Source> list {
-        { "coral", "Coral" }, { "cordas", "Cordas" }, { "flauta", "Flauta" }, { "orgao", u8 ("Órgão") },
-        { "sax", "Saxofone" }, { "violao", u8 ("Violão") }, { "vibrafone", "Vibrafone" }, { "sinos", "Sinos" },
+        { "coral", "Coral"_t }, { "cordas", "Cordas"_t }, { "flauta", "Flauta"_t }, { "orgao", "Órgão"_t },
+        { "sax", "Saxofone"_t }, { "violao", "Violão"_t }, { "vibrafone", "Vibrafone"_t }, { "sinos", "Sinos"_t },
     };
     return list;
 }
@@ -378,18 +377,18 @@ const std::vector<GranularSynth::Preset>& GranularSynth::getPresets()
 {
     using G = GranularSynth;
     static const std::vector<Preset> presets {
-        { "Nuvem de coral", [] (G& g) { g.loadSource ("coral"); } },
-        { "Cordas congeladas", [] (G& g)
+        { "Nuvem de coral"_t, [] (G& g) { g.loadSource ("coral"); } },
+        { "Cordas congeladas"_t, [] (G& g)
           {
               g.loadSource ("cordas"); g.set ("position", 0.45f); g.set ("spray", 0.02f); g.set ("size", 250); g.set ("density", 24);
               g.set ("attack", 900); g.set ("release", 2000);
           } },
-        { "Textura que anda", [] (G& g)
+        { "Textura que anda"_t, [] (G& g)
           {
               g.loadSource ("flauta"); g.set ("position", 0.1f); g.set ("scan", 0.3f); g.set ("spray", 0.1f); g.set ("size", 90);
               g.set ("density", 45); g.set ("spread", 0.9f);
           } },
-        { "Brilho de sinos", [] (G& g)
+        { "Brilho de sinos"_t, [] (G& g)
           {
               g.loadSource ("sinos"); g.set ("position", 0.05f); g.set ("spray", 0.15f); g.set ("size", 60); g.set ("density", 60);
               g.set ("pitchRand", 1200); g.set ("spread", 1.0f); g.set ("attack", 50); g.set ("release", 2500);
@@ -399,7 +398,7 @@ const std::vector<GranularSynth::Preset>& GranularSynth::getPresets()
               g.loadSource ("sax"); g.set ("position", 0.2f); g.set ("spray", 0.4f); g.set ("size", 25); g.set ("density", 18);
               g.set ("reverse", 0.5f); g.set ("attack", 5); g.set ("release", 150); g.set ("spread", 1.0f);
           } },
-        { "Pad de órgão", [] (G& g)
+        { "Pad de órgão"_t, [] (G& g)
           {
               g.loadSource ("orgao"); g.set ("position", 0.5f); g.set ("spray", 0.3f); g.set ("size", 400); g.set ("density", 16);
               g.set ("pitchRand", 8); g.set ("attack", 1200); g.set ("release", 3000);
@@ -411,7 +410,7 @@ const std::vector<GranularSynth::Preset>& GranularSynth::getPresets()
 juce::StringArray GranularSynth::getPresetNames()
 {
     juce::StringArray names;
-    for (auto& p : getPresets()) names.add (juce::String::fromUTF8 (p.name));
+    for (auto& p : getPresets()) names.add (p.name);
     return names;
 }
 

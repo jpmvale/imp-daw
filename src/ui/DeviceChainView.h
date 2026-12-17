@@ -4,6 +4,7 @@
 #include "ui/MidiLearnUI.h"
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -51,7 +52,7 @@ namespace imp
         double cpuUsage = 0.0;
         int cpuTicks = 0;
         AppState& state;
-        juce::TextButton enableButton { "On" }, removeButton { "X" }, editorButton { "Abrir" },
+        juce::TextButton enableButton { "On" }, removeButton { "X" }, editorButton { "Abrir"_t },
                          leftButton { "<" }, rightButton { ">" };
         juce::OwnedArray<ParamKnob> knobs;
         void addParamKnobs();
@@ -104,7 +105,7 @@ namespace imp
         std::unique_ptr<SurroundCard> surroundCard;   // surround projects: the panner, last
         juce::Viewport viewport;
         juce::Component content;
-        juce::TextButton addButton { "+ Efeito" }, addLfoButton { "+ LFO" };
+        juce::TextButton addButton { "+ Efeito"_t }, addLfoButton { "+ LFO"_t };
         juce::Label title, emptyLabel, cpuLabel;
         int cpuTicks = 0;
         TreeWatcher watcher;

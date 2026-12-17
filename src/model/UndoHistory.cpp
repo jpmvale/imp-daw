@@ -1,5 +1,6 @@
 #include "model/UndoHistory.h"
 #include "model/Project.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -20,7 +21,7 @@ UndoHistory::~UndoHistory()
 
 juce::String UndoHistory::unnamed()
 {
-    return juce::String::fromUTF8 ("Edição");
+    return "Edição"_t;
 }
 
 juce::StringArray UndoHistory::getSteps() const
@@ -68,10 +69,9 @@ juce::String UndoHistory::pluginName (const juce::ValueTree& plugin)
 
 juce::String UndoHistory::describe (Kind kind, int count, const Event& first)
 {
-    auto u = [] (const char* s) { return juce::String::fromUTF8 (s); };
-    auto plural = [count, &u] (const char* one, const char* many)
+    auto plural = [count] (const juce::String& one, const juce::String& many)
     {
-        return count > 1 ? u (many).replace ("%", juce::String (count)) : u (one);
+        return count > 1 ? many.replace ("%", juce::String (count)) : one;
     };
     switch (kind)
     {
@@ -79,27 +79,27 @@ juce::String UndoHistory::describe (Kind kind, int count, const Event& first)
         {
             // The name is set after the track goes in, so read it now
             const auto name = first.tree[IDs::name].toString();
-            return count > 1 ? plural ("", "% faixas novas") : name.isNotEmpty() ? u ("Nova faixa: ") + name : u ("Nova faixa");
+            return count > 1 ? plural ("", "% faixas novas"_t) : name.isNotEmpty() ? "Nova faixa: "_t + name : "Nova faixa"_t;
         }
-        case Kind::trackRemoved:  return plural ("Faixa apagada", "% faixas apagadas");
-        case Kind::timeSig:       return u ("Fórmula de compasso");
-        case Kind::tempo:         return u ("Andamento");
-        case Kind::clipAdded:     return plural ("Clipe criado", "% clipes criados");
-        case Kind::clipRemoved:   return plural ("Clipe apagado", "% clipes apagados");
-        case Kind::pluginAdded:   return count > 1 ? plural ("", "% efeitos adicionados") : u ("Efeito: ") + first.detail;
-        case Kind::pluginRemoved: return count > 1 ? plural ("", "% efeitos removidos") : u ("Efeito removido: ") + first.detail;
-        case Kind::noteAdded:     return plural ("Nota adicionada", "% notas adicionadas");
-        case Kind::noteRemoved:   return plural ("Nota apagada", "% notas apagadas");
-        case Kind::clipMove:      return plural ("Clipe movido", "% clipes movidos");
-        case Kind::clipResize:    return plural ("Tamanho do clipe", "Tamanho de % clipes");
-        case Kind::clipEdit:      return plural ("Clipe editado", "% clipes editados");
-        case Kind::noteEdit:      return plural ("Nota editada", "% notas editadas");
-        case Kind::steps:         return u ("Passos da bateria");
-        case Kind::automation:    return u ("Automação");
-        case Kind::marker:        return u ("Marcador");
-        case Kind::rename:        return u ("Renomear");
-        case Kind::pluginParam:   return first.detail.isNotEmpty() ? u ("Ajuste: ") + first.detail : u ("Ajuste de efeito");
-        case Kind::trackEdit:     return u ("Faixa editada");
+        case Kind::trackRemoved:  return plural ("Faixa apagada"_t, "% faixas apagadas"_t);
+        case Kind::timeSig:       return "Fórmula de compasso"_t;
+        case Kind::tempo:         return "Andamento"_t;
+        case Kind::clipAdded:     return plural ("Clipe criado"_t, "% clipes criados"_t);
+        case Kind::clipRemoved:   return plural ("Clipe apagado"_t, "% clipes apagados"_t);
+        case Kind::pluginAdded:   return count > 1 ? plural ("", "% efeitos adicionados"_t) : "Efeito: "_t + first.detail;
+        case Kind::pluginRemoved: return count > 1 ? plural ("", "% efeitos removidos"_t) : "Efeito removido: "_t + first.detail;
+        case Kind::noteAdded:     return plural ("Nota adicionada"_t, "% notas adicionadas"_t);
+        case Kind::noteRemoved:   return plural ("Nota apagada"_t, "% notas apagadas"_t);
+        case Kind::clipMove:      return plural ("Clipe movido"_t, "% clipes movidos"_t);
+        case Kind::clipResize:    return plural ("Tamanho do clipe"_t, "Tamanho de % clipes"_t);
+        case Kind::clipEdit:      return plural ("Clipe editado"_t, "% clipes editados"_t);
+        case Kind::noteEdit:      return plural ("Nota editada"_t, "% notas editadas"_t);
+        case Kind::steps:         return "Passos da bateria"_t;
+        case Kind::automation:    return "Automação"_t;
+        case Kind::marker:        return "Marcador"_t;
+        case Kind::rename:        return "Renomear"_t;
+        case Kind::pluginParam:   return first.detail.isNotEmpty() ? "Ajuste: "_t + first.detail : "Ajuste de efeito"_t;
+        case Kind::trackEdit:     return "Faixa editada"_t;
         case Kind::other:         break;
     }
     return unnamed();

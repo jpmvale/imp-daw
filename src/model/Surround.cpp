@@ -1,5 +1,6 @@
 #include "model/Surround.h"
 #include "model/Project.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -13,37 +14,37 @@ static const juce::Identifier formatID ("impSurround"), monitorID ("impSurroundM
 const std::vector<Speaker>& getSpeakers (Format f)
 {
     static const std::vector<Speaker> stereo {
-        { "L", "Esquerda", CT::left,   -1.0f, 1.0f, 0.0f,  30.0f, 0.0f, false },
-        { "R", "Direita",  CT::right,   1.0f, 1.0f, 0.0f, -30.0f, 0.0f, false },
+        { "L", "Esquerda"_t, CT::left,   -1.0f, 1.0f, 0.0f,  30.0f, 0.0f, false },
+        { "R", "Direita"_t,  CT::right,   1.0f, 1.0f, 0.0f, -30.0f, 0.0f, false },
     };
     // WAV order: L R C LFE, then the surrounds (mask 0x60F)
     static const std::vector<Speaker> s5_1 {
-        { "L",   "Esquerda",          CT::left,              -1.0f,  1.0f, 0.0f,   30.0f, 0.0f, false },
-        { "R",   "Direita",           CT::right,              1.0f,  1.0f, 0.0f,  -30.0f, 0.0f, false },
-        { "C",   "Centro",            CT::centre,             0.0f,  1.0f, 0.0f,    0.0f, 0.0f, false },
+        { "L",   "Esquerda"_t,          CT::left,              -1.0f,  1.0f, 0.0f,   30.0f, 0.0f, false },
+        { "R",   "Direita"_t,           CT::right,              1.0f,  1.0f, 0.0f,  -30.0f, 0.0f, false },
+        { "C",   "Centro"_t,            CT::centre,             0.0f,  1.0f, 0.0f,    0.0f, 0.0f, false },
         { "LFE", "Subwoofer (LFE)",   CT::LFE,                0.0f,  1.0f, 0.0f,    0.0f, 0.0f, true },
-        { "Ls",  "Surround esquerdo", CT::leftSurroundSide,  -1.0f, -1.0f, 0.0f,  110.0f, 0.0f, false },
-        { "Rs",  "Surround direito",  CT::rightSurroundSide,  1.0f, -1.0f, 0.0f, -110.0f, 0.0f, false },
+        { "Ls",  "Surround esquerdo"_t, CT::leftSurroundSide,  -1.0f, -1.0f, 0.0f,  110.0f, 0.0f, false },
+        { "Rs",  "Surround direito"_t,  CT::rightSurroundSide,  1.0f, -1.0f, 0.0f, -110.0f, 0.0f, false },
     };
     // L R C LFE, rears (WAV "back"), sides (mask 0x63F)
     static const std::vector<Speaker> s7_1 {
-        { "L",   "Esquerda",          CT::left,              -1.0f,  1.0f, 0.0f,   30.0f, 0.0f, false },
-        { "R",   "Direita",           CT::right,              1.0f,  1.0f, 0.0f,  -30.0f, 0.0f, false },
-        { "C",   "Centro",            CT::centre,             0.0f,  1.0f, 0.0f,    0.0f, 0.0f, false },
+        { "L",   "Esquerda"_t,          CT::left,              -1.0f,  1.0f, 0.0f,   30.0f, 0.0f, false },
+        { "R",   "Direita"_t,           CT::right,              1.0f,  1.0f, 0.0f,  -30.0f, 0.0f, false },
+        { "C",   "Centro"_t,            CT::centre,             0.0f,  1.0f, 0.0f,    0.0f, 0.0f, false },
         { "LFE", "Subwoofer (LFE)",   CT::LFE,                0.0f,  1.0f, 0.0f,    0.0f, 0.0f, true },
-        { "Lrs", "Traseira esquerda", CT::leftSurround,      -1.0f, -1.0f, 0.0f,  135.0f, 0.0f, false },
-        { "Rrs", "Traseira direita",  CT::rightSurround,      1.0f, -1.0f, 0.0f, -135.0f, 0.0f, false },
-        { "Lss", "Lateral esquerda",  CT::leftSurroundSide,  -1.0f,  0.0f, 0.0f,   90.0f, 0.0f, false },
-        { "Rss", "Lateral direita",   CT::rightSurroundSide,  1.0f,  0.0f, 0.0f,  -90.0f, 0.0f, false },
+        { "Lrs", "Traseira esquerda"_t, CT::leftSurround,      -1.0f, -1.0f, 0.0f,  135.0f, 0.0f, false },
+        { "Rrs", "Traseira direita"_t,  CT::rightSurround,      1.0f, -1.0f, 0.0f, -135.0f, 0.0f, false },
+        { "Lss", "Lateral esquerda"_t,  CT::leftSurroundSide,  -1.0f,  0.0f, 0.0f,   90.0f, 0.0f, false },
+        { "Rss", "Lateral direita"_t,   CT::rightSurroundSide,  1.0f,  0.0f, 0.0f,  -90.0f, 0.0f, false },
     };
     // 7.1 plus four on the ceiling (mask 0x2D63F), the room Dolby Atmos music is mixed in
     static const std::vector<Speaker> s7_1_4 = []
     {
         auto v = s7_1;
-        v.push_back ({ "Ltf", "Teto frente esquerda", CT::topFrontLeft,  -1.0f,  1.0f, 1.0f,   45.0f, 45.0f, false });
-        v.push_back ({ "Rtf", "Teto frente direita",  CT::topFrontRight,  1.0f,  1.0f, 1.0f,  -45.0f, 45.0f, false });
-        v.push_back ({ "Ltr", "Teto trás esquerda",   CT::topRearLeft,   -1.0f, -1.0f, 1.0f,  135.0f, 45.0f, false });
-        v.push_back ({ "Rtr", "Teto trás direita",    CT::topRearRight,   1.0f, -1.0f, 1.0f, -135.0f, 45.0f, false });
+        v.push_back ({ "Ltf", "Teto frente esquerda"_t, CT::topFrontLeft,  -1.0f,  1.0f, 1.0f,   45.0f, 45.0f, false });
+        v.push_back ({ "Rtf", "Teto frente direita"_t,  CT::topFrontRight,  1.0f,  1.0f, 1.0f,  -45.0f, 45.0f, false });
+        v.push_back ({ "Ltr", "Teto trás esquerda"_t,   CT::topRearLeft,   -1.0f, -1.0f, 1.0f,  135.0f, 45.0f, false });
+        v.push_back ({ "Rtr", "Teto trás direita"_t,    CT::topRearRight,   1.0f, -1.0f, 1.0f, -135.0f, 45.0f, false });
         return v;
     }();
 
@@ -60,7 +61,7 @@ const std::vector<Speaker>& getSpeakers (Format f)
 
 juce::StringArray getFormatNames()
 {
-    return { juce::String::fromUTF8 ("Estéreo"), "Surround 5.1", "Surround 7.1", "Imersivo 7.1.4 (Atmos)" };
+    return { "Estéreo"_t, "Surround 5.1", "Surround 7.1", "Imersivo 7.1.4 (Atmos)"_t };
 }
 
 juce::String getShortName (Format f)
@@ -73,7 +74,7 @@ juce::String getShortName (Format f)
         case Format::stereo:
         case Format::numFormats: break;
     }
-    return juce::String::fromUTF8 ("estéreo");
+    return "estéreo"_t;
 }
 
 int getNumChannels (Format f)        { return (int) getSpeakers (f).size(); }
@@ -250,9 +251,9 @@ Format getFormat (const te::Edit& e)
 
 juce::StringArray getMonitorNames (Format f)
 {
-    return { juce::String::fromUTF8 ("Fones de ouvido (binaural)"),
-             juce::String::fromUTF8 ("Estéreo (downmix)"),
-             juce::String::fromUTF8 ("Caixas de som (") + juce::String (getNumChannels (f)) + juce::String::fromUTF8 (" saídas)") };
+    return { "Fones de ouvido (binaural)"_t,
+             "Estéreo (downmix)"_t,
+             "Caixas de som ("_t + juce::String (getNumChannels (f)) + " saídas)"_t };
 }
 
 Monitor getMonitor (const te::Edit& e)
@@ -397,17 +398,17 @@ SurroundPanner::SurroundPanner (te::PluginCreationInfo info) : te::Plugin (info)
     sizeValue.referTo (state, "size", um, 0.0f);
     lfeValue.referTo (state, "lfe", um, 0.0f);
 
-    xParam = addParam ("x", "Esquerda/direita", { -1.0f, 1.0f },
-                       [] (float v) { return std::abs (v) < 0.02f ? juce::String ("Meio") : (v < 0 ? "E " : "D ") + percent (std::abs (v)); },
+    xParam = addParam ("x", "Esquerda/direita"_t, { -1.0f, 1.0f },
+                       [] (float v) { return std::abs (v) < 0.02f ? "Meio"_t : (v < 0 ? "E " : "D ") + percent (std::abs (v)); },
                        [] (const juce::String& s) { return parseNumber (s) / 100.0f * (s.startsWithIgnoreCase ("E") ? -1.0f : 1.0f); });
-    yParam = addParam ("y", juce::String::fromUTF8 ("Frente/trás"), { -1.0f, 1.0f },
-                       [] (float v) { return std::abs (v) < 0.02f ? juce::String ("Meio") : (v > 0 ? "Frente " : juce::String::fromUTF8 ("Trás ")) + percent (std::abs (v)); },
+    yParam = addParam ("y", "Frente/trás"_t, { -1.0f, 1.0f },
+                       [] (float v) { return std::abs (v) < 0.02f ? "Meio"_t : (v > 0 ? "Frente "_t : "Trás "_t) + percent (std::abs (v)); },
                        [] (const juce::String& s) { return parseNumber (s) / 100.0f * (s.startsWithIgnoreCase ("T") ? -1.0f : 1.0f); });
-    zParam = addParam ("z", "Altura", { 0.0f, 1.0f }, percent, [] (const juce::String& s) { return parseNumber (s) / 100.0f; });
-    widthParam = addParam ("width", "Largura", { 0.0f, 1.0f }, percent, [] (const juce::String& s) { return parseNumber (s) / 100.0f; });
-    sizeParam = addParam ("size", "Tamanho", { 0.0f, 1.0f }, percent, [] (const juce::String& s) { return parseNumber (s) / 100.0f; });
+    zParam = addParam ("z", "Altura"_t, { 0.0f, 1.0f }, percent, [] (const juce::String& s) { return parseNumber (s) / 100.0f; });
+    widthParam = addParam ("width", "Largura"_t, { 0.0f, 1.0f }, percent, [] (const juce::String& s) { return parseNumber (s) / 100.0f; });
+    sizeParam = addParam ("size", "Tamanho"_t, { 0.0f, 1.0f }, percent, [] (const juce::String& s) { return parseNumber (s) / 100.0f; });
     lfeParam = addParam ("lfe", "LFE", { 0.0f, 1.0f },
-                         [] (float v) { return v < 0.001f ? juce::String ("Desligado") : juce::String (juce::Decibels::gainToDecibels (v), 1) + " dB"; },
+                         [] (float v) { return v < 0.001f ? "Desligado"_t : juce::String (juce::Decibels::gainToDecibels (v), 1) + " dB"; },
                          [] (const juce::String& s) { return juce::Decibels::decibelsToGain (parseNumber (s)); });
 
     xParam->attachToCurrentValue (xValue);

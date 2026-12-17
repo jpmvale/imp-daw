@@ -5,6 +5,7 @@
 #include "model/Timeline.h"
 #include "model/LinkSync.h"
 #include "ui/CpuMenu.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -17,7 +18,7 @@ TransportBar::TransportBar (AppState& s) : state (s)
 {
     playButton.setButtonText ("Play");
     stopButton.setButtonText ("Stop");
-    recordButton.setButtonText ("Gravar");
+    recordButton.setButtonText ("Gravar"_t);
     recordMenuButton.setButtonText (juce::String::fromUTF8 ("\xe2\x96\xbe"));
     recordButton.setConnectedEdges (juce::Button::ConnectedOnRight);
     recordMenuButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
@@ -26,7 +27,7 @@ TransportBar::TransportBar (AppState& s) : state (s)
                      &metronomeButton, &settingsButton })
         addAndMakeVisible (b);
 
-    linkButton.setTooltip ("Ableton Link: tocar no mesmo andamento e na mesma batida que outros apps e aparelhos na sua rede (Live, Bitwig, apps de celular, outro Imp). Botão direito: opções"_u);
+    linkButton.setTooltip ("Ableton Link: tocar no mesmo andamento e na mesma batida que outros apps e aparelhos na sua rede (Live, Bitwig, apps de celular, outro Imp). Botão direito: opções"_t);
     linkButton.setColour (juce::TextButton::buttonOnColourId, Colours::accentBlue);
     linkButton.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
     linkButton.onClick = [this]
@@ -36,13 +37,13 @@ TransportBar::TransportBar (AppState& s) : state (s)
     };
     linkButton.onRightClick = [this] { showLinkMenu(); };
 
-    toStartButton.setTooltip ("Voltar ao início (Home)"_u);
-    playButton.setTooltip ("Tocar / pausar (Espaço)"_u);
-    recordButton.setTooltip ("Gravar nas faixas armadas (R)"_u);
-    loopButton.setTooltip ("Repetir o trecho marcado na régua (L)"_u);
-    punchButton.setTooltip ("Punch in/out: gravar só dentro do trecho marcado na régua (P)"_u);
-    recordMenuButton.setTooltip ("Opções de gravação"_u);
-    metronomeButton.setTooltip ("Clique do metrônomo (M)"_u);
+    toStartButton.setTooltip ("Voltar ao início (Home)"_t);
+    playButton.setTooltip ("Tocar / pausar (Espaço)"_t);
+    recordButton.setTooltip ("Gravar nas faixas armadas (R)"_t);
+    loopButton.setTooltip ("Repetir o trecho marcado na régua (L)"_t);
+    punchButton.setTooltip ("Punch in/out: gravar só dentro do trecho marcado na régua (P)"_t);
+    recordMenuButton.setTooltip ("Opções de gravação"_t);
+    metronomeButton.setTooltip ("Clique do metrônomo (M)"_t);
 
     for (auto* b : { &arrangeViewButton, &sessionViewButton })
     {
@@ -53,8 +54,8 @@ TransportBar::TransportBar (AppState& s) : state (s)
     }
     arrangeViewButton.setConnectedEdges (juce::Button::ConnectedOnRight);
     sessionViewButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
-    arrangeViewButton.setTooltip ("Linha do tempo (Tab alterna)");
-    sessionViewButton.setTooltip ("Session View: lançar clipes e cenas ao vivo (Tab alterna)"_u);
+    arrangeViewButton.setTooltip ("Linha do tempo (Tab alterna)"_t);
+    sessionViewButton.setTooltip ("Session View: lançar clipes e cenas ao vivo (Tab alterna)"_t);
     arrangeViewButton.onClick = [this] { state.showSession (false); };
     sessionViewButton.onClick = [this] { state.showSession (true); };
 
@@ -125,7 +126,7 @@ TransportBar::TransportBar (AppState& s) : state (s)
     timeLabel.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain));
     timeLabel.setColour (juce::Label::textColourId, Colours::textDim);
 
-    cpuButton.setTooltip ("Quanto o áudio está usando do processador. Clique para ver os plugins mais pesados e o modo econômico."_u);
+    cpuButton.setTooltip ("Quanto o áudio está usando do processador. Clique para ver os plugins mais pesados e o modo econômico."_t);
     cpuButton.onClick = [this] { showCpuMenu (state, cpuButton); };
     addAndMakeVisible (cpuButton);
 
@@ -150,7 +151,7 @@ void TransportBar::updateButtons()
 {
     auto& t = state.project.getTransport();
     playButton.setToggleState (t.isPlaying(), juce::dontSendNotification);
-    playButton.setButtonText (t.isPlaying() ? "Pausar" : "Play");
+    playButton.setButtonText (t.isPlaying() ? "Pausar"_t : "Play");
     recordButton.setToggleState (t.isRecording(), juce::dontSendNotification);
     loopButton.setToggleState (state.project.isLooping(), juce::dontSendNotification);
     punchButton.setToggleState (state.project.isPunchInOut(), juce::dontSendNotification);
@@ -175,13 +176,13 @@ void TransportBar::showLinkMenu()
     if (link == nullptr) return;
     juce::PopupMenu m;
     m.addSectionHeader ("Ableton Link");
-    m.addItem ("Ligado"_u, true, link->isEnabled(), [this, link] { link->setEnabled (! link->isEnabled()); updateLinkButton(); });
-    m.addItem ("Play e stop juntos com os outros"_u, true, link->isStartStopSync(), [link] { link->setStartStopSync (! link->isStartStopSync()); });
+    m.addItem ("Ligado"_t, true, link->isEnabled(), [this, link] { link->setEnabled (! link->isEnabled()); updateLinkButton(); });
+    m.addItem ("Play e stop juntos com os outros"_t, true, link->isStartStopSync(), [link] { link->setStartStopSync (! link->isStartStopSync()); });
     m.addSeparator();
     const int peers = link->getNumPeers();
-    m.addItem (! link->isEnabled() ? juce::String ("Desligado")
-               : peers == 0 ? "Procurando outros apps na rede..."_u
-               : (peers == 1 ? juce::String ("1 app conectado") : juce::String (peers) + " apps conectados"), false, false, nullptr);
+    m.addItem (! link->isEnabled() ? "Desligado"_t
+               : peers == 0 ? "Procurando outros apps na rede..."_t
+               : (peers == 1 ? "1 app conectado"_t : juce::String (peers) + " apps conectados"_t), false, false, nullptr);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&linkButton));
 }
 
@@ -190,23 +191,23 @@ void TransportBar::showRecordMenu()
     using Mode = Project::LoopRecordMode;
     const auto mode = state.project.getLoopRecordMode();
     juce::PopupMenu m;
-    m.addSectionHeader ("Contagem antes de gravar");
+    m.addSectionHeader ("Contagem antes de gravar"_t);
     const int countIn = state.project.getCountInBars();
-    m.addItem ("Sem contagem", true, countIn == 0, [this] { state.project.setCountInBars (0); });
-    m.addItem ("1 compasso", true, countIn == 1, [this] { state.project.setCountInBars (1); });
-    m.addItem ("2 compassos", true, countIn == 2, [this] { state.project.setCountInBars (2); });
+    m.addItem ("Sem contagem"_t, true, countIn == 0, [this] { state.project.setCountInBars (0); });
+    m.addItem ("1 compasso"_t, true, countIn == 1, [this] { state.project.setCountInBars (1); });
+    m.addItem ("2 compassos"_t, true, countIn == 2, [this] { state.project.setCountInBars (2); });
     m.addSeparator();
-    m.addSectionHeader ("Gravando MIDI com o loop ligado");
-    m.addItem ("Uma tomada por volta (escolher depois)"_u, true, mode == Mode::takes,
+    m.addSectionHeader ("Gravando MIDI com o loop ligado"_t);
+    m.addItem ("Uma tomada por volta (escolher depois)"_t, true, mode == Mode::takes,
                [this] { state.project.setLoopRecordMode (Mode::takes); });
-    m.addItem ("Somar as notas a cada volta (overdub)"_u, true, mode == Mode::overdub,
+    m.addItem ("Somar as notas a cada volta (overdub)"_t, true, mode == Mode::overdub,
                [this] { state.project.setLoopRecordMode (Mode::overdub); });
     m.addSeparator();
-    m.addItem ("Punch in/out: gravar só no trecho marcado (P)"_u, true, state.project.isPunchInOut(),
+    m.addItem ("Punch in/out: gravar só no trecho marcado (P)"_t, true, state.project.isPunchInOut(),
                [this] { state.project.setPunchInOut (! state.project.isPunchInOut()); updateButtons(); });
     m.addSeparator();
-    m.addItem ("Áudio em loop: sempre uma tomada por volta"_u, false, false, nullptr);
-    m.addItem ("Várias faixas armadas (R) gravam juntas, cada uma da sua entrada"_u, false, false, nullptr);
+    m.addItem ("Áudio em loop: sempre uma tomada por volta"_t, false, false, nullptr);
+    m.addItem ("Várias faixas armadas (R) gravam juntas, cada uma da sua entrada"_t, false, false, nullptr);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&recordMenuButton));
 }
 
@@ -292,7 +293,7 @@ void TransportBar::resized()
     loopButton.setBounds (r.removeFromLeft (size (52, 48, 42)));
     r.removeFromLeft (2);
     button (punchButton, size (60, 56, 50));
-    metronomeButton.setButtonText (tiny ? juce::String ("Click") : juce::String::fromUTF8 ("Metr\xc3\xb4nomo"));
+    metronomeButton.setButtonText (tiny ? juce::String ("Click") : "Metr\xc3\xb4nomo"_t);
     button (metronomeButton, size (96, 90, 54));
     r.removeFromLeft (size (16, 10, 4));
     arrangeViewButton.setBounds (r.removeFromLeft (size (76, 70, 58)));

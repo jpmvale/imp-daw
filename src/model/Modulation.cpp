@@ -1,6 +1,7 @@
 #include "model/Modulation.h"
 #include "model/Racks.h"
 #include "model/Loudness.h"
+#include "model/Language.h"
 
 namespace imp::Modulation
 {
@@ -84,24 +85,24 @@ juce::String getLfoName (te::Track& track, te::LFOModifier& lfo)
 
 juce::StringArray getWaveNames()
 {
-    return { "Seno", juce::String::fromUTF8 ("Triângulo"), "Serra subindo", "Serra descendo", "Quadrada",
-             "4 degraus subindo", "4 degraus descendo", "8 degraus subindo", "8 degraus descendo",
-             juce::String::fromUTF8 ("Aleatório"), juce::String::fromUTF8 ("Aleatório suave") };
+    return { "Seno"_t, "Triângulo"_t, "Serra subindo"_t, "Serra descendo"_t, "Quadrada"_t,
+             "4 degraus subindo"_t, "4 degraus descendo"_t, "8 degraus subindo"_t, "8 degraus descendo"_t,
+             "Aleatório"_t, "Aleatório suave"_t };
 }
 
 juce::StringArray getSyncNames()
 {
-    return { "Livre", juce::String::fromUTF8 ("Preso à música"), "Reinicia a cada nota" };
+    return { "Livre"_t, "Preso à música"_t, "Reinicia a cada nota"_t };
 }
 
 juce::StringArray getRateNames()
 {
-    juce::StringArray names { "Hz", "4 compassos", "2 compassos", "1 compasso" };
+    juce::StringArray names { "Hz", "4 compassos"_t, "2 compassos"_t, "1 compasso"_t };
     for (auto f : { "1/2", "1/4", "1/8", "1/16", "1/32", "1/64" })
     {
-        names.add (juce::String (f) + " tercina");
+        names.add (juce::String (f) + " tercina"_t);
         names.add (f);
-        names.add (juce::String (f) + " pontuada");
+        names.add (juce::String (f) + " pontuada"_t);
     }
     return names;
 }
@@ -159,7 +160,7 @@ juce::String describe (te::Edit&, Source& source)
             return getLfoName (*track, *lfo);
     if (auto macro = dynamic_cast<te::MacroParameter*> (&source))
         return macro->macroName.get();
-    return "Modulador";
+    return "Modulador"_t;
 }
 
 //==============================================================================
@@ -193,7 +194,7 @@ juce::String describeParameter (te::AutomatableParameter& param)
     {
         juce::String owner = plugin->isInRack() ? Racks::describePlugin (*plugin) : plugin->getName();
         if (dynamic_cast<te::VolumeAndPanPlugin*> (plugin) != nullptr && ! plugin->isInRack())
-            owner = "Faixa";
+            owner = "Faixa"_t;
         return owner + ": " + param.getParameterName();
     }
     return param.getParameterName();

@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "model/Language.h"
 
 namespace imp
 {
@@ -18,10 +19,10 @@ namespace imp
         static const char* getPluginName()                  { return "Afinador"; }
         static const char* xmlTypeName;
 
-        juce::String getName() const override               { return "Afinador"; }
+        juce::String getName() const override               { return "Afinador"_t; }
         juce::String getPluginType() override               { return xmlTypeName; }
-        juce::String getShortName (int) override            { return "Afinador"; }
-        juce::String getSelectableDescription() override    { return "Afinador de voz"; }
+        juce::String getShortName (int) override            { return "Afinador"_t; }
+        juce::String getSelectableDescription() override    { return "Afinador de voz"_t; }
 
         void initialise (const te::PluginInitialisationInfo&) override;
         void deinitialise() override {}

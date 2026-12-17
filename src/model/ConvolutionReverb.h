@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "model/Language.h"
 
 namespace imp
 {
@@ -22,7 +23,7 @@ namespace imp
         static const char* getPluginName()                  { return "Reverb de convolucao"; }
         static const char* xmlTypeName;
 
-        juce::String getName() const override               { return juce::String::fromUTF8 ("Reverb de convolução"); }
+        juce::String getName() const override               { return "Reverb de convolução"_t; }
         juce::String getPluginType() override               { return xmlTypeName; }
         juce::String getShortName (int) override            { return "Conv."; }
         juce::String getSelectableDescription() override    { return getName(); }

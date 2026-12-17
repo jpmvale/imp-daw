@@ -1,4 +1,5 @@
 #include "model/InstrumentLibrary.h"
+#include "model/Language.h"
 
 namespace imp::InstrumentLibrary
 {
@@ -561,36 +562,35 @@ namespace
     }
 }
 
-static juce::String u8s (const char* t) { return juce::String::fromUTF8 (t); }
 
 const std::vector<Info>& getInstruments()
 {
     static const std::vector<Info> list {
-        { "piano",               "Piano",                          u8s ("Piano de cauda, do grave ao agudo"),                "Teclas" },
-        { "piano-eletrico",      u8s ("Piano elétrico"),          u8s ("Piano elétrico de palhetas, macio e com brilho"),   "Teclas" },
-        { "orgao",               u8s ("Órgão"),                   u8s ("Órgão de drawbars, com clique de tecla"),          "Teclas" },
-        { "cravo",               "Cravo",                          u8s ("Cravo barroco, dedilhado e brilhante"),             "Teclas" },
-        { "sanfona",             "Sanfona",                        u8s ("Acordeão com palhetas abertas (musette)"),          "Teclas" },
-        { "cordas",              "Cordas",                         u8s ("Naipe de cordas sustentado (com loop)"),            "Cordas" },
-        { "pizzicato",           "Cordas pizzicato",               u8s ("Cordas beliscadas, curtas e leves"),                "Cordas" },
-        { "harpa",               "Harpa",                          u8s ("Harpa de concerto, notas longas"),                  "Cordas" },
-        { "violao",              u8s ("Violão"),                  u8s ("Violão de nylon dedilhado"),                        u8s ("Violões e guitarras") },
-        { "guitarra",            "Guitarra limpa",                 u8s ("Guitarra elétrica sem distorção"),                  u8s ("Violões e guitarras") },
-        { "guitarra-distorcida", "Guitarra distorcida",            u8s ("Guitarra com drive, para riffs e power chords"),    u8s ("Violões e guitarras") },
-        { "cavaquinho",          "Cavaquinho",                     u8s ("Cavaquinho brilhante, para samba e choro"),         u8s ("Violões e guitarras") },
-        { "baixo",               u8s ("Baixo elétrico"),          u8s ("Baixo tocado com os dedos"),                        "Baixos" },
-        { "contrabaixo",         "Contrabaixo",                    u8s ("Contrabaixo acústico, para jazz e bossa"),          "Baixos" },
-        { "flauta",              "Flauta",                         u8s ("Flauta transversal com sopro e vibrato"),           "Sopros e vozes" },
-        { "metais",              "Metais",                         u8s ("Naipe de metais que abre o brilho no ataque"),      "Sopros e vozes" },
-        { "sax",                 "Saxofone",                       u8s ("Sax tenor com sopro e vibrato"),                    "Sopros e vozes" },
-        { "coral",               "Coral",                          u8s ("Vozes cantando \"aah\" (com loop)"),                "Sopros e vozes" },
-        { "marimba",             "Marimba",                        u8s ("Marimba de madeira"),                               u8s ("Percussão melódica") },
-        { "vibrafone",           "Vibrafone",                      u8s ("Vibrafone com tremolo do motor"),                   u8s ("Percussão melódica") },
-        { "caixinha",            u8s ("Caixinha de música"),      u8s ("Caixinha de música delicada"),                      u8s ("Percussão melódica") },
-        { "kalimba",             "Kalimba",                        u8s ("Kalimba de lâminas, tocada com o polegar"),         u8s ("Percussão melódica") },
-        { "glockenspiel",        "Glockenspiel",                   u8s ("Lâminas de metal, agudo e cristalino"),             u8s ("Percussão melódica") },
-        { "steel-drum",          "Steel drum",                     u8s ("Tambor de aço caribenho"),                          u8s ("Percussão melódica") },
-        { "sinos",               "Sinos",                          u8s ("Sinos tubulares, longos"),                          u8s ("Percussão melódica") },
+        { "piano",               "Piano",                          "Piano de cauda, do grave ao agudo"_t,                "Teclas"_t },
+        { "piano-eletrico",      "Piano elétrico"_t,          "Piano elétrico de palhetas, macio e com brilho"_t,   "Teclas"_t },
+        { "orgao",               "Órgão"_t,                   "Órgão de drawbars, com clique de tecla"_t,          "Teclas"_t },
+        { "cravo",               "Cravo"_t,                          "Cravo barroco, dedilhado e brilhante"_t,             "Teclas"_t },
+        { "sanfona",             "Sanfona"_t,                        "Acordeão com palhetas abertas (musette)"_t,          "Teclas"_t },
+        { "cordas",              "Cordas"_t,                         "Naipe de cordas sustentado (com loop)"_t,            "Cordas"_t },
+        { "pizzicato",           "Cordas pizzicato"_t,               "Cordas beliscadas, curtas e leves"_t,                "Cordas"_t },
+        { "harpa",               "Harpa"_t,                          "Harpa de concerto, notas longas"_t,                  "Cordas"_t },
+        { "violao",              "Violão"_t,                  "Violão de nylon dedilhado"_t,                        "Violões e guitarras"_t },
+        { "guitarra",            "Guitarra limpa"_t,                 "Guitarra elétrica sem distorção"_t,                  "Violões e guitarras"_t },
+        { "guitarra-distorcida", "Guitarra distorcida"_t,            "Guitarra com drive, para riffs e power chords"_t,    "Violões e guitarras"_t },
+        { "cavaquinho",          "Cavaquinho",                     "Cavaquinho brilhante, para samba e choro"_t,         "Violões e guitarras"_t },
+        { "baixo",               "Baixo elétrico"_t,          "Baixo tocado com os dedos"_t,                        "Baixos"_t },
+        { "contrabaixo",         "Contrabaixo"_t,                    "Contrabaixo acústico, para jazz e bossa"_t,          "Baixos"_t },
+        { "flauta",              "Flauta"_t,                         "Flauta transversal com sopro e vibrato"_t,           "Sopros e vozes"_t },
+        { "metais",              "Metais"_t,                         "Naipe de metais que abre o brilho no ataque"_t,      "Sopros e vozes"_t },
+        { "sax",                 "Saxofone"_t,                       "Sax tenor com sopro e vibrato"_t,                    "Sopros e vozes"_t },
+        { "coral",               "Coral"_t,                          "Vozes cantando \"aah\" (com loop)"_t,                "Sopros e vozes"_t },
+        { "marimba",             "Marimba",                        "Marimba de madeira"_t,                               "Percussão melódica"_t },
+        { "vibrafone",           "Vibrafone"_t,                      "Vibrafone com tremolo do motor"_t,                   "Percussão melódica"_t },
+        { "caixinha",            "Caixinha de música"_t,      "Caixinha de música delicada"_t,                      "Percussão melódica"_t },
+        { "kalimba",             "Kalimba",                        "Kalimba de lâminas, tocada com o polegar"_t,         "Percussão melódica"_t },
+        { "glockenspiel",        "Glockenspiel",                   "Lâminas de metal, agudo e cristalino"_t,             "Percussão melódica"_t },
+        { "steel-drum",          "Steel drum",                     "Tambor de aço caribenho"_t,                          "Percussão melódica"_t },
+        { "sinos",               "Sinos"_t,                          "Sinos tubulares, longos"_t,                          "Percussão melódica"_t },
     };
     return list;
 }

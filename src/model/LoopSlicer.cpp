@@ -2,6 +2,7 @@
 #include "model/AudioToMidi.h"
 #include "model/PitchDetect.h"
 #include "model/Project.h"
+#include "model/Language.h"
 
 namespace imp::LoopSlicer
 {
@@ -56,12 +57,12 @@ te::MidiClip* slice (Project& project, te::WaveAudioClip& clip, Mode mode, juce:
     };
 
     if (! clip.getSourceFileReference().getFile().existsAsFile())
-        return fail (juce::String::fromUTF8 ("O arquivo de áudio do clipe não foi encontrado."));
+        return fail ("O arquivo de áudio do clipe não foi encontrado."_t);
 
     juce::AudioBuffer<float> audio;
     double sr = 44100.0;
     if (! AudioToMidi::renderClip (clip, audio, sr, false) || audio.getMagnitude (0, audio.getNumSamples()) < 1.0e-4f)
-        return fail (juce::String::fromUTF8 ("O clipe está em silêncio."));
+        return fail ("O clipe está em silêncio."_t);
 
     auto& edit = clip.edit;
     auto& ts = edit.tempoSequence;
@@ -88,13 +89,13 @@ te::MidiClip* slice (Project& project, te::WaveAudioClip& clip, Mode mode, juce:
             starts.add (toSeconds (b));
     }
     if (starts.size() < 2)
-        return fail (juce::String::fromUTF8 ("Não achei batidas para fatiar: tente fatiar a cada 1/8 ou 1/16."));
+        return fail ("Não achei batidas para fatiar: tente fatiar a cada 1/8 ou 1/16."_t);
 
     // One file per slice, with tiny fades so the cuts don't click
     auto folder = project.getAudioFolder().getChildFile (juce::File::createLegalFileName (clip.getName()) + " - fatias");
     folder = folder.getNonexistentSibling (false);
     if (! folder.createDirectory())
-        return fail (juce::String::fromUTF8 ("Não deu para criar a pasta das fatias."));
+        return fail ("Não deu para criar a pasta das fatias."_t);
 
     struct Slice { juce::File file; double start, length; float peak; };
     std::vector<Slice> slices;
@@ -112,19 +113,19 @@ te::MidiClip* slice (Project& project, te::WaveAudioClip& clip, Mode mode, juce:
         piece.applyGainRamp (piece.getNumSamples() - fadeOut, fadeOut, 1.0f, 0.0f);
         auto f = folder.getChildFile ("Fatia " + juce::String (slices.size() + 1).paddedLeft ('0', 2) + ".wav");
         if (! writeWav (f, piece, 0, piece.getNumSamples(), sr))
-            return fail (juce::String::fromUTF8 ("Não deu para gravar as fatias."));
+            return fail ("Não deu para gravar as fatias."_t);
         slices.push_back ({ f, starts[i], (b - a) / sr, piece.getMagnitude (0, piece.getNumSamples()) });
     }
 
-    auto track = project.addDrumTrack (clip.getName() + juce::String::fromUTF8 (" (fatias)"));
+    auto track = project.addDrumTrack (clip.getName() + " (fatias)"_t);
     if (track == nullptr)
-        return fail (juce::String::fromUTF8 ("Não deu para criar a faixa."));
+        return fail ("Não deu para criar a faixa."_t);
     for (auto c : track->getClips())
         c->removeFromParent();
 
     auto sampler = track->pluginList.findFirstPluginOfType<te::SamplerPlugin>();
     if (sampler == nullptr)
-        return fail (juce::String::fromUTF8 ("Não deu para criar o sampler."));
+        return fail ("Não deu para criar o sampler."_t);
     while (sampler->getNumSounds() > 0)
         sampler->removeSound (0);
 
@@ -136,7 +137,7 @@ te::MidiClip* slice (Project& project, te::WaveAudioClip& clip, Mode mode, juce:
 
     for (int i = 0; i < (int) slices.size(); ++i)
     {
-        sampler->addSound (slices[(size_t) i].file.getFullPathName(), "Fatia " + juce::String (i + 1), 0.0, 0.0, 0.0f);
+        sampler->addSound (slices[(size_t) i].file.getFullPathName(), "Fatia "_t + juce::String (i + 1), 0.0, 0.0, 0.0f);
         sampler->setSoundParams (i, firstNote + i, firstNote + i, firstNote + i);
         sampler->setSoundOpenEnded (i, false);
         sampler->setSoundGains (i, makeupDb, 0.0f);
@@ -145,8 +146,8 @@ te::MidiClip* slice (Project& project, te::WaveAudioClip& clip, Mode mode, juce:
 
     auto midi = project.addMidiClip (*track, startBeat, lengthBeats);
     if (midi == nullptr)
-        return fail (juce::String::fromUTF8 ("Não deu para criar o clipe."));
-    midi->setName (clip.getName() + juce::String::fromUTF8 (" (fatias)"));
+        return fail ("Não deu para criar o clipe."_t);
+    midi->setName (clip.getName() + " (fatias)"_t);
 
     auto& seq = midi->getSequence();
     for (int i = 0; i < (int) slices.size(); ++i)

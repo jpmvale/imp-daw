@@ -3,6 +3,7 @@
 #include "ui/Theme.h"
 #include "model/Modulation.h"
 #include "model/Racks.h"
+#include "model/Language.h"
 
 namespace imp::ModulationUI
 {
@@ -51,7 +52,7 @@ void askForName (const juce::String& title, const juce::String& current, std::fu
     auto w = std::make_shared<juce::AlertWindow> (title, "", juce::MessageBoxIconType::NoIcon);
     w->addTextEditor ("name", current);
     w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->addButton ("Cancelar"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
     w->enterModalState (true, juce::ModalCallbackFunction::create ([w, done] (int r)
     {
         if (r == 1 && done != nullptr)
@@ -87,7 +88,7 @@ void addParameterMenu (juce::PopupMenu& menu, te::Track& track,
     for (int i = 0; i < groups.size(); ++i)
         menu.addSubMenu (groups[i], menus[(size_t) i]);
     if (groups.isEmpty())
-        menu.addItem (juce::String::fromUTF8 ("Nenhum parâmetro nesta faixa"), false, false, nullptr);
+        menu.addItem ("Nenhum parâmetro nesta faixa"_t, false, false, nullptr);
 }
 
 void showMenu (te::AutomatableParameter& p, MidiLearn& learn, juce::Component* target)
@@ -105,13 +106,13 @@ void showMenu (te::AutomatableParameter& p, MidiLearn& learn, juce::Component* t
     int ch = 0, cc = 0;
     const bool mapped = learn.getMapping (p, ch, cc);
     if (learn.getLearningParameter() == &p)
-        m.addItem ("Cancelar aprendizado MIDI", [&learn] { learn.cancelLearning(); });
+        m.addItem ("Cancelar aprendizado MIDI"_t, [&learn] { learn.cancelLearning(); });
     else
-        m.addItem (mapped ? juce::String::fromUTF8 ("Aprender outro controle MIDI…")
-                          : juce::String::fromUTF8 ("Aprender MIDI (depois mova um knob do controlador)"),
+        m.addItem (mapped ? "Aprender outro controle MIDI…"_t
+                          : "Aprender MIDI (depois mova um knob do controlador)"_t,
                    [&learn, param] { learn.startLearning (*param); });
     if (mapped)
-        m.addItem ("Remover mapeamento (CC " + juce::String (cc) + ", canal " + juce::String (ch) + ")",
+        m.addItem ("Remover mapeamento (CC "_t + juce::String (cc) + ", canal "_t + juce::String (ch) + ")",
                    [&learn, param] { learn.removeMapping (*param); });
 
     // Modulate this knob with an LFO of the track or a macro of its rack
@@ -131,7 +132,7 @@ void showMenu (te::AutomatableParameter& p, MidiLearn& learn, juce::Component* t
             });
         }
         if (dynamic_cast<te::LFOModifier*> (&p.automatableEditElement) == nullptr)
-            modulate.addItem ("Novo LFO", [&edit, param, t]
+            modulate.addItem ("Novo LFO"_t, [&edit, param, t]
             {
                 beginUndo (edit);
                 if (auto lfo = Modulation::addLfo (*t))
@@ -157,7 +158,7 @@ void showMenu (te::AutomatableParameter& p, MidiLearn& learn, juce::Component* t
     if (! sources.isEmpty())
     {
         modulate.addSeparator();
-        modulate.addItem (juce::String::fromUTF8 ("Tirar toda a modulação"), [&edit, param]
+        modulate.addItem ("Tirar toda a modulação"_t, [&edit, param]
         {
             beginUndo (edit);
             for (auto s : Modulation::getSources (*param))
@@ -167,7 +168,7 @@ void showMenu (te::AutomatableParameter& p, MidiLearn& learn, juce::Component* t
     if (modulate.getNumItems() > 0)
     {
         m.addSeparator();
-        m.addSubMenu (sources.isEmpty() ? juce::String ("Modular com") : "Modular com (" + juce::String (sources.size()) + ")", modulate);
+        m.addSubMenu (sources.isEmpty() ? "Modular com"_t : "Modular com ("_t + juce::String (sources.size()) + ")", modulate);
     }
 
     // A macro: its name and what it moves
@@ -176,9 +177,9 @@ void showMenu (te::AutomatableParameter& p, MidiLearn& learn, juce::Component* t
         te::MacroParameter::Ptr keep (macro);
         te::Track::Ptr t (track);
         m.addSeparator();
-        m.addItem ("Renomear macro", [keep]
+        m.addItem ("Renomear macro"_t, [keep]
         {
-            askForName ("Renomear macro", keep->macroName.get(), [keep] (juce::String name)
+            askForName ("Renomear macro"_t, keep->macroName.get(), [keep] (juce::String name)
             {
                 if (name.isNotEmpty()) keep->macroName = name;
             });
@@ -193,7 +194,7 @@ void showMenu (te::AutomatableParameter& p, MidiLearn& learn, juce::Component* t
                           },
                           [keep] (te::AutomatableParameter& other) { return Modulation::isLinked (other, *keep); },
                           macro);
-        m.addSubMenu (juce::String::fromUTF8 ("Este macro move…"), targets);
+        m.addSubMenu ("Este macro move…"_t, targets);
 
         const auto links = Modulation::getLinks (edit, *macro);
         if (! links.isEmpty())
@@ -210,14 +211,14 @@ void showMenu (te::AutomatableParameter& p, MidiLearn& learn, juce::Component* t
                                       Modulation::link (*target, *keep, pct / 100.0f);
                                   });
                 each.addSeparator();
-                each.addItem (juce::String::fromUTF8 ("Desligar"), [&edit, keep, target = l.param]
+                each.addItem ("Desligar"_t, [&edit, keep, target = l.param]
                 {
                     beginUndo (edit);
                     Modulation::unlink (*target, *keep);
                 });
                 amounts.addSubMenu (Modulation::describeParameter (*l.param) + "  " + amountText (l.amount), each);
             }
-            m.addSubMenu ("Quanto move (" + juce::String (links.size()) + ")", amounts);
+            m.addSubMenu ("Quanto move ("_t + juce::String (links.size()) + ")", amounts);
         }
     }
 

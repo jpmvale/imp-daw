@@ -1,4 +1,5 @@
 #include "model/ModEffects.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -32,14 +33,14 @@ static int choice (const te::AutomatableParameter::Ptr& p, int last)
 //==============================================================================
 juce::StringArray TempoLfo::getRateNames()
 {
-    return { "Livre", "4 compassos", "2 compassos", "1 compasso", "1/2", "1/4", "1/8", "1/16", "1/32",
-             "1/4 tercina", "1/8 tercina", "1/16 tercina", "1/4 pontuada", "1/8 pontuada", "1/16 pontuada" };
+    return { "Livre"_t, "4 compassos"_t, "2 compassos"_t, "1 compasso"_t, "1/2", "1/4", "1/8", "1/16", "1/32",
+             "1/4 tercina"_t, "1/8 tercina"_t, "1/16 tercina"_t, "1/4 pontuada"_t, "1/8 pontuada"_t, "1/16 pontuada"_t };
 }
 
 juce::StringArray TempoLfo::getShapeNames()
 {
-    return { "Seno", juce::String::fromUTF8 ("Triângulo"), juce::String::fromUTF8 ("Serra ↑"),
-             juce::String::fromUTF8 ("Serra ↓"), "Quadrada", juce::String::fromUTF8 ("Aleatório") };
+    return { "Seno"_t, "Triângulo"_t, "Serra ↑"_t,
+             "Serra ↓"_t, "Quadrada"_t, "Aleatório"_t };
 }
 
 double TempoLfo::getCycleBeats (int rateIndex, int beatsPerBar)
@@ -144,23 +145,23 @@ LoFiPlugin::LoFiPlugin (te::PluginCreationInfo info) : te::Plugin (info)
 
     bitsParam = addParam ("bits", "Bits", { 2.0f, 16.0f }, [] (float v)
     {
-        return v >= 15.95f ? juce::String ("Desligado") : juce::String (v, 1) + " bits";
+        return v >= 15.95f ? "Desligado"_t : juce::String (v, 1) + " bits";
     }, parse);
-    rateParam = addParam ("rate", "Taxa", { 1000.0f, 44100.0f, 0.0f, 0.4f }, [] (float v)
+    rateParam = addParam ("rate", "Taxa"_t, { 1000.0f, 44100.0f, 0.0f, 0.4f }, [] (float v)
     {
-        return v >= 44000.0f ? juce::String ("Desligado") : hz (v);
+        return v >= 44000.0f ? "Desligado"_t : hz (v);
     }, parse);
-    wowParam = addParam ("wow", "Wow (fita)", { 0.0f, 1.0f }, percent, parse);
+    wowParam = addParam ("wow", "Wow (fita)"_t, { 0.0f, 1.0f }, percent, parse);
     flutterParam = addParam ("flutter", "Flutter", { 0.0f, 1.0f }, percent, parse);
-    hissParam = addParam ("hiss", "Chiado", { 0.0f, 1.0f }, percent, parse);
-    crackleParam = addParam ("crackle", "Vinil", { 0.0f, 1.0f }, percent, parse);
-    driveParam = addParam ("drive", juce::String::fromUTF8 ("Saturação"), { 0.0f, 1.0f }, percent, parse);
-    toneParam = addParam ("tone", "Tom", { 0.0f, 1.0f }, [] (float v)
+    hissParam = addParam ("hiss", "Chiado"_t, { 0.0f, 1.0f }, percent, parse);
+    crackleParam = addParam ("crackle", "Vinil"_t, { 0.0f, 1.0f }, percent, parse);
+    driveParam = addParam ("drive", "Saturação"_t, { 0.0f, 1.0f }, percent, parse);
+    toneParam = addParam ("tone", "timbre@@Tom"_t, { 0.0f, 1.0f }, [] (float v)
     {
-        return v >= 0.999f ? juce::String ("Aberto") : hz (1000.0f * std::pow (20.0f, v));
+        return v >= 0.999f ? "Aberto"_t : hz (1000.0f * std::pow (20.0f, v));
     }, parse);
-    mixParam = addParam ("mix", "Mistura", { 0.0f, 1.0f }, percent, parse);
-    outputParam = addParam ("output", juce::String::fromUTF8 ("Saída"), { -24.0f, 12.0f }, db, parse);
+    mixParam = addParam ("mix", "Mistura"_t, { 0.0f, 1.0f }, percent, parse);
+    outputParam = addParam ("output", "Saída"_t, { -24.0f, 12.0f }, db, parse);
 
     bitsParam->attachToCurrentValue (bitsValue);
     rateParam->attachToCurrentValue (rateValue);
@@ -339,7 +340,7 @@ const char* AutoFilterPlugin::xmlTypeName = "impAutoFilter";
 
 juce::StringArray AutoFilterPlugin::getTypeNames()
 {
-    return { "Passa-baixa", "Passa-alta", "Passa-banda" };
+    return { "Passa-baixa"_t, "Passa-alta"_t, "Passa-banda"_t };
 }
 
 AutoFilterPlugin::AutoFilterPlugin (te::PluginCreationInfo info) : te::Plugin (info)
@@ -357,20 +358,20 @@ AutoFilterPlugin::AutoFilterPlugin (te::PluginCreationInfo info) : te::Plugin (i
     mixValue.referTo (state, "mix", um, 1.0f);
 
     const auto types = getTypeNames(), rates = TempoLfo::getRateNames(), shapes = TempoLfo::getShapeNames();
-    typeParam = addParam ("type", "Tipo", { 0.0f, 2.0f, 1.0f }, [types] (float v) { return types[juce::jlimit (0, 2, juce::roundToInt (v))]; }, parse);
-    cutoffParam = addParam ("cutoff", "Corte", { 20.0f, 20000.0f, 0.0f, 0.25f }, hz, parse);
-    resonanceParam = addParam ("resonance", juce::String::fromUTF8 ("Ressonância"), { 0.0f, 1.0f }, percent, parse);
-    depthParam = addParam ("depth", "Profundidade", { 0.0f, 1.0f }, percent, parse);
-    rateParam = addParam ("rate", "Ritmo", { 0.0f, (float) rates.size() - 1.0f, 1.0f }, [rates] (float v) { return rates[juce::jlimit (0, rates.size() - 1, juce::roundToInt (v))]; }, parse);
-    hzParam = addParam ("hz", "Velocidade livre", { 0.05f, 20.0f, 0.0f, 0.4f }, hz, parse);
-    shapeParam = addParam ("shape", "Forma", { 0.0f, (float) shapes.size() - 1.0f, 1.0f }, [shapes] (float v) { return shapes[juce::jlimit (0, shapes.size() - 1, juce::roundToInt (v))]; }, parse);
-    phaseParam = addParam ("phase", "Fase", { 0.0f, 1.0f }, degrees, parse);
+    typeParam = addParam ("type", "Tipo"_t, { 0.0f, 2.0f, 1.0f }, [types] (float v) { return types[juce::jlimit (0, 2, juce::roundToInt (v))]; }, parse);
+    cutoffParam = addParam ("cutoff", "Corte"_t, { 20.0f, 20000.0f, 0.0f, 0.25f }, hz, parse);
+    resonanceParam = addParam ("resonance", "Ressonância"_t, { 0.0f, 1.0f }, percent, parse);
+    depthParam = addParam ("depth", "Profundidade"_t, { 0.0f, 1.0f }, percent, parse);
+    rateParam = addParam ("rate", "Ritmo"_t, { 0.0f, (float) rates.size() - 1.0f, 1.0f }, [rates] (float v) { return rates[juce::jlimit (0, rates.size() - 1, juce::roundToInt (v))]; }, parse);
+    hzParam = addParam ("hz", "Velocidade livre"_t, { 0.05f, 20.0f, 0.0f, 0.4f }, hz, parse);
+    shapeParam = addParam ("shape", "Forma"_t, { 0.0f, (float) shapes.size() - 1.0f, 1.0f }, [shapes] (float v) { return shapes[juce::jlimit (0, shapes.size() - 1, juce::roundToInt (v))]; }, parse);
+    phaseParam = addParam ("phase", "Fase"_t, { 0.0f, 1.0f }, degrees, parse);
     envelopeParam = addParam ("envelope", "Envelope", { -1.0f, 1.0f }, [] (float v)
     {
         const int p = juce::roundToInt (v * 100.0f);
         return (p > 0 ? "+" : "") + juce::String (p) + "%";
     }, parse);
-    mixParam = addParam ("mix", "Mistura", { 0.0f, 1.0f }, percent, parse);
+    mixParam = addParam ("mix", "Mistura"_t, { 0.0f, 1.0f }, percent, parse);
 
     typeParam->attachToCurrentValue (typeValue);
     cutoffParam->attachToCurrentValue (cutoffValue);
@@ -484,12 +485,12 @@ AutoPanPlugin::AutoPanPlugin (te::PluginCreationInfo info) : te::Plugin (info)
     phaseValue.referTo (state, "phase", um, 0.0f);
 
     const auto rates = TempoLfo::getRateNames(), shapes = TempoLfo::getShapeNames();
-    modeParam = addParam ("mode", "Modo", { 0.0f, 1.0f, 1.0f }, [] (float v) { return v >= 0.5f ? juce::String ("Tremolo") : juce::String ("Pan"); }, parse);
-    depthParam = addParam ("depth", "Profundidade", { 0.0f, 1.0f }, percent, parse);
-    rateParam = addParam ("rate", "Ritmo", { 0.0f, (float) rates.size() - 1.0f, 1.0f }, [rates] (float v) { return rates[juce::jlimit (0, rates.size() - 1, juce::roundToInt (v))]; }, parse);
-    hzParam = addParam ("hz", "Velocidade livre", { 0.05f, 20.0f, 0.0f, 0.4f }, hz, parse);
-    shapeParam = addParam ("shape", "Forma", { 0.0f, (float) shapes.size() - 1.0f, 1.0f }, [shapes] (float v) { return shapes[juce::jlimit (0, shapes.size() - 1, juce::roundToInt (v))]; }, parse);
-    phaseParam = addParam ("phase", "Fase", { 0.0f, 1.0f }, degrees, parse);
+    modeParam = addParam ("mode", "Modo"_t, { 0.0f, 1.0f, 1.0f }, [] (float v) { return v >= 0.5f ? juce::String ("Tremolo") : juce::String ("Pan"); }, parse);
+    depthParam = addParam ("depth", "Profundidade"_t, { 0.0f, 1.0f }, percent, parse);
+    rateParam = addParam ("rate", "Ritmo"_t, { 0.0f, (float) rates.size() - 1.0f, 1.0f }, [rates] (float v) { return rates[juce::jlimit (0, rates.size() - 1, juce::roundToInt (v))]; }, parse);
+    hzParam = addParam ("hz", "Velocidade livre"_t, { 0.05f, 20.0f, 0.0f, 0.4f }, hz, parse);
+    shapeParam = addParam ("shape", "Forma"_t, { 0.0f, (float) shapes.size() - 1.0f, 1.0f }, [shapes] (float v) { return shapes[juce::jlimit (0, shapes.size() - 1, juce::roundToInt (v))]; }, parse);
+    phaseParam = addParam ("phase", "Fase"_t, { 0.0f, 1.0f }, degrees, parse);
 
     modeParam->attachToCurrentValue (modeValue);
     depthParam->attachToCurrentValue (depthValue);

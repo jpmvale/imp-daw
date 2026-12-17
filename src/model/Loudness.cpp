@@ -1,5 +1,6 @@
 #include "model/Loudness.h"
 #include "model/Surround.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -153,7 +154,7 @@ const std::vector<Target>& getTargets()
     static const std::vector<Target> targets {
         { juce::String::fromUTF8 ("Spotify, YouTube, Deezer (-14 LUFS)"), -14.0f, -1.0f },
         { juce::String::fromUTF8 ("Apple Music (-16 LUFS)"),              -16.0f, -1.0f },
-        { juce::String::fromUTF8 ("Forte: clube, SoundCloud (-9 LUFS)"),   -9.0f, -0.5f },
+        { "Forte: clube, SoundCloud (-9 LUFS)"_t,   -9.0f, -0.5f },
         { juce::String::fromUTF8 ("Podcast (-16 LUFS)"),                   -16.0f, -1.5f },
     };
     return targets;

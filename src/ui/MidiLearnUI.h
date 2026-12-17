@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "model/MidiLearn.h"
 #include "ui/Theme.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -52,12 +53,12 @@ namespace imp
             juce::PopupMenu m;
             m.addSectionHeader (p.getParameterName());
             if (learningThis)
-                m.addItem (2, "Cancelar aprendizado MIDI");
+                m.addItem (2, "Cancelar aprendizado MIDI"_t);
             else
-                m.addItem (1, mapped ? juce::String::fromUTF8 ("Aprender outro controle MIDI…")
-                                     : juce::String::fromUTF8 ("Aprender MIDI (depois mova um knob do controlador)"));
+                m.addItem (1, mapped ? "Aprender outro controle MIDI…"_t
+                                     : "Aprender MIDI (depois mova um knob do controlador)"_t);
             if (mapped)
-                m.addItem (3, "Remover mapeamento (CC " + juce::String (cc) + ", canal " + juce::String (ch) + ")");
+                m.addItem (3, "Remover mapeamento (CC "_t + juce::String (cc) + ", canal "_t + juce::String (ch) + ")");
 
             te::AutomatableParameter::Ptr param (&p);
             m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target),

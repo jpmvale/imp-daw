@@ -4,29 +4,29 @@
 #include "model/Patterns.h"
 #include "model/SynthPresets.h"
 #include "model/ImpEffects.h"
+#include "model/Language.h"
 
 namespace imp::Templates
 {
 using namespace tracktion::literals;
-static juce::String u (const char* s) { return juce::String::fromUTF8 (s); }
 
 const juce::Array<Info>& getAll()
 {
     static const juce::Array<Info> list = []
     {
         juce::Array<Info> l;
-        l.add ({ Kind::beat, 0, "Trap",         u ("140 BPM em Lá menor: bateria 808, baixo 808 com glide e um pad escuro.") });
-        l.add ({ Kind::beat, 1, "Boom bap",     u ("90 BPM em Ré menor: bateria acústica, piano elétrico, baixo e vibrafone.") });
-        l.add ({ Kind::beat, 2, "Funk carioca", u ("130 BPM em Sol menor: tamborzão no kit 808, baixo 808 e metais.") });
-        l.add ({ Kind::beat, 3, "Lo-fi",        u ("80 BPM em Fá maior: bateria lo-fi, piano jazzístico, contrabaixo e kalimba.") });
-        l.add ({ Kind::beat, 4, "House",        u ("124 BPM em Lá menor: four on the floor, baixo no contratempo, pluck e pad.") });
-        l.add ({ Kind::song, 0, "Pop",          u ("100 BPM em Dó maior: bateria acústica, piano, baixo e a faixa de voz pronta.") });
-        l.add ({ Kind::song, 1, "Balada",       u ("72 BPM em Ré maior: piano em arpejo, cordas, baixo e voz.") });
-        l.add ({ Kind::song, 2, "Sertanejo",    u ("96 BPM em Sol maior: violão batido, sanfona, baixo e voz.") });
-        l.add ({ Kind::song, 3, "R&B",          u ("85 BPM em Mi bemol: piano elétrico, sub grave, pad de vidro e voz.") });
-        l.add ({ Kind::song, 4, "Pop rock",     u ("120 BPM em Mi maior: guitarra distorcida, baixo, bateria e voz.") });
-        l.add ({ Kind::example, 0, "Exemplo",   u ("A demonstração do Imp: bateria, sintetizador com acordes e reverb.") });
-        l.add ({ Kind::empty, 0, "Vazio",       u ("Comece do zero: só o master, a 120 BPM.") });
+        l.add ({ Kind::beat, 0, "Trap",         "140 BPM em Lá menor: bateria 808, baixo 808 com glide e um pad escuro."_t });
+        l.add ({ Kind::beat, 1, "Boom bap",     "90 BPM em Ré menor: bateria acústica, piano elétrico, baixo e vibrafone."_t });
+        l.add ({ Kind::beat, 2, "Funk carioca", "130 BPM em Sol menor: tamborzão no kit 808, baixo 808 e metais."_t });
+        l.add ({ Kind::beat, 3, "Lo-fi",        "80 BPM em Fá maior: bateria lo-fi, piano jazzístico, contrabaixo e kalimba."_t });
+        l.add ({ Kind::beat, 4, "House",        "124 BPM em Lá menor: four on the floor, baixo no contratempo, pluck e pad."_t });
+        l.add ({ Kind::song, 0, "Pop",          "100 BPM em Dó maior: bateria acústica, piano, baixo e a faixa de voz pronta."_t });
+        l.add ({ Kind::song, 1, "Balada"_t,       "72 BPM em Ré maior: piano em arpejo, cordas, baixo e voz."_t });
+        l.add ({ Kind::song, 2, "Sertanejo",    "96 BPM em Sol maior: violão batido, sanfona, baixo e voz."_t });
+        l.add ({ Kind::song, 3, "R&B",          "85 BPM em Mi bemol: piano elétrico, sub grave, pad de vidro e voz."_t });
+        l.add ({ Kind::song, 4, "Pop rock",     "120 BPM em Mi maior: guitarra distorcida, baixo, bateria e voz."_t });
+        l.add ({ Kind::example, 0, "Exemplo"_t,   "A demonstração do Imp: bateria, sintetizador com acordes e reverb."_t });
+        l.add ({ Kind::empty, 0, "Vazio"_t,       "Comece do zero: só o master, a 120 BPM."_t });
         return l;
     }();
     return list;
@@ -49,7 +49,7 @@ static int progressionIndex (const juce::String& start)
 
 static void drums (Project& p, const juce::String& kit, const juce::String& groove)
 {
-    if (auto t = p.addDrumTrack ("Bateria"))
+    if (auto t = p.addDrumTrack ("Bateria"_t))
     {
         p.setDrumKit (*t, kit);
         if (auto clip = dynamic_cast<te::StepClip*> (t->getClips().getFirst()))
@@ -174,11 +174,11 @@ static void boomBap (Project& p)
     p.setBpm (90.0);
     const int prog = progressionIndex ("Descendente"), key = 2;   // D minor
     drums (p, "acustico", "Boom bap");
-    auto keys = libraryTrack (p, "piano-eletrico", juce::String::fromUTF8 ("Piano elétrico"));
+    auto keys = libraryTrack (p, "piano-eletrico", "Piano elétrico"_t);
     writeChords (clipFor (p, keys), prog, key, { { 0.0, 1.4, 85 }, { 2.5, 1.2, 75 } });
-    auto bass = libraryTrack (p, "baixo", "Baixo");
+    auto bass = libraryTrack (p, "baixo", "Baixo"_t);
     writeBass (clipFor (p, bass), prog, key, 33, { { 0.0, 0.9, 105 }, { 1.75, 0.4, 80 }, { 2.5, 1.0, 95 }, { 3.5, 0.4, 75, 12 } });
-    auto vib = libraryTrack (p, "vibrafone", "Vibrafone");
+    auto vib = libraryTrack (p, "vibrafone", "Vibrafone"_t);
     writeLine (clipFor (p, vib), prog, key, { 4, -1, -1, 3, -1, 2, -1, -1,   -1, -1, 3, -1, 1, -1, -1, -1 }, 0.5, 0.45, 0, 80);
     setDb (vib, -4.0f);
     addReverbReturn (p, { { keys, -14.0f }, { vib, -10.0f } });
@@ -191,7 +191,7 @@ static void funkCarioca (Project& p)
     drums (p, "808", "Funk carioca");
     if (auto bass = p.add808Track ("808"))
         writeBass (clipFor (p, bass), prog, key, 31, { { 0.0, 0.6, 115 }, { 0.75, 0.5, 100 }, { 1.5, 0.4, 95 }, { 2.5, 0.6, 110 }, { 3.25, 0.4, 95, 12 } });
-    auto brass = libraryTrack (p, "metais", "Metais");
+    auto brass = libraryTrack (p, "metais", "Metais"_t);
     writeChords (clipFor (p, brass), prog, key, { { 0.0, 0.3, 110 }, { 0.75, 0.3, 95 }, { 2.0, 0.3, 100 }, { 3.5, 0.4, 105 } });
     setDb (brass, -5.0f);
     auto lead = synthTrack (p, "Lead", "Lead gritante");
@@ -207,7 +207,7 @@ static void loFi (Project& p)
     drums (p, "lofi", "Lo-fi");
     auto piano = libraryTrack (p, "piano", "Piano");
     writeChords (clipFor (p, piano), prog, key, { { 0.0, 2.6, 70 }, { 3.0, 0.9, 55 } }, 0, 0.03);
-    auto bass = libraryTrack (p, "contrabaixo", "Contrabaixo");
+    auto bass = libraryTrack (p, "contrabaixo", "Contrabaixo"_t);
     writeBass (clipFor (p, bass), prog, key, 36, { { 0.0, 1.8, 100 }, { 2.0, 0.9, 85, 7 }, { 3.0, 0.9, 80, 12 } });
     auto kalimba = libraryTrack (p, "kalimba", "Kalimba");
     writeLine (clipFor (p, kalimba), prog, key, { 0, 2, 4, 2, 3, -1, 1, -1,   -1, 2, -1, 4, 3, -1, -1, -1 }, 0.5, 0.45, 1, 70);
@@ -220,7 +220,7 @@ static void house (Project& p)
     p.setBpm (124.0);
     const int prog = progressionIndex ("Emotivo"), key = 0;   // Am F C G
     drums (p, "eletronico", "House");
-    auto bass = synthTrack (p, "Baixo", "Baixo funk");
+    auto bass = synthTrack (p, "Baixo"_t, "Baixo funk");
     writeBass (clipFor (p, bass), prog, key, 33, { { 0.5, 0.4, 105 }, { 1.5, 0.4, 100 }, { 2.5, 0.4, 105 }, { 3.5, 0.4, 100, 12 } });
     auto pluck = synthTrack (p, "Pluck", "Pluck house");
     writeChords (clipFor (p, pluck), prog, key, { { 0.0, 0.4, 100 }, { 0.75, 0.4, 85 }, { 1.5, 0.4, 95 }, { 2.5, 0.4, 90 }, { 3.25, 0.4, 85 } });
@@ -232,7 +232,7 @@ static void house (Project& p)
 
 static te::AudioTrack* voiceTrack (Project& p)
 {
-    return p.addAudioTrack ("Voz");
+    return p.addAudioTrack ("Voz"_t);
 }
 
 static void ballad (Project& p)
@@ -242,10 +242,10 @@ static void ballad (Project& p)
     drums (p, "acustico", "Balada");
     auto piano = libraryTrack (p, "piano", "Piano");
     writeLine (clipFor (p, piano), prog, key, { 0, 1, 2, 3, 2, 1, 2, 4 }, 0.5, 0.9, 0, 80);
-    auto strings = libraryTrack (p, "cordas", "Cordas");
+    auto strings = libraryTrack (p, "cordas", "Cordas"_t);
     writeChords (clipFor (p, strings), prog, key, { { 0.0, 3.95, 65 } });
     setDb (strings, -7.0f);
-    auto bass = libraryTrack (p, "baixo", "Baixo");
+    auto bass = libraryTrack (p, "baixo", "Baixo"_t);
     writeBass (clipFor (p, bass), prog, key, 38, { { 0.0, 2.9, 95 }, { 3.0, 0.9, 80, 7 } });
     auto voice = voiceTrack (p);
     addReverbReturn (p, { { piano, -12.0f }, { strings, -10.0f }, { voice, -9.0f } });
@@ -257,13 +257,13 @@ static void sertanejo (Project& p)
     p.setBpm (96.0);
     const int prog = progressionIndex ("Pop"), key = 7;   // G major
     drums (p, "acustico", "Sertanejo");
-    auto guitar = libraryTrack (p, "violao", juce::String::fromUTF8 ("Violão"));
+    auto guitar = libraryTrack (p, "violao", "Violão"_t);
     writeChords (clipFor (p, guitar), prog, key, { { 0.0, 0.45, 105 }, { 0.5, 0.25, 70 }, { 1.0, 0.45, 95 }, { 1.5, 0.25, 70 },
                                                     { 2.0, 0.45, 100 }, { 2.5, 0.25, 70 }, { 3.0, 0.45, 95 }, { 3.5, 0.25, 75 } }, -1, 0.02);
-    auto accordion = libraryTrack (p, "sanfona", "Sanfona");
+    auto accordion = libraryTrack (p, "sanfona", "Sanfona"_t);
     writeLine (clipFor (p, accordion), prog, key, { 2, -1, 1, 2, 3, -1, 2, -1,   1, -1, 0, 1, 2, -1, -1, -1 }, 0.5, 0.45, 1, 85);
     setDb (accordion, -6.0f);
-    auto bass = libraryTrack (p, "baixo", "Baixo");
+    auto bass = libraryTrack (p, "baixo", "Baixo"_t);
     writeBass (clipFor (p, bass), prog, key, 36, { { 0.0, 1.4, 100 }, { 1.5, 0.45, 80, 7 }, { 2.0, 1.4, 95 }, { 3.5, 0.45, 80, 7 } });
     auto voice = voiceTrack (p);
     addReverbReturn (p, { { guitar, -16.0f }, { accordion, -12.0f }, { voice, -11.0f } });
@@ -275,7 +275,7 @@ static void rnb (Project& p)
     p.setBpm (85.0);
     const int prog = progressionIndex ("Jazz"), key = 3;   // E flat major
     drums (p, "eletronico", "R&B");
-    auto keys = libraryTrack (p, "piano-eletrico", juce::String::fromUTF8 ("Piano elétrico"));
+    auto keys = libraryTrack (p, "piano-eletrico", "Piano elétrico"_t);
     writeChords (clipFor (p, keys), prog, key, { { 0.0, 1.4, 80 }, { 1.5, 2.4, 68 } }, 0, 0.02);
     auto sub = synthTrack (p, "Sub", "Sub grave");
     writeBass (clipFor (p, sub), prog, key, 34, { { 0.0, 1.4, 105 }, { 1.75, 0.5, 85 }, { 2.5, 1.4, 100 } });
@@ -292,7 +292,7 @@ static void popRock (Project& p)
     p.setBpm (120.0);
     const int prog = progressionIndex ("Simples"), key = 4;   // E major
     drums (p, "acustico", "Pop/Rock");
-    auto guitar = libraryTrack (p, "guitarra-distorcida", "Guitarra");
+    auto guitar = libraryTrack (p, "guitarra-distorcida", "Guitarra"_t);
     if (auto c = clipFor (p, guitar))
     {
         auto r = roots (prog, key, 40);
@@ -302,7 +302,7 @@ static void popRock (Project& p)
                     add (*c, r[bar] + interval, 4.0 * (double) bar + 0.5 * e, 0.42, e % 2 == 0 ? 105 : 80);
     }
     setDb (guitar, -4.0f);
-    auto bass = libraryTrack (p, "baixo", "Baixo");
+    auto bass = libraryTrack (p, "baixo", "Baixo"_t);
     writeBass (clipFor (p, bass), prog, key, 28, { { 0.0, 0.45, 105 }, { 0.5, 0.45, 85 }, { 1.0, 0.45, 95 }, { 1.5, 0.45, 85 },
                                                    { 2.0, 0.45, 100 }, { 2.5, 0.45, 85 }, { 3.0, 0.45, 95 }, { 3.5, 0.45, 85, 12 } });
     auto voice = voiceTrack (p);
@@ -362,7 +362,7 @@ static void song (Project& p)
     }
     if (auto bass = p.addLibraryInstrumentTrack ("baixo"))
     {
-        bass->setName ("Baixo");
+        bass->setName ("Baixo"_t);
         if (auto clip = p.addMidiClip (*bass, 0_bp, 16_bd))
         {
             auto r = roots (prog, key, 36);
@@ -372,7 +372,7 @@ static void song (Project& p)
                                                  te::BeatDuration::fromBeats (b == 0.0 ? 1.75 : 0.9), b == 0.0 ? 100 : 85, 0, nullptr);
         }
     }
-    auto voice = p.addAudioTrack ("Voz");
+    auto voice = p.addAudioTrack ("Voz"_t);
     addReverbReturn (p, { { piano, -14.0f }, { voice, -10.0f } });
     if (voice != nullptr)
         VocalChains::apply (p, *voice, VocalChains::Style::pop);   // ready to sing into

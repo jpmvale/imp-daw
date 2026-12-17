@@ -1,4 +1,5 @@
 #include "model/SynthPresets.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -55,12 +56,12 @@ juce::StringArray SynthPresets::getNames()
 
 juce::StringArray SynthPresets::getWaveNames()
 {
-    return { "Desligado", "Seno", "Quadrada", "Serra", juce::String::fromUTF8 ("Triângulo"), juce::String::fromUTF8 ("Ruído") };
+    return { "Desligado"_t, "Seno"_t, "Quadrada"_t, "Serra"_t, "Triângulo"_t, "Ruído"_t };
 }
 
 juce::StringArray SynthPresets::getFilterNames()
 {
-    return { "Sem filtro", "Passa-baixa", "Passa-alta", "Passa-banda", "Notch" };
+    return { "Sem filtro"_t, "Passa-baixa"_t, "Passa-alta"_t, "Passa-banda"_t, "Notch" };
 }
 
 void SynthPresets::apply (te::FourOscPlugin& s, int index)

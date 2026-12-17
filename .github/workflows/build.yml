@@ -142,6 +142,25 @@ jobs:
         timeout-minutes: 8
         env:
           IMP_UI_SELFTEST: ui-test
+          IMP_LANGUAGE: pt
+          IMP_NO_WELCOME: "1"
+          IMP_AUTOSAVE_SECONDS: "3600"
+        run: |
+          if [ "$RUNNER_OS" == "Windows" ]; then
+            ./build/Imp_artefacts/Release/Imp.exe
+          elif [ "$RUNNER_OS" == "Linux" ]; then
+            xvfb-run -a -s "-screen 0 1600x1000x24" ./build/Imp_artefacts/Release/Imp
+          else
+            ./build/Imp_artefacts/Release/Imp.app/Contents/MacOS/Imp
+          fi
+
+      # The same tour in English: it also fails on any Portuguese left on the screens or menus
+      - name: Interface test (English)
+        shell: bash
+        timeout-minutes: 8
+        env:
+          IMP_UI_SELFTEST: ui-test-en
+          IMP_LANGUAGE: en
           IMP_NO_WELCOME: "1"
           IMP_AUTOSAVE_SECONDS: "3600"
         run: |
@@ -158,7 +177,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Imp-telas-${{ runner.os }}
-          path: ui-test
+          path: |
+            ui-test
+            ui-test-en
           if-no-files-found: ignore
 
       - name: Package (macOS)

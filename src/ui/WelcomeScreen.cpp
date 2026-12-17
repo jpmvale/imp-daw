@@ -2,6 +2,7 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include <BinaryData.h>
+#include "model/Language.h"
 
 namespace imp
 {
@@ -72,22 +73,26 @@ struct WelcomeScreen::Card : public juce::Button
 
 WelcomeScreen::~WelcomeScreen() = default;
 
-static const char* tips[] = {
-    "Espaço toca e para; R grava nas faixas armadas.",
-    "B mostra o navegador: arraste sons e loops para as faixas.",
-    "Dois cliques numa faixa de instrumento criam um clipe MIDI.",
-    "Botão direito num clipe ou knob mostra mais opções.",
-    "Toque com o teclado do computador (A, W, S, E, D...) ou com um teclado MIDI.",
-    "Na aba Master, Masterizar deixa a música no volume do Spotify com um clique.",
-    "Em + Efeito > Cadeia de voz pronta, a voz já sai tratada.",
-    "Faixa > Nova faixa com instrumento do Imp tem 25 instrumentos.",
-};
+static juce::StringArray getTips()
+{
+    return {
+        "Espaço toca e para; R grava nas faixas armadas."_t,
+        "B mostra o navegador: arraste sons e loops para as faixas."_t,
+        "Dois cliques numa faixa de instrumento criam um clipe MIDI."_t,
+        "Botão direito num clipe ou knob mostra mais opções."_t,
+        "Toque com o teclado do computador (A, W, S, E, D...) ou com um teclado MIDI."_t,
+        "Na aba Master, Masterizar deixa a música no volume do Spotify com um clique."_t,
+        "Em + Efeito > Cadeia de voz pronta, a voz já sai tratada."_t,
+        "Faixa > Nova faixa com instrumento do Imp tem 25 instrumentos."_t,
+    };
+}
 
 WelcomeScreen::WelcomeScreen (const juce::StringArray& recentFiles, bool showOnStartup) : recent (recentFiles)
 {
     setWantsKeyboardFocus (true);
     icon = juce::ImageCache::getFromMemory (BinaryData::icon_png, BinaryData::icon_pngSize);
-    tip = juce::String::fromUTF8 (tips[juce::Random::getSystemRandom().nextInt ((int) std::size (tips))]);
+    const auto tips = getTips();
+    tip = tips[juce::Random::getSystemRandom().nextInt (tips.size())];
 
     for (auto& i : Templates::getAll())
     {
@@ -109,7 +114,7 @@ WelcomeScreen::WelcomeScreen (const juce::StringArray& recentFiles, bool showOnS
 
     openButton.onClick = [this] { if (onOpen) onOpen(); };
     closeButton.onClick = [this] { if (onClose) onClose(); };
-    closeButton.setTooltip ("Continuar com o projeto aberto (Esc)");
+    closeButton.setTooltip ("Continuar com o projeto aberto (Esc)"_t);
     showToggle.setToggleState (showOnStartup, juce::dontSendNotification);
     showToggle.onClick = [this] { if (onShowOnStartupChanged) onShowOnStartupChanged (showToggle.getToggleState()); };
     for (auto c : std::initializer_list<juce::Component*> { &openButton, &closeButton, &showToggle })
@@ -146,25 +151,25 @@ void WelcomeScreen::paint (juce::Graphics& g)
     g.drawText ("imp", title.removeFromLeft (64), juce::Justification::centredLeft);
     g.setColour (Colours::text);
     g.setFont (juce::FontOptions (20.0f));
-    g.drawText ("Bem-vindo! Como quer começar?"_u, title, juce::Justification::centredLeft);
+    g.drawText ("Bem-vindo! Como quer começar?"_t, title, juce::Justification::centredLeft);
 
     g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
     g.setColour (Colours::textDim);
     r.removeFromTop (gap);
     g.drawText ("BEATS", r.removeFromTop (labelH), juce::Justification::left);
     r.removeFromTop (rowH + gap);
-    g.drawText ("MÚSICAS COM VOZ"_u, r.removeFromTop (labelH), juce::Justification::left);
+    g.drawText ("MÚSICAS COM VOZ"_t, r.removeFromTop (labelH), juce::Justification::left);
     r.removeFromTop (rowH + gap);
     auto lastLabels = r.removeFromTop (labelH);
     const int w = (lastLabels.getWidth() - 4 * gap) / 5;
     g.drawText ("OUTROS", lastLabels.removeFromLeft (2 * w + gap), juce::Justification::left);
     lastLabels.removeFromLeft (gap);
-    g.drawText ("PROJETOS RECENTES", lastLabels, juce::Justification::left);
+    g.drawText ("PROJETOS RECENTES"_t, lastLabels, juce::Justification::left);
     auto lastRow = r.removeFromTop (rowH);
     if (recent.isEmpty())
     {
         g.setFont (juce::FontOptions (13.0f));
-        g.drawText ("Os projetos que você salvar aparecem aqui."_u, lastRow.withTrimmedLeft (2 * w + 2 * gap).removeFromTop (24),
+        g.drawText ("Os projetos que você salvar aparecem aqui."_t, lastRow.withTrimmedLeft (2 * w + 2 * gap).removeFromTop (24),
                     juce::Justification::left);
     }
 
@@ -175,7 +180,7 @@ void WelcomeScreen::paint (juce::Graphics& g)
     g.fillEllipse ((float) tipLine.getX(), (float) tipLine.getCentreY() - 2.5f, 5.0f, 5.0f);
     g.setColour (Colours::text);
     g.setFont (juce::FontOptions (13.0f));
-    g.drawFittedText ("Dica: " + tip, tipLine.withTrimmedLeft (12), juce::Justification::centredLeft, 1, 0.9f);
+    g.drawFittedText ("Dica: "_t + tip, tipLine.withTrimmedLeft (12), juce::Justification::centredLeft, 1, 0.9f);
 }
 
 void WelcomeScreen::resized()

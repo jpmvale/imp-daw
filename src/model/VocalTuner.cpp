@@ -2,6 +2,7 @@
 #include "model/PitchDetect.h"
 #include "model/MidiEffects.h"
 #include "model/PitchShift.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -67,15 +68,15 @@ VocalTunerPlugin::VocalTunerPlugin (te::PluginCreationInfo info) : te::Plugin (i
     const auto keys = ChordPlugin::getKeyNames();
     const auto scales = PitchDetect::getScaleNames();
 
-    keyParam = addParam ("key", "Tom", { 0.0f, 11.0f, 1.0f },
+    keyParam = addParam ("key", "Tom"_t, { 0.0f, 11.0f, 1.0f },
                          [keys] (float v) { return keys[juce::jlimit (0, 11, juce::roundToInt (v))]; }, parse);
-    scaleParam = addParam ("scale", "Escala", { 0.0f, (float) scales.size() - 1.0f, 1.0f },
+    scaleParam = addParam ("scale", "Escala"_t, { 0.0f, (float) scales.size() - 1.0f, 1.0f },
                            [scales] (float v) { return scales[juce::jlimit (0, scales.size() - 1, juce::roundToInt (v))]; }, parse);
-    speedParam = addParam ("speed", "Velocidade", { 0.0f, 400.0f, 0.0f, 0.5f },
-                           [] (float v) { return v < 1.0f ? juce::String::fromUTF8 ("Robô (0 ms)") : juce::String (juce::roundToInt (v)) + " ms"; }, parse);
-    amountParam = addParam ("amount", juce::String::fromUTF8 ("Correção"), { 0.0f, 1.0f },
+    speedParam = addParam ("speed", "afinador@@Velocidade"_t, { 0.0f, 400.0f, 0.0f, 0.5f },
+                           [] (float v) { return v < 1.0f ? "Robô (0 ms)"_t : juce::String (juce::roundToInt (v)) + " ms"; }, parse);
+    amountParam = addParam ("amount", "Correção"_t, { 0.0f, 1.0f },
                             [] (float v) { return juce::String (juce::roundToInt (v * 100)) + "%"; }, parse);
-    minHzParam = addParam ("lowest", "Voz mais grave", { 50.0f, 300.0f, 0.0f, 0.6f },
+    minHzParam = addParam ("lowest", "Voz mais grave"_t, { 50.0f, 300.0f, 0.0f, 0.6f },
                            [] (float v) { return juce::String (juce::roundToInt (v)) + " Hz"; }, parse);
 
     keyParam->attachToCurrentValue (keyValue);

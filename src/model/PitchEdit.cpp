@@ -2,6 +2,7 @@
 #include "model/PitchDetect.h"
 #include "model/PitchShift.h"
 #include "model/AudioClips.h"
+#include "model/Language.h"
 
 namespace imp::PitchEdit
 {
@@ -270,17 +271,17 @@ void correctToScale (std::vector<Note>& notes, int key, int scale, float amount,
 //==============================================================================
 bool canEdit (te::WaveAudioClip& clip, juce::String* why)
 {
-    auto fail = [why] (const char* text) { if (why != nullptr) *why = juce::String::fromUTF8 (text); return false; };
+    auto fail = [why] (const juce::String& text) { if (why != nullptr) *why = text; return false; };
     if (AudioClips::isFollowingTempo (clip) || std::abs (clip.getSpeedRatio() - 1.0) > 1.0e-6)
-        return fail ("Este clipe acompanha o andamento ou está esticado. Desligue isso na aba Áudio para editar a afinação.");
+        return fail ("Este clipe acompanha o andamento ou está esticado. Desligue isso na aba Áudio para editar a afinação."_t);
     if (AudioClips::isReversed (clip))
-        return fail ("Este clipe está invertido. Desinverta na aba Áudio para editar a afinação.");
+        return fail ("Este clipe está invertido. Desinverta na aba Áudio para editar a afinação."_t);
     if (std::abs (AudioClips::getTranspose (clip)) > 0.001f)
-        return fail ("Este clipe está transposto. Volte a transposição para 0 na aba Áudio para editar a afinação.");
+        return fail ("Este clipe está transposto. Volte a transposição para 0 na aba Áudio para editar a afinação."_t);
     if (AudioClips::isLooping (clip))
-        return fail ("Este clipe está em loop. Desligue o loop na aba Áudio para editar a afinação.");
+        return fail ("Este clipe está em loop. Desligue o loop na aba Áudio para editar a afinação."_t);
     if (! clip.getSourceFileReference().getFile().existsAsFile())
-        return fail ("O arquivo deste clipe não foi encontrado.");
+        return fail ("O arquivo deste clipe não foi encontrado."_t);
     return true;
 }
 

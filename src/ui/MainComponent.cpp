@@ -17,6 +17,7 @@
 #include "model/PluginSandbox.h"
 #include "model/Timeline.h"
 #include "ui/ShortcutEditor.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -60,10 +61,10 @@ MainComponent::MainComponent (te::Engine& e, Project& p) : engine (e), project (
             return;
         juce::String text;
         for (auto& r : reports)
-            text << r.plugin << (r.track.isNotEmpty() ? " (faixa " + r.track + ")" : juce::String()) << ": " << r.problem << "\n";
+            text << r.plugin << (r.track.isNotEmpty() ? " (faixa "_t + r.track + ")" : juce::String()) << ": " << r.problem << "\n";
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-            reports.size() == 1 ? "Um plugin travou" : "Plugins travaram",
-            text + "\n" + "Ele rodava isolado, então só ele parou. O cartão do plugin (aba Instrumento e efeitos) tem o botão Recarregar."_u);
+            reports.size() == 1 ? "Um plugin travou"_t : "Plugins travaram"_t,
+            text + "\n" + "Ele rodava isolado, então só ele parou. O cartão do plugin (aba Instrumento e efeitos) tem o botão Recarregar."_t);
     };
     pluginWatch.startTimer (500);
 
@@ -79,10 +80,10 @@ MainComponent::MainComponent (te::Engine& e, Project& p) : engine (e), project (
             juce::StringArray names;
             for (auto& e : crashed) names.add (e.name);
             crashed.clear();
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Plugin desligado",
-                (names.size() == 1 ? "O plugin " + names[0] + " fez o Imp fechar enquanto carregava e foi desligado."
-                                   : "Os plugins " + names.joinIntoString (", ") + " fizeram o Imp fechar enquanto carregavam e foram desligados.")
-                + "\n\n" + "O resto do projeto abre normalmente. Para tentar de novo: Plugins > Plugins desligados."_u);
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Plugin desligado"_t,
+                (names.size() == 1 ? "O plugin "_t + names[0] + " fez o Imp fechar enquanto carregava e foi desligado."_t
+                                   : "Os plugins "_t + names.joinIntoString (", ") + " fizeram o Imp fechar enquanto carregavam e foram desligados."_t)
+                + "\n\n" + "O resto do projeto abre normalmente. Para tentar de novo: Plugins > Plugins desligados."_t);
         }
         if (! safe->offerRecovery() && ! safe->project.hasFile() && safe->shouldShowWelcomeOnStartup())
             safe->showWelcome();
@@ -98,17 +99,17 @@ bool MainComponent::offerRecovery()
 
     auto rc = copies.getFirst();
     auto when = rc.time.formatted ("%d/%m %H:%M");
-    auto text = juce::String::fromUTF8 ("O Imp não fechou direito da última vez.\n\nHá alterações não salvas de \"")
-                + rc.name + juce::String::fromUTF8 ("\" (de ") + when + juce::String::fromUTF8 (").\nQuer recuperá-las?");
+    auto text = "O Imp não fechou direito da última vez.\n\nHá alterações não salvas de \""_t
+                + rc.name + "\" (de "_t + when + ").\nQuer recuperá-las?"_t;
     if (copies.size() > 1)
-        text << juce::String::fromUTF8 ("\n\n(Há mais ") << (copies.size() - 1) << juce::String::fromUTF8 (" cópia(s); elas aparecem na próxima vez.)");
+        text << "\n\n(Há mais "_t << (copies.size() - 1) << " cópia(s); elas aparecem na próxima vez.)"_t;
 
-    text << "\n\n" << "Se um plugin fez o Imp fechar, recupere sem plugins de terceiros e ligue-os depois em Plugins."_u;
-    auto w = std::make_shared<juce::AlertWindow> (juce::String::fromUTF8 ("Recuperar trabalho"), text, juce::MessageBoxIconType::WarningIcon, this);
-    w->addButton ("Recuperar", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    w->addButton ("Recuperar sem plugins", 2);
-    w->addButton ("Descartar", 3);
-    w->addButton ("Depois", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    text << "\n\n" << "Se um plugin fez o Imp fechar, recupere sem plugins de terceiros e ligue-os depois em Plugins."_t;
+    auto w = std::make_shared<juce::AlertWindow> ("Recuperar trabalho"_t, text, juce::MessageBoxIconType::WarningIcon, this);
+    w->addButton ("Recuperar"_t, 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Recuperar sem plugins"_t, 2);
+    w->addButton ("Descartar"_t, 3);
+    w->addButton ("Depois"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
     w->enterModalState (true, juce::ModalCallbackFunction::create ([this, rc, w] (int r)
     {
         // Buttons: 1 Recuperar, 2 sem plugins, 3 Descartar, 0 Depois
@@ -121,9 +122,9 @@ bool MainComponent::offerRecovery()
                 if (result.failed())
                     juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Imp", result.getErrorMessage());
                 else if (safeMode)
-                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Modo seguro",
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Modo seguro"_t,
                         "Projeto recuperado sem carregar plugins VST3/AU (eles continuam no projeto, desligados). "
-                        "Salve o projeto e use Plugins > Ligar os plugins de terceiros."_u);
+                        "Salve o projeto e use Plugins > Ligar os plugins de terceiros."_t);
             };
             confirmDiscardChanges (open);
         }
@@ -249,12 +250,12 @@ void MainComponent::buildViews()
     stepSeq = ss;
     tabs->addTab ("Piano roll", Colours::panel, pr, true);
     tabs->addTab ("Step sequencer", Colours::panel, ss, true);
-    tabs->addTab ("Áudio"_u, Colours::panel, new AudioClipEditor (*state), true);
+    tabs->addTab ("Áudio"_t, Colours::panel, new AudioClipEditor (*state), true);
     tabs->addTab ("Mixer", Colours::panel, new MixerView (*state), true);
-    tabs->addTab ("Instrumento e efeitos", Colours::panel, new DeviceChainView (*state), true);
-    tabs->addTab ("Afinação"_u, Colours::panel, new PitchEditorView (*state), true);
+    tabs->addTab ("Instrumento e efeitos"_t, Colours::panel, new DeviceChainView (*state), true);
+    tabs->addTab ("Afinação"_t, Colours::panel, new PitchEditorView (*state), true);
     tabs->addTab ("Master", Colours::panel, new MasterView (*state), true);
-    tabs->addTab ("Partitura", Colours::panel, new NotationView (*state), true);
+    tabs->addTab ("Partitura"_t, Colours::panel, new NotationView (*state), true);
     addAndMakeVisible (*tabs);
 
     auto* kbState = &fallbackKeyboardState;
@@ -450,8 +451,8 @@ void MainComponent::pasteClips()
     auto added = ClipOps::paste (clipClipboard, edit, tracks, first, beat);
     if (added.isEmpty())
     {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Colar",
-                                                "Não há faixa do tipo certo para colar estes clipes (áudio vai em faixa de áudio, MIDI em faixa de instrumento ou bateria)."_u);
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Colar"_t,
+                                                "Não há faixa do tipo certo para colar estes clipes (áudio vai em faixa de áudio, MIDI em faixa de instrumento ou bateria)."_t);
         return;
     }
     state->setSelectedClips (added);
@@ -474,7 +475,7 @@ void MainComponent::bounceSelection()
     if (auto clip = ClipOps::renderToAudio (project, clips, &why))
         state->selectClip (clip);
     else
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Renderizar em áudio"_u, why);
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Renderizar em áudio"_t, why);
 }
 
 void MainComponent::splitSelection()
@@ -619,7 +620,7 @@ void MainComponent::showUndoHistory()
 void MainComponent::showShortcutEditor()
 {
     juce::DialogWindow::LaunchOptions o;
-    o.dialogTitle = "Atalhos do teclado";
+    o.dialogTitle = "Atalhos do teclado"_t;
     o.dialogBackgroundColour = Colours::panel;
     o.content.setOwned (new ShortcutEditor (shortcuts));
     o.useNativeTitleBar = true;
@@ -630,7 +631,7 @@ void MainComponent::showShortcutEditor()
 //==============================================================================
 juce::StringArray MainComponent::getMenuBarNames()
 {
-    return { "Arquivo", "Editar", "Exibir", "Faixa", "Plugins", "Ajuda" };
+    return { "Arquivo"_t, "Editar"_t, "Exibir"_t, "Faixa"_t, "Plugins", "Ajuda"_t };
 }
 
 juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
@@ -649,120 +650,136 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
 
     if (index == 0)
     {
-        item ("Novo projeto", shortcuts.describe ("new"), [this] { newProject(); });
-        item ("Abrir...", shortcuts.describe ("open"), [this] { openProject(); });
+        item ("Novo projeto"_t, shortcuts.describe ("new"), [this] { newProject(); });
+        item ("Abrir..."_t, shortcuts.describe ("open"), [this] { openProject(); });
 
         juce::PopupMenu recent;
         for (auto& f : getRecentFiles())
             recent.addItem (juce::File (f).getFileNameWithoutExtension(), [this, f] { confirmDiscardChanges ([this, f] { openProjectFile (juce::File (f)); }); });
         if (recent.getNumItems() > 0)
-            m.addSubMenu ("Abrir recente", recent);
+            m.addSubMenu ("Abrir recente"_t, recent);
 
         m.addSeparator();
-        item ("Salvar", shortcuts.describe ("save"), [this] { saveProject(); });
-        item ("Salvar como...", shortcuts.describe ("saveAs"), [this] { saveProjectAs(); });
-        item ("Salvar com todos os sons...", {}, [this] { collectAndSave(); });
+        item ("Salvar"_t, shortcuts.describe ("save"), [this] { saveProject(); });
+        item ("Salvar como..."_t, shortcuts.describe ("saveAs"), [this] { saveProjectAs(); });
+        item ("Salvar com todos os sons..."_t, {}, [this] { collectAndSave(); });
         m.addSeparator();
-        item ("Exportar (áudio, stems ou MIDI)..."_u, shortcuts.describe ("export"), [this] { exportAudio (false); });
-        item ("Exportar só o trecho do loop..."_u, {}, [this] { exportAudio (true); });
-        item ("Exportar master Dolby Atmos (ADM BWF)...", {}, [this] { exportAtmos(); }, Surround::isOn (project.getEdit()));
-        item ("Importar áudio ou MIDI..."_u, {}, [this] { importAudio(); });
-        item ("Importar partitura (MusicXML)...", {}, [this] { NotationView::chooseScoreToImport (*state, chooser); });
+        item ("Exportar (áudio, stems ou MIDI)..."_t, shortcuts.describe ("export"), [this] { exportAudio (false); });
+        item ("Exportar só o trecho do loop..."_t, {}, [this] { exportAudio (true); });
+        item ("Exportar master Dolby Atmos (ADM BWF)..."_t, {}, [this] { exportAtmos(); }, Surround::isOn (project.getEdit()));
+        item ("Importar áudio ou MIDI..."_t, {}, [this] { importAudio(); });
+        item ("Importar partitura (MusicXML)..."_t, {}, [this] { NotationView::chooseScoreToImport (*state, chooser); });
         m.addSeparator();
-        item ("Configurações de áudio e MIDI..."_u, {}, [this] { showAudioSettings(); });
+        item ("Configurações de áudio e MIDI..."_t, {}, [this] { showAudioSettings(); });
         {
-            juce::PopupMenu::Item eco ("Modo econômico (buffer maior, menos CPU)"_u);
+            // Named in both languages, so whoever can't read the current one still finds it
+            juce::PopupMenu languages;
+            const auto preferred = Language::getPreferred();
+            for (auto& code : Language::getAvailable())
+                languages.addItem (Language::getDisplayName (code), true, code == preferred, [code]
+                {
+                    if (code == Language::getPreferred())
+                        return;
+                    Language::setPreferred (code);
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, juce::String::fromUTF8 ("Idioma / Language"),
+                        juce::String::fromUTF8 ("O Imp vai abrir em ") + Language::getDisplayName (code)
+                        + juce::String::fromUTF8 (" da próxima vez.\nThe Imp will open in ") + Language::getDisplayName (code) + " next time.");
+                });
+            m.addSubMenu (juce::String::fromUTF8 ("Idioma / Language"), languages);
+        }
+        {
+            juce::PopupMenu::Item eco ("Modo econômico (buffer maior, menos CPU)"_t);
             eco.setTicked (PowerSaving::isOn());
             eco.setAction ([this] { setPowerSaving (engine, ! PowerSaving::isOn()); });
             m.addItem (eco);
         }
        #if ! JUCE_MAC
         m.addSeparator();
-        item ("Sair", {}, [] { juce::JUCEApplication::getInstance()->systemRequestedQuit(); });
+        item ("Sair"_t, {}, [] { juce::JUCEApplication::getInstance()->systemRequestedQuit(); });
        #endif
     }
     else if (index == 1)
     {
         auto& um = project.getUndoManager();
-        item ("Desfazer", shortcuts.describe ("undo"), [&um] { um.undo(); }, um.canUndo());
-        item ("Refazer", shortcuts.describe ("redo"), [&um] { um.redo(); }, um.canRedo());
-        item ("Histórico de ações..."_u, shortcuts.describe ("history"), [this] { showUndoHistory(); });
+        item ("Desfazer"_t, shortcuts.describe ("undo"), [&um] { um.undo(); }, um.canUndo());
+        item ("Refazer"_t, shortcuts.describe ("redo"), [&um] { um.redo(); }, um.canRedo());
+        item ("Histórico de ações..."_t, shortcuts.describe ("history"), [this] { showUndoHistory(); });
         m.addSeparator();
         const bool hasClip = state->getSelectedClip() != nullptr;
         const int n = state->getSelectedClips().size();
-        const auto clipsLabel = [n] (const char* one, const char* many)
+        const auto clipsLabel = [n] (const juce::String& one, const juce::String& many)
         {
-            return n > 1 ? juce::String::fromUTF8 (many).replace ("%", juce::String (n)) : juce::String::fromUTF8 (one);
+            return n > 1 ? many.replace ("%", juce::String (n)) : one;
         };
-        item (clipsLabel ("Copiar clipe", "Copiar % clipes"), shortcuts.describe ("copy"), [this] { copySelection (false); }, hasClip);
-        item (clipsLabel ("Recortar clipe", "Recortar % clipes"), shortcuts.describe ("cut"), [this] { copySelection (true); }, hasClip);
-        item ("Colar na agulha", shortcuts.describe ("paste"), [this] { pasteClips(); }, ! clipClipboard.isEmpty());
-        item ("Selecionar todos os clipes", shortcuts.describe ("selectAll"), [this] { selectAllClips(); });
-        item (clipsLabel ("Duplicar clipe", "Duplicar % clipes"), shortcuts.describe ("duplicate"), [this] { duplicateSelection(); }, hasClip);
-        item ("Dividir na agulha", shortcuts.describe ("split"), [this] { splitSelection(); }, hasClip || state->getSelectedTrack() != nullptr);
-        item ("Juntar com o próximo clipe"_u, shortcuts.describe ("join"), [this] { joinSelection(); }, hasClip);
-        item (clipsLabel ("Apagar clipe", "Apagar % clipes"), shortcuts.describe ("delete"), [this] { deleteSelection(); }, hasClip);
-        item ("Renderizar em áudio (nova faixa)"_u, shortcuts.describe ("bounce"), [this] { bounceSelection(); }, hasClip);
+        item (clipsLabel ("Copiar clipe"_t, "Copiar % clipes"_t), shortcuts.describe ("copy"), [this] { copySelection (false); }, hasClip);
+        item (clipsLabel ("Recortar clipe"_t, "Recortar % clipes"_t), shortcuts.describe ("cut"), [this] { copySelection (true); }, hasClip);
+        item ("Colar na agulha"_t, shortcuts.describe ("paste"), [this] { pasteClips(); }, ! clipClipboard.isEmpty());
+        item ("Selecionar todos os clipes"_t, shortcuts.describe ("selectAll"), [this] { selectAllClips(); });
+        item (clipsLabel ("Duplicar clipe"_t, "Duplicar % clipes"_t), shortcuts.describe ("duplicate"), [this] { duplicateSelection(); }, hasClip);
+        item ("Dividir na agulha"_t, shortcuts.describe ("split"), [this] { splitSelection(); }, hasClip || state->getSelectedTrack() != nullptr);
+        item ("Juntar com o próximo clipe"_t, shortcuts.describe ("join"), [this] { joinSelection(); }, hasClip);
+        item (clipsLabel ("Apagar clipe"_t, "Apagar % clipes"_t), shortcuts.describe ("delete"), [this] { deleteSelection(); }, hasClip);
+        item ("Renderizar em áudio (nova faixa)"_t, shortcuts.describe ("bounce"), [this] { bounceSelection(); }, hasClip);
         m.addSeparator();
-        item ("Adicionar marcador de seção na agulha"_u, shortcuts.describe ("addMarker"), [this] { addMarkerAtPlayhead(); });
+        item ("Adicionar marcador de seção na agulha"_t, shortcuts.describe ("addMarker"), [this] { addMarkerAtPlayhead(); });
         auto& t = project.getTransport();
-        item ("Ir para o marcador anterior", shortcuts.describe ("prevMarker"), [this, &t]
+        item ("Ir para o marcador anterior"_t, shortcuts.describe ("prevMarker"), [this, &t]
         {
             auto& edit = project.getEdit();
             const double b = Timeline::getPreviousMarkerBeat (edit, edit.tempoSequence.toBeats (t.getPosition()).inBeats());
             t.setPosition (b >= 0.0 ? edit.tempoSequence.toTime (te::BeatPosition::fromBeats (b)) : te::TimePosition());
         });
-        item ("Ir para o próximo marcador"_u, shortcuts.describe ("nextMarker"), [this, &t]
+        item ("Ir para o próximo marcador"_t, shortcuts.describe ("nextMarker"), [this, &t]
         {
             auto& edit = project.getEdit();
             const double b = Timeline::getNextMarkerBeat (edit, edit.tempoSequence.toBeats (t.getPosition()).inBeats());
             if (b >= 0.0) t.setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (b)));
         });
-        m.addItem ("Dica: clique com o botão direito na faixa de cima da régua para mudar andamento e fórmula de compasso"_u, false, false, nullptr);
+        m.addItem ("Dica: clique com o botão direito na faixa de cima da régua para mudar andamento e fórmula de compasso"_t, false, false, nullptr);
     }
     else if (index == 2)
     {
         const bool sessionShowing = state->isSessionShowing();
-        juce::PopupMenu::Item a ("Arranjo (linha do tempo)");
+        juce::PopupMenu::Item a ("Arranjo (linha do tempo)"_t);
         a.setTicked (! sessionShowing); a.shortcutKeyDescription = shortcuts.describe ("session");
         a.setAction ([this] { state->showSession (false); });
         m.addItem (a);
-        juce::PopupMenu::Item sv ("Session View (clipes e cenas)"_u);
+        juce::PopupMenu::Item sv ("Session View (clipes e cenas)"_t);
         sv.setTicked (sessionShowing); sv.shortcutKeyDescription = shortcuts.describe ("session");
         sv.setAction ([this] { state->showSession (true); });
         m.addItem (sv);
         m.addSeparator();
-        juce::PopupMenu::Item b ("Navegador de sons");
+        juce::PopupMenu::Item b ("Navegador de sons"_t);
         b.setTicked (browserVisible); b.shortcutKeyDescription = shortcuts.describe ("browser");
         b.setAction ([this] { toggleBrowser(); });
         m.addItem (b);
-        item ("Zoom para caber (seleção ou música inteira)"_u, shortcuts.describe ("zoomFit"), [this] { runCommand ("zoomFit"); }, ! state->isSessionShowing());
+        item ("Zoom para caber (seleção ou música inteira)"_t, shortcuts.describe ("zoomFit"), [this] { runCommand ("zoomFit"); }, ! state->isSessionShowing());
         m.addSeparator();
-        item ("Voltar ao arranjo (parar clipes da sessão)"_u, {}, [this] { Session::backToArrangement (project.getEdit()); },
+        item ("Voltar ao arranjo (parar clipes da sessão)"_t, {}, [this] { Session::backToArrangement (project.getEdit()); },
               Session::isAnyTrackInSession (project.getEdit()));
     }
     else if (index == 3)
     {
-        item ("Nova faixa de instrumento", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addInstrumentTrack()); });
-        item ("Nova faixa de bateria", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addDrumTrack()); });
-        item ("Nova faixa de sampler (um som no teclado)", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addSamplerTrack()); if (tabs != nullptr) tabs->setCurrentTabIndex (4); });
-        item ("Nova faixa de baixo 808", {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.add808Track()); });
-        m.addSubMenu ("Nova faixa com instrumento do Imp", libraryInstrumentsMenu());
-        item ("Nova faixa de áudio"_u, {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addAudioTrack()); });
-        item ("Nova faixa de retorno (reverb)", {}, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (imp::ImpReverbPlugin::xmlTypeName, "Reverb"); });
-        item ("Nova faixa de retorno (delay)", {}, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::DelayPlugin::xmlTypeName, "Delay"); });
+        item ("Nova faixa de instrumento"_t, {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addInstrumentTrack()); });
+        item ("Nova faixa de bateria"_t, {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addDrumTrack()); });
+        item ("Nova faixa de sampler (um som no teclado)"_t, {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addSamplerTrack()); if (tabs != nullptr) tabs->setCurrentTabIndex (4); });
+        item ("Nova faixa de baixo 808"_t, {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.add808Track()); });
+        m.addSubMenu ("Nova faixa com instrumento do Imp"_t, libraryInstrumentsMenu());
+        item ("Nova faixa de áudio"_t, {}, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addAudioTrack()); });
+        item ("Nova faixa de retorno (reverb)"_t, {}, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (imp::ImpReverbPlugin::xmlTypeName, "Reverb"); });
+        item ("Nova faixa de retorno (delay)"_t, {}, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::DelayPlugin::xmlTypeName, "Delay"); });
         m.addSeparator();
         auto sel = state->getSelectedTrack();
-        item ("Apagar faixa selecionada", {}, [this]
+        item ("Apagar faixa selecionada"_t, {}, [this]
         {
             if (auto t = state->getSelectedTrack()) { state->clearSelection(); project.deleteTrack (*t); }
         }, sel != nullptr);
     }
     else if (index == 4)
     {
-        item ("Procurar plugins VST3/AU...", {}, [this] { showPluginScanner(); });
+        item ("Procurar plugins VST3/AU..."_t, {}, [this] { showPluginScanner(); });
         if (PluginGuard::isSafeMode())
-            item ("Ligar os plugins de terceiros (sair do modo seguro)", {}, [this]
+            item ("Ligar os plugins de terceiros (sair do modo seguro)"_t, {}, [this]
             {
                 PluginGuard::setSafeMode (false);
                 for (auto p : te::getAllPlugins (project.getEdit(), true))
@@ -773,12 +790,12 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
                         s->restart();
                 }
             });
-        m.addItem (juce::String::fromUTF8 ("Rodar plugins novos isolados (se um travar, o Imp continua)"), true, PluginSandbox::isEnabled(),
+        m.addItem ("Rodar plugins novos isolados (se um travar, o Imp continua)"_t, true, PluginSandbox::isEnabled(),
                    [] { PluginSandbox::setEnabled (! PluginSandbox::isEnabled()); });
         {
             auto stopped = PluginSandbox::getStopped (project.getEdit());
             if (! stopped.isEmpty())
-                item ("Recarregar plugins que travaram (" + juce::String (stopped.size()) + ")", {}, [this]
+                item ("Recarregar plugins que travaram ("_t + juce::String (stopped.size()) + ")", {}, [this]
                 {
                     for (auto s : PluginSandbox::getStopped (project.getEdit()))
                         s->restart();
@@ -795,13 +812,13 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
                         PluginSandbox::setIsolated (*p, isolate);
             };
             if (inside > 0)
-                item ("Isolar os plugins deste projeto (" + juce::String (inside) + ")", {}, [moveAll] { moveAll (true); });
+                item ("Isolar os plugins deste projeto ("_t + juce::String (inside) + ")", {}, [moveAll] { moveAll (true); });
             if (isolated > 0)
-                item ("Trazer os plugins isolados para dentro do Imp (" + juce::String (isolated) + ")", {}, [moveAll] { moveAll (false); });
+                item ("Trazer os plugins isolados para dentro do Imp ("_t + juce::String (isolated) + ")", {}, [moveAll] { moveAll (false); });
         }
         juce::PopupMenu blocked;
         for (auto& e : PluginGuard::getBlocked())
-            blocked.addItem ("Ligar de novo: " + e.name, [this, id = e.id]
+            blocked.addItem ("Ligar de novo: "_t + e.name, [this, id = e.id]
             {
                 PluginGuard::unblock (id);
                 for (auto p : te::getAllPlugins (project.getEdit(), true))
@@ -809,29 +826,29 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
                         ext->forceFullReinitialise();
             });
         if (blocked.getNumItems() > 0)
-            m.addSubMenu ("Plugins desligados (fizeram o Imp fechar)", blocked);
+            m.addSubMenu ("Plugins desligados (fizeram o Imp fechar)"_t, blocked);
         m.addSeparator();
-        m.addItem ("Para usar: aba \"Instrumento e efeitos\" > + Efeito", false, false, nullptr);
+        m.addItem ("Para usar: aba \"Instrumento e efeitos\" > + Efeito"_t, false, false, nullptr);
     }
     else if (index == 5)
     {
-        item ("Tela de boas-vindas", {}, [this] { showWelcome(); });
-        item ("Atalhos do teclado (mudar)...", {}, [this] { showShortcutEditor(); });
-        item ("Dicas de uso", {}, []
+        item ("Tela de boas-vindas"_t, {}, [this] { showWelcome(); });
+        item ("Atalhos do teclado (mudar)..."_t, {}, [this] { showShortcutEditor(); });
+        item ("Dicas de uso"_t, {}, []
         {
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Dicas",
-                juce::String::fromUTF8 ("Linha do tempo: clique duplo numa faixa cria um clipe; arraste para mover, a borda direita para mudar o tamanho; Alt desliga o ímã.\n"
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Dicas"_t,
+                "Linha do tempo: clique duplo numa faixa cria um clipe; arraste para mover, a borda direita para mudar o tamanho; Alt desliga o ímã.\n"
                   "Piano roll: clique cria nota, arraste move, borda direita muda a duração, clique direito ou duplo apaga.\n"
                   "Régua: clique move o cursor; arraste na faixa de cima marca o loop.\n"
                   "B: mostra/esconde o navegador de sons (clique ouve, arraste para uma faixa ou slot).\n"
                   "Tab: alterna entre o arranjo e a Session View. Na Session View, o triângulo toca o clipe, "
-                  "clique duplo num slot vazio cria um clipe, arrastar move (Alt copia) e o botão da cena toca a linha inteira."));
+                  "clique duplo num slot vazio cria um clipe, arrastar move (Alt copia) e o botão da cena toca a linha inteira."_t);
         });
-        item ("Sobre o Imp", {}, []
+        item ("Sobre o Imp"_t, {}, []
         {
             juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Imp",
                 "Imp " + juce::JUCEApplication::getInstance()->getApplicationVersion()
-                + juce::String::fromUTF8 ("\nDAW de código aberto (AGPLv3).\nFeito com JUCE e Tracktion Engine."));
+                + "\nDAW de código aberto (AGPLv3).\nFeito com JUCE e Tracktion Engine."_t);
         });
     }
     return m;
@@ -870,7 +887,7 @@ void MainComponent::confirmDiscardChanges (std::function<void()> then)
         return then();
 
     auto opts = juce::MessageBoxOptions::makeOptionsYesNoCancel (juce::MessageBoxIconType::QuestionIcon,
-        "Imp", juce::String::fromUTF8 ("Salvar as alterações em \"") + project.getName() + "\"?", "Salvar", "Descartar", "Cancelar", this);
+        "Imp", "Salvar as alterações em \""_t + project.getName() + "\"?", "Salvar"_t, "Descartar"_t, "Cancelar"_t, this);
     juce::AlertWindow::showAsync (opts, [this, then] (int r)
     {
         if (r == 1) saveProject ([then] (bool ok) { if (ok) then(); });
@@ -887,7 +904,7 @@ void MainComponent::openProject()
 {
     confirmDiscardChanges ([this]
     {
-        chooser = std::make_shared<juce::FileChooser> ("Abrir projeto", getDefaultProjectFolder(), juce::String ("*") + Project::fileExtension);
+        chooser = std::make_shared<juce::FileChooser> ("Abrir projeto"_t, getDefaultProjectFolder(), juce::String ("*") + Project::fileExtension);
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
         {
@@ -921,7 +938,7 @@ void MainComponent::saveProject (std::function<void (bool)> done)
 
 void MainComponent::saveProjectAs (std::function<void (bool)> done)
 {
-    chooser = std::make_shared<juce::FileChooser> ("Salvar projeto", getDefaultProjectFolder().getChildFile (project.getName() + Project::fileExtension),
+    chooser = std::make_shared<juce::FileChooser> ("Salvar projeto"_t, getDefaultProjectFolder().getChildFile (project.getName() + Project::fileExtension),
                                                    juce::String ("*") + Project::fileExtension);
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
                           [this, done] (const juce::FileChooser& fc)
@@ -956,27 +973,27 @@ void MainComponent::collectAndSave()
         message = r.getErrorMessage();
     else
     {
-        message = report.copied == 0 ? "Todos os sons já estavam na pasta do projeto."_u
-                                     : juce::String (report.copied) + (report.copied == 1 ? " som foi copiado" : " sons foram copiados")
-                                       + " para \"" + project.getAudioFolder().getFileName() + "\"."_u;
-        message << "\n\n" << "Agora dá para mover ou enviar a pasta do projeto inteira (o arquivo "_u
-                << project.getFile().getFileName() << " e a pasta de áudio) e ele abre com os sons em outro computador."_u;
+        message = report.copied == 0 ? "Todos os sons já estavam na pasta do projeto."_t
+                                     : juce::String (report.copied) + (report.copied == 1 ? " som foi copiado"_t : " sons foram copiados"_t)
+                                       + " para \""_t + project.getAudioFolder().getFileName() + "\"."_u;
+        message << "\n\n" << "Agora dá para mover ou enviar a pasta do projeto inteira (o arquivo "_t
+                << project.getFile().getFileName() << " e a pasta de áudio) e ele abre com os sons em outro computador."_t;
         if (! report.missing.isEmpty())
-            message << "\n\n" << "Não encontrei: "_u << report.missing.joinIntoString (", ");
+            message << "\n\n" << "Não encontrei: "_t << report.missing.joinIntoString (", ");
     }
     juce::AlertWindow::showMessageBoxAsync (r.failed() || ! report.missing.isEmpty() ? juce::MessageBoxIconType::WarningIcon
                                                                                      : juce::MessageBoxIconType::InfoIcon,
-                                            "Salvar com todos os sons", message);
+                                            "Salvar com todos os sons"_t, message);
 }
 
 void MainComponent::exportAudio (bool loopOnly)
 {
     auto formats = Export::getAvailableFormats (project.engine);
-    auto w = std::make_shared<juce::AlertWindow> ("Exportar", "", juce::MessageBoxIconType::NoIcon, this);
+    auto w = std::make_shared<juce::AlertWindow> ("Exportar"_t, "", juce::MessageBoxIconType::NoIcon, this);
 
-    w->addComboBox ("what", { "Música inteira"_u, "Só o trecho do loop"_u }, "O que");
-    w->addComboBox ("format", {}, "Formato");
-    w->addComboBox ("files", { "Um arquivo com a mixagem"_u, "Uma faixa por arquivo (stems)"_u }, "Arquivos");
+    w->addComboBox ("what", { "Música inteira"_t, "Só o trecho do loop"_t }, "O que"_t);
+    w->addComboBox ("format", {}, "Formato"_t);
+    w->addComboBox ("files", { "Um arquivo com a mixagem"_t, "Uma faixa por arquivo (stems)"_t }, "Arquivos"_t);
 
     auto whatBox = w->getComboBoxComponent ("what");
     auto formatBox = w->getComboBoxComponent ("format");
@@ -991,31 +1008,31 @@ void MainComponent::exportAudio (bool loopOnly)
     filesBox->setSelectedItemIndex (lastExport.stems ? 1 : 0);
 
     // Final level: as mixed, peak-normalised, or aimed at a streaming loudness
-    juce::StringArray levels { "Como está na mixagem"_u, "Normalizar o pico em -0,3 dB"_u };
+    juce::StringArray levels { "Como está na mixagem"_t, "Normalizar o pico em -0,3 dB"_t };
     const auto& targets = Loudness::getTargets();
     int levelIndex = lastExport.normalise ? 1 : 0;
     for (size_t i = 0; i < targets.size(); ++i)
     {
-        levels.add ("Meta de loudness: "_u + targets[i].name);
+        levels.add ("Meta de loudness: "_t + targets[i].name);
         if (lastExport.loudnessTarget < 0.0f && targets[i].lufs == lastExport.loudnessTarget
              && targets[i].ceilingDb == lastExport.loudnessCeilingDb)
             levelIndex = 2 + (int) i;
     }
-    w->addComboBox ("level", levels, "Volume final");
+    w->addComboBox ("level", levels, "Volume final"_t);
     auto levelBox = w->getComboBoxComponent ("level");
     levelBox->setSelectedItemIndex (levelIndex);
     levelBox->setTooltip ("Com uma meta, o Imp mede a música e ajusta o volume do master até ela chegar no loudness "
-                          "que o serviço usa. Com o limiter ligado, os picos ficam abaixo do teto."_u);
+                          "que o serviço usa. Com o limiter ligado, os picos ficam abaixo do teto."_t);
 
     // Surround: one channel per speaker, or folded to two
     juce::ComboBox* speakersBox = nullptr;
     if (Surround::isOn (project.getEdit()))
     {
-        w->addComboBox ("speakers", Export::getSpeakersNames (project.getEdit()), "Canais");
+        w->addComboBox ("speakers", Export::getSpeakersNames (project.getEdit()), "Canais"_t);
         speakersBox = w->getComboBoxComponent ("speakers");
         speakersBox->setSelectedItemIndex ((int) lastExport.speakers);
         speakersBox->setTooltip ("Um canal por caixa vai para o estúdio, o cinema ou a entrega Dolby Atmos (WAV; FLAC até 7.1). "
-                                 "Estéreo e fones dobram as caixas em dois canais. Stems saem sempre com um canal por caixa."_u);
+                                 "Estéreo e fones dobram as caixas em dois canais. Stems saem sempre com um canal por caixa."_t);
     }
 
     // MIDI is always one file of notes: the other options don't apply
@@ -1031,8 +1048,8 @@ void MainComponent::exportAudio (bool loopOnly)
     filesBox->onChange = updateEnabled;
     updateEnabled();
 
-    w->addButton ("Exportar...", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->addButton ("Exportar..."_t, 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancelar"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
     w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, formats] (int r)
     {
@@ -1068,8 +1085,8 @@ void MainComponent::runExport (Export::Settings s)
 {
     auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
     const auto ext = Export::getFileExtension (s.format);
-    const auto title = s.stems ? "Exportar stems (escolha o nome da pasta)"_u : "Exportar"_u;
-    const auto suggested = project.getName() + (s.stems ? juce::String (" - stems") : ext);
+    const auto title = s.stems ? "Exportar stems (escolha o nome da pasta)"_t : "Exportar"_t;
+    const auto suggested = project.getName() + (s.stems ? " - stems"_t : ext);
 
     chooser = std::make_shared<juce::FileChooser> (title, dir.getChildFile (suggested), s.stems ? juce::String() : "*" + ext);
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | (s.stems ? 0 : juce::FileBrowserComponent::warnAboutOverwriting),
@@ -1090,13 +1107,13 @@ void MainComponent::runExport (Export::Settings s)
             return;
         }
 
-        auto message = s.stems ? juce::String (written.size()) + " arquivos exportados para a pasta " + dest.getFullPathName()
-                               : "Exportado para " + dest.getFullPathName();
+        auto message = s.stems ? juce::String (written.size()) + " arquivos exportados para a pasta "_t + dest.getFullPathName()
+                               : "Exportado para "_t + dest.getFullPathName();
         if (s.loudnessTarget < 0.0f && lufs > -99.0f)
-            message << "\n\nLoudness integrado: " << juce::String (lufs, 1).replaceCharacter ('.', ',') << " LUFS";
+            message << "\n\nLoudness integrado: "_t << juce::String (lufs, 1).replaceCharacter ('.', ',') << " LUFS";
         auto reveal = s.stems ? (written.isEmpty() ? dest : written.getFirst()) : dest;
         auto opts = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::InfoIcon, "Imp", message,
-                                                                   "OK", "Mostrar na pasta", this);
+                                                                   "OK", "Mostrar na pasta"_t, this);
         juce::AlertWindow::showAsync (opts, [reveal] (int r2) { if (r2 == 0) reveal.revealToUser(); });
     });
 }
@@ -1107,12 +1124,12 @@ void MainComponent::exportAtmos()
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Imp",
             "O master Dolby Atmos usa a posição de cada faixa na sala. Escolha um formato surround na aba Master primeiro "
-            "(de preferência Imersivo 7.1.4) e posicione as faixas no cartão Surround."_u);
+            "(de preferência Imersivo 7.1.4) e posicione as faixas no cartão Surround."_t);
         return;
     }
 
     auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
-    chooser = std::make_shared<juce::FileChooser> ("Exportar master Dolby Atmos (ADM BWF)", dir.getChildFile (project.getName() + " - Atmos.wav"), "*.wav");
+    chooser = std::make_shared<juce::FileChooser> ("Exportar master Dolby Atmos (ADM BWF)"_t, dir.getChildFile (project.getName() + " - Atmos.wav"), "*.wav");
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
                           [this] (const juce::FileChooser& fc)
     {
@@ -1128,25 +1145,25 @@ void MainComponent::exportAtmos()
             return;
         }
 
-        auto message = "Master Atmos exportado para "_u + dest.getFullPathName() + "\n\n"
-                     + juce::String (report.numTracks) + (report.numTracks == 1 ? " faixa virou " : " faixas viraram ")
-                     + juce::String (report.numObjects) + (report.numObjects == 1 ? " objeto" : " objetos")
+        auto message = "Master Atmos exportado para "_t + dest.getFullPathName() + "\n\n"
+                     + juce::String (report.numTracks) + (report.numTracks == 1 ? " faixa virou "_t : " faixas viraram "_t)
+                     + juce::String (report.numObjects) + (report.numObjects == 1 ? " objeto"_t : " objetos"_t)
                      + " com a posição de cada uma na sala (ADM BWF, 48 kHz, 24 bits). Abra no Dolby Atmos Renderer "
-                       "ou envie para uma distribuidora que aceite Atmos."_u;
+                       "ou envie para uma distribuidora que aceite Atmos."_t;
         if (report.lfeLeftOut)
             message << "\n\n" << "O envio para o LFE (subwoofer) não vai para o master: objetos não levam LFE. "
-                                   "O grave continua no som das faixas."_u;
+                                   "O grave continua no som das faixas."_t;
         if (! report.skipped.isEmpty())
-            message << "\n\n" << "Ficaram de fora (o Atmos aceita até 118 objetos): "_u << report.skipped.joinIntoString (", ");
+            message << "\n\n" << "Ficaram de fora (o Atmos aceita até 118 objetos): "_t << report.skipped.joinIntoString (", ");
         auto opts = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::InfoIcon, "Imp", message,
-                                                                   "OK", "Mostrar na pasta", this);
+                                                                   "OK", "Mostrar na pasta"_t, this);
         juce::AlertWindow::showAsync (opts, [dest] (int r2) { if (r2 == 0) dest.revealToUser(); });
     });
 }
 
 void MainComponent::importAudio()
 {
-    chooser = std::make_shared<juce::FileChooser> ("Importar áudio ou MIDI"_u, juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+    chooser = std::make_shared<juce::FileChooser> ("Importar áudio ou MIDI"_t, juce::File::getSpecialLocation (juce::File::userMusicDirectory),
                                                    "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.mid;*.midi;*.musicxml;*.mxl");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
                           [this] (const juce::FileChooser& fc)
@@ -1180,12 +1197,12 @@ juce::PopupMenu MainComponent::libraryInstrumentsMenu()
 void MainComponent::addTrackMenu()
 {
     juce::PopupMenu m;
-    m.addItem ("Instrumento (sintetizador)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addInstrumentTrack()); });
-    m.addItem ("Bateria (step sequencer)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addDrumTrack()); });
-    m.addItem ("Sampler (um som tocado no teclado)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addSamplerTrack()); if (tabs != nullptr) tabs->setCurrentTabIndex (4); });
-    m.addItem ("Baixo 808 (com glide)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.add808Track()); });
-    m.addItem ("Wavetable (tabelas de onda que se transformam)", [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addWavetableTrack()); if (tabs != nullptr) tabs->setCurrentTabIndex (4); });
-    m.addItem ("Granular (nuvem de grãos de um som)"_u, [this]
+    m.addItem ("Instrumento (sintetizador)"_t, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addInstrumentTrack()); });
+    m.addItem ("Bateria (step sequencer)"_t, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addDrumTrack()); });
+    m.addItem ("Sampler (um som tocado no teclado)"_t, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addSamplerTrack()); if (tabs != nullptr) tabs->setCurrentTabIndex (4); });
+    m.addItem ("Baixo 808 (com glide)"_t, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.add808Track()); });
+    m.addItem ("Wavetable (tabelas de onda que se transformam)"_t, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addWavetableTrack()); if (tabs != nullptr) tabs->setCurrentTabIndex (4); });
+    m.addItem ("Granular (nuvem de grãos de um som)"_t, [this]
     {
         juce::MouseCursor::showWaitCursor();
         project.getUndoManager().beginNewTransaction();
@@ -1193,17 +1210,17 @@ void MainComponent::addTrackMenu()
         juce::MouseCursor::hideWaitCursor();
         if (tabs != nullptr) tabs->setCurrentTabIndex (4);
     });
-    m.addSubMenu ("Instrumentos do Imp (piano, cordas...)", libraryInstrumentsMenu());
-    m.addItem ("Áudio (gravar ou importar)"_u, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addAudioTrack()); });
-    m.addItem ("Retorno com reverb (envios no mixer)", [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (imp::ImpReverbPlugin::xmlTypeName, "Reverb"); });
-    m.addItem ("Retorno com delay (envios no mixer)", [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::DelayPlugin::xmlTypeName, "Delay"); });
+    m.addSubMenu ("Instrumentos do Imp (piano, cordas...)"_t, libraryInstrumentsMenu());
+    m.addItem ("Áudio (gravar ou importar)"_t, [this] { project.getUndoManager().beginNewTransaction(); state->selectTrack (project.addAudioTrack()); });
+    m.addItem ("Retorno com reverb (envios no mixer)"_t, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (imp::ImpReverbPlugin::xmlTypeName, "Reverb"); });
+    m.addItem ("Retorno com delay (envios no mixer)"_t, [this] { project.getUndoManager().beginNewTransaction(); project.addReturnTrack (te::DelayPlugin::xmlTypeName, "Delay"); });
     m.showMenuAsync ({});
 }
 
 void MainComponent::showAudioSettings()
 {
     juce::DialogWindow::LaunchOptions o;
-    o.dialogTitle = "Áudio e MIDI"_u;
+    o.dialogTitle = "Áudio e MIDI"_t;
     o.dialogBackgroundColour = Colours::panel;
     auto selector = new juce::AudioDeviceSelectorComponent (engine.getDeviceManager().deviceManager, 0, 256, 1, 256, true, false, true, false);
     selector->setSize (520, 560);
@@ -1221,7 +1238,7 @@ void MainComponent::showPluginScanner()
     comp->setSize (700, 500);
 
     juce::DialogWindow::LaunchOptions o;
-    o.dialogTitle = "Plugins VST3/AU";
+    o.dialogTitle = "Plugins VST3/AU"_t;
     o.dialogBackgroundColour = Colours::panel;
     o.content.setOwned (comp);
     o.useNativeTitleBar = true;

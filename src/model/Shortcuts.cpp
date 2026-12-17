@@ -1,4 +1,5 @@
 #include "model/Shortcuts.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -10,47 +11,47 @@ const std::vector<Shortcuts::Command>& Shortcuts::getCommands()
     auto u = [] (const char* s) { return juce::String::fromUTF8 (s); };
     static const std::vector<Command> commands
     {
-        { "play",         u ("Tocar / pausar"),                    "Transporte", KP (KP::spaceKey) },
-        { "toStart",      u ("Voltar ao início"),                  "Transporte", KP (KP::homeKey) },
-        { "record",       u ("Gravar"),                            "Transporte", KP ('r') },
-        { "loop",         u ("Loop liga/desliga"),                 "Transporte", KP ('l') },
-        { "punch",        u ("Punch in/out"),                      "Transporte", KP ('p') },
-        { "metronome",    u ("Metrônomo"),                         "Transporte", KP ('m') },
-        { "addMarker",    u ("Marcador de seção na agulha"),       "Transporte", KP ('k') },
-        { "prevMarker",   u ("Marcador anterior"),                 "Transporte", KP (KP::pageUpKey) },
-        { "nextMarker",   u ("Próximo marcador"),                  "Transporte", KP (KP::pageDownKey) },
+        { "play",         "Tocar / pausar"_t,                    "Transporte"_t, KP (KP::spaceKey) },
+        { "toStart",      "Voltar ao início"_t,                  "Transporte"_t, KP (KP::homeKey) },
+        { "record",       "Gravar"_t,                            "Transporte"_t, KP ('r') },
+        { "loop",         "Loop liga/desliga"_t,                 "Transporte"_t, KP ('l') },
+        { "punch",        u ("Punch in/out"),                      "Transporte"_t, KP ('p') },
+        { "metronome",    "Metrônomo"_t,                         "Transporte"_t, KP ('m') },
+        { "addMarker",    "Marcador de seção na agulha"_t,       "Transporte"_t, KP ('k') },
+        { "prevMarker",   "Marcador anterior"_t,                 "Transporte"_t, KP (KP::pageUpKey) },
+        { "nextMarker",   "Próximo marcador"_t,                  "Transporte"_t, KP (KP::pageDownKey) },
 
-        { "undo",         u ("Desfazer"),                          "Editar",     KP ('z', cmd, 0) },
-        { "redo",         u ("Refazer"),                           "Editar",     KP ('z', cmd | shift, 0) },
-        { "history",      u ("Histórico de ações"),                "Editar",     KP ('h', cmd | shift, 0) },
-        { "copy",         u ("Copiar"),                            "Editar",     KP ('c', cmd, 0) },
-        { "cut",          u ("Recortar"),                          "Editar",     KP ('x', cmd, 0) },
-        { "paste",        u ("Colar na agulha"),                   "Editar",     KP ('v', cmd, 0) },
-        { "selectAll",    u ("Selecionar tudo"),                   "Editar",     KP ('a', cmd, 0) },
-        { "duplicate",    u ("Duplicar"),                          "Editar",     KP ('d', cmd, 0) },
-        { "split",        u ("Dividir na agulha"),                 "Editar",     KP ('s') },
-        { "join",         u ("Juntar com o próximo clipe"),        "Editar",     KP ('j', cmd, 0) },
-        { "delete",       u ("Apagar"),                            "Editar",     KP (KP::deleteKey) },
-        { "bounce",       u ("Renderizar em áudio"),               "Editar",     KP ('b', cmd, 0) },
+        { "undo",         "Desfazer"_t,                          "Editar"_t,     KP ('z', cmd, 0) },
+        { "redo",         "Refazer"_t,                           "Editar"_t,     KP ('z', cmd | shift, 0) },
+        { "history",      "Histórico de ações"_t,                "Editar"_t,     KP ('h', cmd | shift, 0) },
+        { "copy",         "Copiar"_t,                            "Editar"_t,     KP ('c', cmd, 0) },
+        { "cut",          "Recortar"_t,                          "Editar"_t,     KP ('x', cmd, 0) },
+        { "paste",        "Colar na agulha"_t,                   "Editar"_t,     KP ('v', cmd, 0) },
+        { "selectAll",    "Selecionar tudo"_t,                   "Editar"_t,     KP ('a', cmd, 0) },
+        { "duplicate",    "Duplicar"_t,                          "Editar"_t,     KP ('d', cmd, 0) },
+        { "split",        "Dividir na agulha"_t,                 "Editar"_t,     KP ('s') },
+        { "join",         "Juntar com o próximo clipe"_t,        "Editar"_t,     KP ('j', cmd, 0) },
+        { "delete",       "Apagar"_t,                            "Editar"_t,     KP (KP::deleteKey) },
+        { "bounce",       "Renderizar em áudio"_t,               "Editar"_t,     KP ('b', cmd, 0) },
 
-        { "new",          u ("Novo projeto"),                      "Arquivo",    KP ('n', cmd, 0) },
-        { "open",         u ("Abrir"),                             "Arquivo",    KP ('o', cmd, 0) },
-        { "save",         u ("Salvar"),                            "Arquivo",    KP ('s', cmd, 0) },
-        { "saveAs",       u ("Salvar como"),                       "Arquivo",    KP ('s', cmd | shift, 0) },
-        { "export",       u ("Exportar"),                          "Arquivo",    KP ('e', cmd, 0) },
+        { "new",          "Novo projeto"_t,                      "Arquivo"_t,    KP ('n', cmd, 0) },
+        { "open",         "Abrir"_t,                             "Arquivo"_t,    KP ('o', cmd, 0) },
+        { "save",         "Salvar"_t,                            "Arquivo"_t,    KP ('s', cmd, 0) },
+        { "saveAs",       "Salvar como"_t,                       "Arquivo"_t,    KP ('s', cmd | shift, 0) },
+        { "export",       "Exportar"_t,                          "Arquivo"_t,    KP ('e', cmd, 0) },
 
-        { "addTrack",     u ("Nova faixa"),                        "Exibir",     KP ('t', cmd, 0) },
-        { "browser",      u ("Mostrar/esconder o navegador"),      "Exibir",     KP ('b') },
-        { "zoomFit",      u ("Zoom para caber"),                   "Exibir",     KP ('z') },
-        { "session",      u ("Arranjo / Session View"),            "Exibir",     KP (KP::tabKey) },
-        { "tabPiano",     u ("Aba Piano roll"),                    "Exibir",     KP ('1') },
-        { "tabSteps",     u ("Aba Step sequencer"),                "Exibir",     KP ('2') },
-        { "tabAudio",     u ("Aba Áudio"),                         "Exibir",     KP ('3') },
-        { "tabMixer",     u ("Aba Mixer"),                         "Exibir",     KP ('4') },
-        { "tabDevices",   u ("Aba Instrumento e efeitos"),         "Exibir",     KP ('5') },
-        { "tabPitch",     u ("Aba Afinação"),                       "Exibir",     KP ('6') },
-        { "tabMaster",    u ("Aba Master"),                         "Exibir",     KP ('7') },
-        { "tabScore",     u ("Aba Partitura"),                      "Exibir",     KP ('8') },
+        { "addTrack",     "Nova faixa"_t,                        "Exibir"_t,     KP ('t', cmd, 0) },
+        { "browser",      "Mostrar/esconder o navegador"_t,      "Exibir"_t,     KP ('b') },
+        { "zoomFit",      "Zoom para caber"_t,                   "Exibir"_t,     KP ('z') },
+        { "session",      "Arranjo / Session View"_t,            "Exibir"_t,     KP (KP::tabKey) },
+        { "tabPiano",     "Aba Piano roll"_t,                    "Exibir"_t,     KP ('1') },
+        { "tabSteps",     "Aba Step sequencer"_t,                "Exibir"_t,     KP ('2') },
+        { "tabAudio",     "Aba Áudio"_t,                         "Exibir"_t,     KP ('3') },
+        { "tabMixer",     "Aba Mixer"_t,                         "Exibir"_t,     KP ('4') },
+        { "tabDevices",   "Aba Instrumento e efeitos"_t,         "Exibir"_t,     KP ('5') },
+        { "tabPitch",     "Aba Afinação"_t,                       "Exibir"_t,     KP ('6') },
+        { "tabMaster",    "Aba Master"_t,                         "Exibir"_t,     KP ('7') },
+        { "tabScore",     "Aba Partitura"_t,                      "Exibir"_t,     KP ('8') },
     };
     return commands;
 }
@@ -155,7 +156,7 @@ juce::String Shortcuts::describe (const KP& key)
 
     const int code = key.getKeyCode();
     juce::String name;
-    if (code == KP::spaceKey)          name = juce::String::fromUTF8 ("Espaço");
+    if (code == KP::spaceKey)          name = "Espaço"_t;
     else if (code == KP::homeKey)      name = "Home";
     else if (code == KP::endKey)       name = "End";
     else if (code == KP::pageUpKey)    name = "PgUp";

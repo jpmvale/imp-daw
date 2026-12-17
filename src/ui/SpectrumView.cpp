@@ -1,6 +1,7 @@
 #include "ui/SpectrumView.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -69,7 +70,7 @@ void paintCurve (juce::Graphics& g, juce::Rectangle<float> plot, const Spectrum:
 //==============================================================================
 SpectrumCard::SpectrumCard (AppState& s, SpectrumPlugin& p) : state (s), plugin (&p)
 {
-    compareBox.setTooltip ("Mostra o espectro de outra faixa (que também tenha um analisador) por cima deste"_u);
+    compareBox.setTooltip ("Mostra o espectro de outra faixa (que também tenha um analisador) por cima deste"_t);
     compareBox.onChange = [this]
     {
         auto sp = getPlugin();
@@ -109,7 +110,7 @@ void SpectrumCard::refreshCompareBox()
     {
         compareTracks.clear();
         compareBox.clear (juce::dontSendNotification);
-        compareBox.addItem ("Comparar com...", 1);
+        compareBox.addItem ("Comparar com..."_t, 1);
         for (int i = 0; i < tracks.size(); ++i)
         {
             compareTracks.add (tracks[i]);

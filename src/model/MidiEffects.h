@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "model/Language.h"
 
 namespace imp
 {
@@ -34,10 +35,10 @@ namespace imp
         static const char* getPluginName()                  { return "Arpejador"; }
         static const char* xmlTypeName;
 
-        juce::String getName() const override               { return "Arpejador"; }
+        juce::String getName() const override               { return "Arpejador"_t; }
         juce::String getPluginType() override               { return xmlTypeName; }
         juce::String getShortName (int) override            { return "Arp"; }
-        juce::String getSelectableDescription() override    { return "Arpejador"; }
+        juce::String getSelectableDescription() override    { return "Arpejador"_t; }
         bool takesMidiInput() override                      { return true; }
         bool takesAudioInput() override                     { return false; }
         bool producesAudioWhenNoAudioInput() override       { return false; }
@@ -91,10 +92,10 @@ namespace imp
         static const char* getPluginName()                  { return "Acordes"; }
         static const char* xmlTypeName;
 
-        juce::String getName() const override               { return "Acordes"; }
+        juce::String getName() const override               { return "Acordes"_t; }
         juce::String getPluginType() override               { return xmlTypeName; }
-        juce::String getShortName (int) override            { return "Acordes"; }
-        juce::String getSelectableDescription() override    { return "Acordes"; }
+        juce::String getShortName (int) override            { return "Acordes"_t; }
+        juce::String getSelectableDescription() override    { return "Acordes"_t; }
         bool takesMidiInput() override                      { return true; }
         bool takesAudioInput() override                     { return false; }
         bool producesAudioWhenNoAudioInput() override       { return false; }
@@ -140,10 +141,10 @@ namespace imp
         static const char* getPluginName()                  { return "Faixa de notas"; }
         static const char* xmlTypeName;
 
-        juce::String getName() const override               { return "Faixa de notas"; }
+        juce::String getName() const override               { return "Faixa de notas"_t; }
         juce::String getPluginType() override               { return xmlTypeName; }
-        juce::String getShortName (int) override            { return "Faixa"; }
-        juce::String getSelectableDescription() override    { return "Faixa de notas"; }
+        juce::String getShortName (int) override            { return "Faixa"_t; }
+        juce::String getSelectableDescription() override    { return "Faixa de notas"_t; }
         bool takesMidiInput() override                      { return true; }
         bool takesAudioInput() override                     { return false; }
         bool producesAudioWhenNoAudioInput() override       { return false; }

@@ -1,4 +1,5 @@
 #include "model/Takes.h"
+#include "model/Language.h"
 
 namespace imp::Takes
 {
@@ -66,7 +67,7 @@ juce::StringArray getTakeNames (te::Clip& c)
 {
     juce::StringArray names;
     for (int i = 0; i < getNumTakes (c); ++i)
-        names.add ("Tomada " + juce::String (i + 1));
+        names.add ("Tomada "_t + juce::String (i + 1));
     return names;
 }
 

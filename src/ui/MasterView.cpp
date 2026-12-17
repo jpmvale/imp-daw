@@ -4,6 +4,7 @@
 #include "ui/Strings.h"
 #include "model/Mastering.h"
 #include "ui/SurroundUI.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -25,7 +26,7 @@ MasterView::MasterView (AppState& s) : state (s)
     titleLabel.setFont (juce::FontOptions (18.0f, juce::Font::bold));
     addAndMakeVisible (titleLabel);
 
-    targetLabel.setText ("Meta de loudness", juce::dontSendNotification);
+    targetLabel.setText ("Meta de loudness"_t, juce::dontSendNotification);
     targetLabel.setColour (juce::Label::textColourId, Colours::textDim);
     addAndMakeVisible (targetLabel);
 
@@ -43,21 +44,21 @@ MasterView::MasterView (AppState& s) : state (s)
     addAndMakeVisible (targetBox);
 
     masterButton.setTooltip ("Ouve a mixagem e coloca no master um EQ suave, um compressor de mix e o limiter, "
-                             "até a música chegar na meta escolhida."_u);
+                             "até a música chegar na meta escolhida."_t);
     masterButton.onClick = [this] { runMastering(); };
     addAndMakeVisible (masterButton);
 
-    removeButton.setButtonText ("Tirar masterização"_u);
+    removeButton.setButtonText ("Tirar masterização"_t);
     removeButton.onClick = [this]
     {
         Mastering::remove (state.project);
-        resultLabel.setText ("Masterização retirada. O limiter voltou ao ganho de 0 dB."_u, juce::dontSendNotification);
+        resultLabel.setText ("Masterização retirada. O limiter voltou ao ganho de 0 dB."_t, juce::dontSendNotification);
         updateButtons();
     };
     addAndMakeVisible (removeButton);
 
-    resetButton.setButtonText ("Zerar medição"_u);
-    resetButton.setTooltip ("Começa a medir o loudness integrado de novo (também zera ao dar play)."_u);
+    resetButton.setButtonText ("Zerar medição"_t);
+    resetButton.setTooltip ("Começa a medir o loudness integrado de novo (também zera ao dar play)."_t);
     resetButton.onClick = [this]
     {
         if (auto m = state.project.getLoudnessMeter())
@@ -67,7 +68,7 @@ MasterView::MasterView (AppState& s) : state (s)
 
     resultLabel.setJustificationType (juce::Justification::topLeft);
     resultLabel.setColour (juce::Label::textColourId, Colours::textDim);
-    resultLabel.setText ("Dê play para medir. O integrado é o número que os serviços de streaming usam."_u,
+    resultLabel.setText ("Dê play para medir. O integrado é o número que os serviços de streaming usam."_t,
                          juce::dontSendNotification);
     addAndMakeVisible (resultLabel);
 
@@ -90,7 +91,7 @@ void MasterView::updateButtons()
 {
     wasMastered = Mastering::isMastered (state.project);
     removeButton.setEnabled (wasMastered);
-    masterButton.setButtonText (wasMastered ? "Masterizar de novo" : "Masterizar");
+    masterButton.setButtonText (wasMastered ? "Masterizar de novo"_t : "Masterizar"_t);
 }
 
 void MasterView::runMastering()
@@ -105,13 +106,13 @@ void MasterView::runMastering()
     if (result.failed())
         resultLabel.setText (result.getErrorMessage(), juce::dontSendNotification);
     else
-        resultLabel.setText ("Mixagem: "_u + num (r.mixLufs) + " LUFS. Agora: " + num (r.finalLufs) + " LUFS, pico "
+        resultLabel.setText ("Mixagem: "_t + num (r.mixLufs) + " LUFS. Agora: "_t + num (r.finalLufs) + " LUFS, pico "_t
                                + num (r.finalPeakDb) + " dB.\n"
                              + (Surround::isOn (state.edit())
-                                    ? "Em surround entra só o limiter (o EQ e o compressor do master são estéreo): "_u + signedDb (r.limiterGainDb) + ".\n"
-                                    : "Graves " + signedDb (r.lowShelfDb) + ", agudos " + signedDb (r.highShelfDb)
-                                        + ", limiter " + signedDb (r.limiterGainDb) + ".\n")
-                             + "Mudou a mixagem? Masterize de novo para acertar a meta."_u,
+                                    ? "Em surround entra só o limiter (o EQ e o compressor do master são estéreo): "_t + signedDb (r.limiterGainDb) + ".\n"
+                                    : "Graves "_t + signedDb (r.lowShelfDb) + ", agudos "_t + signedDb (r.highShelfDb)
+                                        + ", limiter "_t + signedDb (r.limiterGainDb) + ".\n")
+                             + "Mudou a mixagem? Masterize de novo para acertar a meta."_t,
                              juce::dontSendNotification);
     updateButtons();
 }
@@ -224,21 +225,21 @@ void MasterView::paintReadouts (juce::Graphics& g, juce::Rectangle<int> area)
     if (integrated > -99.0f)
         intColour = std::abs (integrated - target.lufs) <= 1.0f ? juce::Colour (0xff66bb6a)
                   : integrated > target.lufs ? Colours::accent : Colours::text;
-    value (r.removeFromTop (58), "Integrado", text (integrated, "LUFS"), intColour, 34.0f);
+    value (r.removeFromTop (58), "Integrado"_t, text (integrated, "LUFS"), intColour, 34.0f);
 
     auto pair = r.removeFromTop (42);
-    value (pair.removeFromLeft (pair.getWidth() / 2), "Curto prazo (3 s)", text (shortTerm, "LUFS"), Colours::text, 18.0f);
-    value (pair, "Momentâneo"_u, text (momentary, "LUFS"), Colours::text, 18.0f);
+    value (pair.removeFromLeft (pair.getWidth() / 2), "Curto prazo (3 s)"_t, text (shortTerm, "LUFS"), Colours::text, 18.0f);
+    value (pair, "Momentâneo"_t, text (momentary, "LUFS"), Colours::text, 18.0f);
 
     const int secs = (int) seconds;
     pair = r.removeFromTop (42);
-    value (pair.removeFromLeft (pair.getWidth() / 2), "Pico", text (peak, "dB"),
+    value (pair.removeFromLeft (pair.getWidth() / 2), "Pico"_t, text (peak, "dB"),
            peak > target.ceilingDb ? Colours::record : Colours::text, 18.0f);
-    value (pair, "Medido", juce::String (secs / 60) + ":" + juce::String (secs % 60).paddedLeft ('0', 2), Colours::text, 18.0f);
+    value (pair, "Medido"_t, juce::String (secs / 60) + ":" + juce::String (secs % 60).paddedLeft ('0', 2), Colours::text, 18.0f);
 
     g.setColour (Colours::textDim);
     g.setFont (juce::FontOptions (12.0f));
-    g.drawText ("Meta " + num (target.lufs) + " LUFS, teto " + num (target.ceilingDb) + " dB",
+    g.drawText ("Meta "_t + num (target.lufs) + " LUFS, teto "_t + num (target.ceilingDb) + " dB",
                 r.removeFromTop (18), juce::Justification::left);
 
     // Short-term against the target, as a bar from -40 to 0 LUFS
@@ -269,6 +270,6 @@ void MasterView::paintSpectrum (juce::Graphics& g, juce::Rectangle<int> area)
     SpectrumDraw::paintCurve (g, plot, analyser, range, Colours::accentBlue);
 
     g.setColour (Colours::textDim);
-    g.drawText ("Espectro do master"_u, area.reduced (10, 6), juce::Justification::topRight);
+    g.drawText ("Espectro do master"_t, area.reduced (10, 6), juce::Justification::topRight);
 }
 }

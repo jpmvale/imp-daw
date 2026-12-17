@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "model/PluginGuard.h"
 #include "model/CpuUsage.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -40,7 +41,7 @@ namespace imp
                 return;
 
             if (headless)
-                std::cerr << "Aviso: " << message << std::endl;
+                std::cerr << "Aviso: "_t << message << std::endl;
             else
                 juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Imp", message);
         }

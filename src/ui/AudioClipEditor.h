@@ -3,6 +3,7 @@
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
 #include "model/ClipEnvelopes.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -31,9 +32,9 @@ namespace imp
         std::unique_ptr<te::SmartThumbnail> thumbnail;
 
         juce::Label titleLabel, emptyLabel, bpmLabel, transposeLabel, gainLabel, fadeInLabel, fadeOutLabel, qualityLabel, infoLabel;
-        juce::ToggleButton followButton { "Seguir o andamento do projeto" },
-                           loopButton { "Repetir (loop)" },
-                           reverseButton { juce::String::fromUTF8 ("Tocar ao contr\xc3\xa1rio") };
+        juce::ToggleButton followButton { "Seguir o andamento do projeto"_t },
+                           loopButton { "Repetir (loop)"_t },
+                           reverseButton { "Tocar ao contr\xc3\xa1rio"_t };
         juce::Slider bpmSlider, transposeSlider, gainSlider, fadeInSlider, fadeOutSlider;
         juce::TextButton detectButton, halfButton { "/2" }, doubleButton { "x2" };
         juce::ComboBox qualityBox;
@@ -42,10 +43,10 @@ namespace imp
         juce::Range<double> selection;
         double dragAnchor = -1.0;
         juce::Label selectionLabel;
-        juce::TextButton cutButton { "Cortar" }, silenceButton { "Silenciar" }, keepButton { juce::String::fromUTF8 ("Só a seleção") },
-                         quieterButton { "-3 dB" }, louderButton { "+3 dB" }, normaliseButton { "Normalizar" },
-                         reverseRangeButton { "Inverter" }, stripButton { juce::String::fromUTF8 ("Remover silêncios") },
-                         quantizeButton { juce::String::fromUTF8 ("Quantizar áudio...") };
+        juce::TextButton cutButton { "Cortar"_t }, silenceButton { "Silenciar"_t }, keepButton { "Só a seleção"_t },
+                         quieterButton { "-3 dB" }, louderButton { "+3 dB" }, normaliseButton { "Normalizar"_t },
+                         reverseRangeButton { "Inverter"_t }, stripButton { "Remover silêncios"_t },
+                         quantizeButton { "Quantizar áudio..."_t };
         juce::Array<juce::Component*> selectionControls();
         void applyToSelection (std::function<te::WaveAudioClip* (te::WaveAudioClip&, te::TimeRange)>);
         bool canSelect() const;
@@ -57,7 +58,7 @@ namespace imp
 
         // Warp markers: the waveform becomes the marker editor
         std::unique_ptr<WarpView> warpView;
-        juce::TextButton warpButton { "Warp" }, warpGridButton { "Warp na grade" }, warpRevertButton { "Desfazer warp" };
+        juce::TextButton warpButton { "Warp" }, warpGridButton { "Warp na grade"_t }, warpRevertButton { "Desfazer warp"_t };
         bool warpMode = false;
         void setWarpMode (bool);
 

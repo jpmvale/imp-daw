@@ -3,6 +3,7 @@
 #include "ui/UiTimer.h"
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -39,7 +40,7 @@ namespace imp
         te::StepClip::Ptr clip;
         TreeWatcher watcher;
         juce::ComboBox stepsBox, kitBox;
-        juce::TextButton clearButton { "Limpar" }, randomButton, newPatternButton, grooveButton { "Batidas" }, feelButton { "Groove" }, humanButton;
+        juce::TextButton clearButton { "Limpar"_t }, randomButton, newPatternButton, grooveButton { "Batidas"_t }, feelButton { "Groove" }, humanButton;
         juce::Label titleLabel, emptyLabel;
         bool paintValue = true;
         int lastPaintedChannel = -1, lastPaintedStep = -1;

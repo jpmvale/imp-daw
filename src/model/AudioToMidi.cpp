@@ -2,6 +2,7 @@
 #include "model/AudioClips.h"
 #include "model/PitchDetect.h"
 #include "model/Project.h"
+#include "model/Language.h"
 
 namespace imp::AudioToMidi
 {
@@ -28,7 +29,7 @@ bool renderClip (te::WaveAudioClip& clip, juce::AudioBuffer<float>& dest, double
     params.canRenderInMono = mono;
     params.mustRenderInMono = mono;
     params.checkNodesForAudio = false;
-    te::Renderer::renderToFile (juce::String::fromUTF8 ("Analisar o áudio"), params);
+    te::Renderer::renderToFile ("Analisar o áudio"_t, params);
 
     std::unique_ptr<juce::AudioFormatReader> r (edit.engine.getAudioFileFormatManager().readFormatManager.createReaderFor (file));
     if (r == nullptr)
@@ -69,12 +70,12 @@ te::MidiClip* convert (Project& project, te::WaveAudioClip& clip, Mode mode, juc
     };
 
     if (! clip.getOriginalFile().existsAsFile())
-        return fail (juce::String::fromUTF8 ("O arquivo de áudio deste clipe não foi encontrado."));
+        return fail ("O arquivo de áudio deste clipe não foi encontrado."_t);
 
     juce::AudioBuffer<float> audio;
     double sr = 44100.0;
     if (! renderClip (clip, audio, sr) || audio.getMagnitude (0, audio.getNumSamples()) < 1.0e-4f)
-        return fail (juce::String::fromUTF8 ("O clipe está em silêncio."));
+        return fail ("O clipe está em silêncio."_t);
 
     auto& edit = clip.edit;
     auto& ts = edit.tempoSequence;
@@ -95,7 +96,7 @@ te::MidiClip* convert (Project& project, te::WaveAudioClip& clip, Mode mode, juc
                                juce::jlimit (0, 127, n.pitch), juce::jlimit (1, 127, juce::roundToInt (n.velocity * 127.0f)) });
         }
         if (notes.empty())
-            return fail (juce::String::fromUTF8 ("Não achei notas: funciona com uma nota de cada vez (voz, baixo, assobio, solo)."));
+            return fail ("Não achei notas: funciona com uma nota de cada vez (voz, baixo, assobio, solo)."_t);
     }
     else
     {
@@ -104,13 +105,13 @@ te::MidiClip* convert (Project& project, te::WaveAudioClip& clip, Mode mode, juc
             notes.push_back ({ te::BeatPosition::fromBeats (toBeat (h.time).inBeats()), te::BeatDuration::fromBeats (0.25),
                                drumNotes[juce::jlimit (0, 2, h.kind)], juce::jlimit (1, 127, juce::roundToInt (h.strength * 127.0f)) });
         if (notes.empty())
-            return fail (juce::String::fromUTF8 ("Não achei batidas no clipe."));
+            return fail ("Não achei batidas no clipe."_t);
     }
 
-    const auto name = clip.getName() + " (MIDI)";
+    const auto name = clip.getName() + " (MIDI)"_t;
     auto track = mode == Mode::melody ? project.addInstrumentTrack (name) : project.addDrumTrack (name);
     if (track == nullptr)
-        return fail (juce::String::fromUTF8 ("Não deu para criar a faixa."));
+        return fail ("Não deu para criar a faixa."_t);
 
     // A new drum track comes with a step pattern: the hits go in a MIDI clip instead
     for (auto c : track->getClips())
@@ -118,7 +119,7 @@ te::MidiClip* convert (Project& project, te::WaveAudioClip& clip, Mode mode, juc
 
     auto midi = project.addMidiClip (*track, startBeat, lengthBeats);
     if (midi == nullptr)
-        return fail (juce::String::fromUTF8 ("Não deu para criar o clipe."));
+        return fail ("Não deu para criar o clipe."_t);
     midi->setName (name);
 
     auto& seq = midi->getSequence();

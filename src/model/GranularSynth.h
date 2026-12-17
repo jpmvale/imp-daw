@@ -47,7 +47,7 @@ namespace imp
         te::AutomatableParameter::Ptr positionParam, sprayParam, sizeParam, densityParam, scanParam, pitchRandParam, spreadParam,
                                       reverseParam, attackParam, decayParam, sustainParam, releaseParam, glideParam, gainParam;
 
-        struct Preset { const char* name; std::function<void (GranularSynth&)> apply; };
+        struct Preset { juce::String name; std::function<void (GranularSynth&)> apply; };
         static const std::vector<Preset>& getPresets();
         static juce::StringArray getPresetNames();
         void applyPreset (int index);

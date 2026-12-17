@@ -1,5 +1,6 @@
 #include "model/Scales.h"
 #include "model/PitchDetect.h"
+#include "model/Language.h"
 
 namespace imp::Scales
 {
@@ -27,7 +28,7 @@ juce::StringArray getKeyNames()
 juce::String describe (Scale s)
 {
     if (! s.isOn())
-        return "Sem escala";
+        return "Sem escala"_t;
     return getKeyNames()[s.key] + " " + PitchDetect::getScaleNames()[s.scale].toLowerCase();
 }
 

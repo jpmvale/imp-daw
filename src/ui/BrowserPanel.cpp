@@ -3,6 +3,7 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/DrumKit.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -15,7 +16,7 @@ BrowserPanel::BrowserPanel (AppState& s) : state (s)
 {
     formats.registerBasicFormats();
 
-    titleLabel.setText ("Navegador", juce::dontSendNotification);
+    titleLabel.setText ("Navegador"_t, juce::dontSendNotification);
     titleLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     addAndMakeVisible (titleLabel);
 
@@ -36,7 +37,7 @@ BrowserPanel::BrowserPanel (AppState& s) : state (s)
     tree.setItemHeight (22);
     addAndMakeVisible (tree);
 
-    previewButton.setButtonText ("Ouvir ao clicar");
+    previewButton.setButtonText ("Ouvir ao clicar"_t);
     previewButton.setToggleState (true, juce::dontSendNotification);
     previewButton.onClick = [this] { if (! previewButton.getToggleState()) stopPreview(); };
     addAndMakeVisible (previewButton);
@@ -45,7 +46,7 @@ BrowserPanel::BrowserPanel (AppState& s) : state (s)
     previewVolume.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     previewVolume.setRange (0.0, 1.0);
     previewVolume.setValue (0.7);
-    previewVolume.setTooltip ("Volume da prévia"_u);
+    previewVolume.setTooltip ("Volume da prévia"_t);
     previewVolume.onValueChange = [this] { transport.setGain ((float) previewVolume.getValue()); };
     addAndMakeVisible (previewVolume);
 
@@ -82,20 +83,20 @@ void BrowserPanel::fillPlaces()
     };
 
     auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
-    add ("Sons do Imp", DrumKit::getDefaultDirectory());
-    add ("Loops do Imp", Patterns::getOrCreateLoopLibrary (DrumKit::getDefaultDirectory()));
-    add ("Música"_u, juce::File::getSpecialLocation (juce::File::userMusicDirectory));
+    add ("Sons do Imp"_t, DrumKit::getDefaultDirectory());
+    add ("Loops do Imp"_t, Patterns::getOrCreateLoopLibrary (DrumKit::getDefaultDirectory()));
+    add ("Música"_t, juce::File::getSpecialLocation (juce::File::userMusicDirectory));
     add ("Downloads", home.getChildFile ("Downloads"));
-    add ("Mesa", juce::File::getSpecialLocation (juce::File::userDesktopDirectory));
-    add ("Documentos", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory));
-    add ("Pasta pessoal", home);
+    add ("Mesa"_t, juce::File::getSpecialLocation (juce::File::userDesktopDirectory));
+    add ("Documentos"_t, juce::File::getSpecialLocation (juce::File::userDocumentsDirectory));
+    add ("Pasta pessoal"_t, home);
 
     auto saved = juce::File (lastFolderFile (state.edit().engine).loadFileAsString().trim());
     if (saved.isDirectory() && ! places.contains (saved))
         add (saved.getFileName(), saved);
 
     placeBox.addSeparator();
-    placeBox.addItem ("Escolher pasta...", 1000);
+    placeBox.addItem ("Escolher pasta..."_t, 1000);
 }
 
 void BrowserPanel::setFolder (const juce::File& folder)
@@ -117,7 +118,7 @@ void BrowserPanel::setFolder (const juce::File& folder)
 
 void BrowserPanel::chooseFolder()
 {
-    chooser = std::make_shared<juce::FileChooser> ("Escolher pasta de sons", contents.getDirectory());
+    chooser = std::make_shared<juce::FileChooser> ("Escolher pasta de sons"_t, contents.getDirectory());
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                           [this] (const juce::FileChooser& fc)
     {
@@ -190,7 +191,7 @@ void BrowserPanel::paint (juce::Graphics& g)
 
     g.setColour (Colours::textDim);
     g.setFont (juce::FontOptions (11.0f));
-    g.drawFittedText ("Arraste para uma faixa ou slot. Clique duplo adiciona à faixa selecionada."_u,
+    g.drawFittedText ("Arraste para uma faixa ou slot. Clique duplo adiciona à faixa selecionada."_t,
                       getLocalBounds().removeFromBottom (58).reduced (8, 2).removeFromBottom (30),
                       juce::Justification::topLeft, 2);
 }

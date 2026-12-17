@@ -3,6 +3,7 @@
 #include "model/Timeline.h"
 #include "model/InstrumentLibrary.h"
 #include <set>
+#include "model/Language.h"
 
 namespace imp::MusicXml
 {
@@ -544,16 +545,16 @@ std::optional<Imported> read (const juce::File& file, juce::String* error)
     }
 
     if (xml == nullptr)
-        return fail (juce::String::fromUTF8 ("Não deu para ler o arquivo."));
+        return fail ("Não deu para ler o arquivo."_t);
     if (xml->hasTagName ("score-timewise"))
-        return fail (juce::String::fromUTF8 ("Partituras \"timewise\" ainda não abrem. Exporte como MusicXML normal (partwise)."));
+        return fail ("Partituras \"timewise\" ainda não abrem. Exporte como MusicXML normal (partwise)."_t);
     auto result = parse (*xml);
     if (! result.has_value())
-        return fail (juce::String::fromUTF8 ("Isso não é uma partitura MusicXML."));
+        return fail ("Isso não é uma partitura MusicXML."_t);
     bool anyNotes = false;
     for (auto& p : result->parts) anyNotes = anyNotes || ! p.notes.empty();
     if (! anyNotes)
-        return fail (juce::String::fromUTF8 ("A partitura não tem notas."));
+        return fail ("A partitura não tem notas."_t);
     if (result->title.isEmpty())
         result->title = file.getFileNameWithoutExtension();
     return result;
@@ -677,7 +678,7 @@ juce::Array<te::AudioTrack*> importInto (Project& project, const juce::File& fil
         tracks.add (track);
     }
     if (tracks.isEmpty() && error != nullptr && error->isEmpty())
-        *error = juce::String::fromUTF8 ("Não deu para criar as faixas.");
+        *error = "Não deu para criar as faixas."_t;
     return tracks;
 }
 }

@@ -1,4 +1,5 @@
 #include "model/ConvolutionReverb.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -16,7 +17,7 @@ static constexpr int defaultRoom = 2;   // Sala
 //==============================================================================
 juce::StringArray ConvolutionReverbPlugin::getRoomNames()
 {
-    return { "Quarto", juce::String::fromUTF8 ("Estúdio"), "Sala", "Hall", "Igreja", "Placa" };
+    return { "Quarto"_t, "Estúdio"_t, "Sala"_t, "Hall", "Igreja"_t, "Placa"_t };
 }
 
 juce::AudioBuffer<float> ConvolutionReverbPlugin::makeRoom (int index, double rate)
@@ -123,11 +124,11 @@ ConvolutionReverbPlugin::ConvolutionReverbPlugin (te::PluginCreationInfo info) :
     widthValue.referTo (state, "width", um, 1.0f);
     mixValue.referTo (state, "mix", um, 0.3f);
 
-    predelayParam = addParam ("predelay", juce::String::fromUTF8 ("Pré-delay"), { 0.0f, 200.0f }, [] (float v) { return juce::String (juce::roundToInt (v)) + " ms"; }, parse);
-    lowCutParam = addParam ("lowCut", "Corte graves", { 20.0f, 1000.0f, 0.0f, 0.4f }, [] (float v) { return v <= 20.5f ? juce::String ("Desligado") : hz (v); }, parse);
-    highCutParam = addParam ("highCut", "Corte agudos", { 1000.0f, 20000.0f, 0.0f, 0.4f }, [] (float v) { return v >= 19900.0f ? juce::String ("Desligado") : hz (v); }, parse);
-    widthParam = addParam ("width", "Largura", { 0.0f, 2.0f }, percent, parse);
-    mixParam = addParam ("mix", "Mistura", { 0.0f, 1.0f }, percent, parse);
+    predelayParam = addParam ("predelay", "Pré-delay"_t, { 0.0f, 200.0f }, [] (float v) { return juce::String (juce::roundToInt (v)) + " ms"; }, parse);
+    lowCutParam = addParam ("lowCut", "Corte graves"_t, { 20.0f, 1000.0f, 0.0f, 0.4f }, [] (float v) { return v <= 20.5f ? "Desligado"_t : hz (v); }, parse);
+    highCutParam = addParam ("highCut", "Corte agudos"_t, { 1000.0f, 20000.0f, 0.0f, 0.4f }, [] (float v) { return v >= 19900.0f ? "Desligado"_t : hz (v); }, parse);
+    widthParam = addParam ("width", "Largura"_t, { 0.0f, 2.0f }, percent, parse);
+    mixParam = addParam ("mix", "Mistura"_t, { 0.0f, 1.0f }, percent, parse);
 
     predelayParam->attachToCurrentValue (predelayValue);
     lowCutParam->attachToCurrentValue (lowCutValue);

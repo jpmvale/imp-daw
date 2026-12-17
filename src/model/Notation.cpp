@@ -2,6 +2,7 @@
 #include "model/PitchDetect.h"
 #include "model/Project.h"
 #include "model/Timeline.h"
+#include "model/Language.h"
 
 namespace imp::Notation
 {
@@ -67,10 +68,10 @@ juce::String describeKey (KeySig k)
     alter = pc - naturalPc[step];
     if (alter > 6) alter -= 12;
     if (alter < -6) alter += 12;
-    juce::String name = u (steps[step]);
-    if (alter == 1)  name << " sustenido";
-    if (alter == -1) name << " bemol";
-    return name + (k.minor ? " menor" : " maior");
+    juce::String name = Language::translate (u (steps[step]));
+    if (alter == 1)  name << " sustenido"_t;
+    if (alter == -1) name << " bemol"_t;
+    return name + (k.minor ? " menor"_t : " maior"_t);
 }
 
 Spelling spell (int pitch, KeySig key)
@@ -116,21 +117,21 @@ DrumPlace drumPlace (int pitch)
     auto at = [] (int step, int octave) { return octave * 7 + step; };
     switch (pitch)
     {
-        case 35: case 36: return { at (3, 4), false, u ("Bumbo") };
-        case 38: case 40: return { at (0, 5), false, "Caixa" };
-        case 37:          return { at (0, 5), true,  "Aro" };
-        case 39:          return { at (1, 5), true,  "Palmas" };
-        case 42:          return { at (4, 5), true,  "Chimbal fechado" };
-        case 44:          return { at (1, 4), true,  "Chimbal no pedal" };
-        case 46:          return { at (4, 5), true,  "Chimbal aberto" };
-        case 49: case 57: case 52: case 55: return { at (5, 5), true, "Prato de ataque" };
-        case 51: case 59: case 53: return { at (3, 5), true, u ("Prato de condução") };
-        case 48: case 50: return { at (2, 5), false, "Tom agudo" };
-        case 45: case 47: return { at (1, 5), false, u ("Tom médio") };
-        case 41: case 43: return { at (5, 4), false, "Surdo" };
-        case 54:          return { at (2, 5), true,  "Pandeirola" };
+        case 35: case 36: return { at (3, 4), false, "Bumbo"_t };
+        case 38: case 40: return { at (0, 5), false, "Caixa"_t };
+        case 37:          return { at (0, 5), true,  "Aro"_t };
+        case 39:          return { at (1, 5), true,  "Palmas"_t };
+        case 42:          return { at (4, 5), true,  "Chimbal fechado"_t };
+        case 44:          return { at (1, 4), true,  "Chimbal no pedal"_t };
+        case 46:          return { at (4, 5), true,  "Chimbal aberto"_t };
+        case 49: case 57: case 52: case 55: return { at (5, 5), true, "Prato de ataque"_t };
+        case 51: case 59: case 53: return { at (3, 5), true, "Prato de condução"_t };
+        case 48: case 50: return { at (2, 5), false, "Tom agudo"_t };
+        case 45: case 47: return { at (1, 5), false, "Tom médio"_t };
+        case 41: case 43: return { at (5, 4), false, "Surdo"_t };
+        case 54:          return { at (2, 5), true,  "Pandeirola"_t };
         case 56:          return { at (2, 5), true,  "Cowbell" };
-        default:          return { at (6, 4), false, u ("Percussão") };
+        default:          return { at (6, 4), false, "Percussão"_t };
     }
 }
 

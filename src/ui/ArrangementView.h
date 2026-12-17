@@ -5,6 +5,7 @@
 #include "ui/EditWatcher.h"
 #include "ui/MidiLearnUI.h"
 #include "model/ClipOps.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -28,7 +29,7 @@ namespace imp
         juce::TextButton muteButton { "M" }, soloButton { "S" }, armButton { "R" }, autoButton { "A" };
         LearnableSlider volume;
         juce::ComboBox paramBox;
-        juce::TextButton clearAutoButton { "Limpar" };
+        juce::TextButton clearAutoButton { "Limpar"_t };
         juce::TextButton inputButton;     // audio tracks: which input records here, and monitoring
         void showInputMenu();
         juce::Array<te::AutomatableParameter*> paramList;
@@ -168,7 +169,7 @@ namespace imp
         TrackLanes lanes { *this };
         juce::OwnedArray<TrackHeader> headers;
         juce::ScrollBar hScroll { false }, vScroll { true };
-        juce::TextButton addTrackButton { "+ Faixa" };
+        juce::TextButton addTrackButton { "+ Faixa"_t };
         juce::Slider zoomSlider;
         double scrollBeats = 0.0;
         int scrollY = 0;

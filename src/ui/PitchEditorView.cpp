@@ -5,6 +5,7 @@
 #include "model/MidiEffects.h"
 #include "model/Project.h"
 #include "model/AudioClips.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -34,9 +35,9 @@ PitchEditorView::PitchEditorView (AppState& s) : state (s)
         l.setJustificationType (juce::Justification::centredRight);
         addAndMakeVisible (l);
     };
-    setupLabel (keyLabel, "Tom");
-    setupLabel (strengthLabel, juce::String::fromUTF8 ("Força"));
-    setupLabel (flattenLabel, "Achatar vibrato");
+    setupLabel (keyLabel, "Tom"_t);
+    setupLabel (strengthLabel, "Força"_t);
+    setupLabel (flattenLabel, "Achatar vibrato"_t);
     messageLabel.setColour (juce::Label::textColourId, Colours::textDim);
     messageLabel.setJustificationType (juce::Justification::centredLeft);
     addAndMakeVisible (messageLabel);
@@ -60,8 +61,8 @@ PitchEditorView::PitchEditorView (AppState& s) : state (s)
         addAndMakeVisible (*sl);
     }
     strengthSlider.setValue (100.0, juce::dontSendNotification);
-    strengthSlider.setTooltip (juce::String::fromUTF8 ("Quanto \"Corrigir na escala\" aproxima cada nota da nota certa"));
-    flattenSlider.setTooltip (juce::String::fromUTF8 ("Tira o vibrato e as oscilações das notas escolhidas (ou de todas)"));
+    strengthSlider.setTooltip ("Quanto \"Corrigir na escala\" aproxima cada nota da nota certa"_t);
+    flattenSlider.setTooltip ("Tira o vibrato e as oscilações das notas escolhidas (ou de todas)"_t);
     flattenSlider.onValueChange = [this]
     {
         for (int k : targetNotes())
@@ -70,7 +71,7 @@ PitchEditorView::PitchEditorView (AppState& s) : state (s)
     };
     flattenSlider.onDragEnd = [this] { commit(); };
 
-    correctButton.setTooltip (juce::String::fromUTF8 ("Leva as notas escolhidas (ou todas) para a nota mais perto da escala"));
+    correctButton.setTooltip ("Leva as notas escolhidas (ou todas) para a nota mais perto da escala"_t);
     correctButton.onClick = [this]
     {
         auto which = targetNotes();
@@ -78,7 +79,7 @@ PitchEditorView::PitchEditorView (AppState& s) : state (s)
                             (float) (strengthSlider.getValue() / 100.0), (float) (flattenSlider.getValue() / 100.0), &which);
         commit();
     };
-    resetButton.setTooltip (juce::String::fromUTF8 ("Desfaz as mudanças das notas escolhidas (ou de todas)"));
+    resetButton.setTooltip ("Desfaz as mudanças das notas escolhidas (ou de todas)"_t);
     resetButton.onClick = [this]
     {
         for (int k : targetNotes())
@@ -88,7 +89,7 @@ PitchEditorView::PitchEditorView (AppState& s) : state (s)
         }
         commit();
     };
-    revertButton.setTooltip (juce::String::fromUTF8 ("O clipe volta a tocar o arquivo original, sem nenhuma edição de afinação"));
+    revertButton.setTooltip ("O clipe volta a tocar o arquivo original, sem nenhuma edição de afinação"_t);
     revertButton.onClick = [this]
     {
         if (clip == nullptr) return;
@@ -100,7 +101,7 @@ PitchEditorView::PitchEditorView (AppState& s) : state (s)
         addAndMakeVisible (*b);
 
     // Clips that are stretched, looped, reversed or transposed: one click puts them back to plain audio
-    fixButton.setButtonText (juce::String::fromUTF8 ("Desligar e editar a afinação"));
+    fixButton.setButtonText ("Desligar e editar a afinação"_t);
     fixButton.onClick = [this]
     {
         if (clip == nullptr) return;
@@ -169,7 +170,7 @@ void PitchEditorView::startAnalysis()
         if (! PE::canEdit (*clip, &why))
             problem = why;
         else if (! PE::loadOriginal (*clip, buffer, sr))
-            problem = juce::String::fromUTF8 ("Não consegui ler o áudio deste clipe (o limite é de 20 minutos).");
+            problem = "Não consegui ler o áudio deste clipe (o limite é de 20 minutos)."_t;
         else
         {
             analysing = true;
@@ -209,8 +210,8 @@ void PitchEditorView::commit()
     if (clip == nullptr || analysis.isEmpty() || original.getNumSamples() == 0) return;
     state.edit().getUndoManager().beginNewTransaction();
     if (! PE::apply (*clip, original, analysis, notes, state.project.getAudioFolder()))
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, juce::String::fromUTF8 ("Afinação"),
-                                                juce::String::fromUTF8 ("Não consegui gravar o áudio afinado na pasta do projeto."));
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Afinação"_t,
+                                                "Não consegui gravar o áudio afinado na pasta do projeto."_t);
     updateControls();
     repaint();
 }
@@ -241,12 +242,12 @@ void PitchEditorView::updateControls()
     fixButton.setVisible (clip != nullptr && problem.isNotEmpty() && clip->getSourceFileReference().getFile().existsAsFile());
 
     juce::String text;
-    if (clip == nullptr)              text = juce::String::fromUTF8 ("Selecione um clipe de áudio com voz (ou outro instrumento que toca uma nota por vez).");
+    if (clip == nullptr)              text = "Selecione um clipe de áudio com voz (ou outro instrumento que toca uma nota por vez)."_t;
     else if (problem.isNotEmpty())    text = problem;
-    else if (analysing)               text = juce::String::fromUTF8 ("Analisando a voz...");
-    else if (notes.empty())           text = juce::String::fromUTF8 ("Não achei notas cantadas neste clipe.");
-    else                              text = clip->getName() + juce::String::fromUTF8 (": arraste uma nota para mudar a altura (Alt: sem ímã), "
-                                                                                       "duplo clique põe na nota certa, arraste no vazio para escolher várias, Ctrl+roda dá zoom");
+    else if (analysing)               text = "Analisando a voz..."_t;
+    else if (notes.empty())           text = "Não achei notas cantadas neste clipe."_t;
+    else                              text = clip->getName() + ": arraste uma nota para mudar a altura (Alt: sem ímã), "
+                                                                                       "duplo clique põe na nota certa, arraste no vazio para escolher várias, Ctrl+roda dá zoom"_t;
     messageLabel.setText (text, juce::dontSendNotification);
     messageLabel.setVisible (ready);   // otherwise the text is drawn in the middle
 }

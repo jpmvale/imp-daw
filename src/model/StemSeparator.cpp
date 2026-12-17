@@ -4,6 +4,7 @@
 #include "AudioClips.h"
 #include <atomic>
 #include <thread>
+#include "model/Language.h"
 
 namespace imp::StemSeparator
 {
@@ -52,10 +53,10 @@ juce::String stemName (int stem)
 {
     switch (stem)
     {
-        case drums:  return "Bateria";
-        case bass:   return "Baixo";
-        case other:  return "Outros";
-        case vocals: return "Voz";
+        case drums:  return "Bateria"_t;
+        case bass:   return "Baixo"_t;
+        case other:  return "Outros"_t;
+        case vocals: return "Voz"_t;
         default:     return "Stem " + juce::String (stem + 1);
     }
 }
@@ -82,7 +83,7 @@ bool downloadModel (const Progress& progress, juce::String* error)
     auto fail = [error] (const juce::String& why) { if (error != nullptr) *error = why; return false; };
     auto dest = modelFile();
     if (! dest.getParentDirectory().createDirectory())
-        return fail (juce::String::fromUTF8 ("Não deu para criar a pasta do modelo."));
+        return fail ("Não deu para criar a pasta do modelo."_t);
     auto part = dest.getSiblingFile (dest.getFileName() + ".baixando");
     part.deleteFile();
 
@@ -92,43 +93,43 @@ bool downloadModel (const Progress& progress, juce::String* error)
                                                     .withNumRedirectsToFollow (8)
                                                     .withStatusCode (&status));
     if (stream == nullptr || (status != 0 && status != 200))
-        return fail (juce::String::fromUTF8 ("Não deu para baixar o modelo (sem internet?)."));
+        return fail ("Não deu para baixar o modelo (sem internet?)."_t);
 
     const auto total = stream->getTotalLength();
     {
         std::unique_ptr<juce::FileOutputStream> out (part.createOutputStream());
         if (out == nullptr)
-            return fail (juce::String::fromUTF8 ("Não deu para gravar o modelo."));
+            return fail ("Não deu para gravar o modelo."_t);
         juce::HeapBlock<char> buffer (1 << 16);
         juce::int64 done = 0;
         for (;;)
         {
             const int n = stream->read (buffer, 1 << 16);
-            if (n < 0) return fail (juce::String::fromUTF8 ("A conexão caiu no meio do download."));
+            if (n < 0) return fail ("A conexão caiu no meio do download."_t);
             if (n == 0) break;
             if (! out->write (buffer, (size_t) n))
-                return fail (juce::String::fromUTF8 ("Não deu para gravar o modelo (disco cheio?)."));
+                return fail ("Não deu para gravar o modelo (disco cheio?)."_t);
             done += n;
             const float p = total > 0 ? (float) ((double) done / (double) total) : 0.0f;
             if (progress && ! progress (juce::jlimit (0.0f, 1.0f, p)))
             {
                 out.reset();
                 part.deleteFile();
-                return fail ("Download cancelado.");
+                return fail ("Download cancelado."_t);
             }
         }
         out->flush();
         if (total > 0 && done != total)
-            return fail (juce::String::fromUTF8 ("O download veio incompleto."));
+            return fail ("O download veio incompleto."_t);
     }
     if (! isModelInstalled (part))
     {
         part.deleteFile();
-        return fail (juce::String::fromUTF8 ("O arquivo baixado não é o modelo esperado."));
+        return fail ("O arquivo baixado não é o modelo esperado."_t);
     }
     dest.deleteFile();
     if (! part.moveFileTo (dest))
-        return fail (juce::String::fromUTF8 ("Não deu para guardar o modelo."));
+        return fail ("Não deu para guardar o modelo."_t);
     return true;
 }
 
@@ -177,13 +178,13 @@ std::vector<juce::AudioBuffer<float>> separateInPieces (const juce::AudioBuffer<
                     if (cancel.load()) throw Cancelled();
                 });
                 if ((int) out.size() < numStems || out[0].getNumSamples() != len)
-                    errors[(size_t) i] = juce::String::fromUTF8 ("O modelo devolveu um resultado inesperado.");
+                    errors[(size_t) i] = "O modelo devolveu um resultado inesperado."_t;
                 results[(size_t) i] = std::move (out);
                 done[(size_t) i] = 1.0f;
             }
             catch (Cancelled&) {}
             catch (std::exception& e) { errors[(size_t) i] = e.what(); cancel = true; }
-            catch (...) { errors[(size_t) i] = "erro desconhecido"; cancel = true; }
+            catch (...) { errors[(size_t) i] = "erro desconhecido"_t; cancel = true; }
         });
     }
 
@@ -202,7 +203,7 @@ std::vector<juce::AudioBuffer<float>> separateInPieces (const juce::AudioBuffer<
 
     for (auto& e : errors)
         if (e.isNotEmpty()) { if (error != nullptr) *error = e; return {}; }
-    if (cancel) { if (error != nullptr) *error = "Cancelado."; return {}; }
+    if (cancel) { if (error != nullptr) *error = "Cancelado."_t; return {}; }
 
     // Join: each piece fades out over the 2 s it shares with the next one, which fades in
     std::vector<juce::AudioBuffer<float>> stems;
@@ -237,7 +238,7 @@ bool Demucs::load (const juce::File& f, juce::String* error)
     std::string why;
     model = impdemucs::load (f.getFullPathName().toStdString(), why);
     if (model == nullptr && error != nullptr)
-        *error = juce::String::fromUTF8 ("Não deu para abrir o modelo de separação: ") + juce::String (why);
+        *error = "Não deu para abrir o modelo de separação: "_t + juce::String (why);
     return model != nullptr;
 }
 
@@ -268,7 +269,7 @@ std::vector<juce::AudioBuffer<float>> Demucs::separate (const juce::AudioBuffer<
 {
     if (! isLoaded())
     {
-        if (error != nullptr) *error = juce::String::fromUTF8 ("O modelo de separação não está carregado.");
+        if (error != nullptr) *error = "O modelo de separação não está carregado."_t;
         return {};
     }
     return separateInPieces (audio, threads > 0 ? threads : defaultThreads(), separator(), progress, error);
@@ -279,13 +280,13 @@ bool prepare (Project& project, te::WaveAudioClip& clip, Job& job, juce::String*
 {
     auto fail = [error] (const juce::String& why) { if (error != nullptr) *error = why; return false; };
     if (! clip.getSourceFileReference().getFile().existsAsFile())
-        return fail (juce::String::fromUTF8 ("O arquivo de áudio do clipe não foi encontrado."));
+        return fail ("O arquivo de áudio do clipe não foi encontrado."_t);
     job.name = clip.getName();
     job.start = clip.getPosition().getStart();
     if (! AudioToMidi::renderClip (clip, job.audio, job.sampleRate, false) || job.audio.getMagnitude (0, job.audio.getNumSamples()) < 1.0e-4f)
-        return fail (juce::String::fromUTF8 ("O clipe está em silêncio."));
+        return fail ("O clipe está em silêncio."_t);
     if (job.audio.getNumSamples() < (int) (0.5 * job.sampleRate))
-        return fail (juce::String::fromUTF8 ("O clipe é curto demais para separar (menos de meio segundo)."));
+        return fail ("O clipe é curto demais para separar (menos de meio segundo)."_t);
     job.folder = project.getAudioFolder().getChildFile (juce::File::createLegalFileName (clip.getName()) + " - stems").getNonexistentSibling (false);
     return true;
 }
@@ -305,7 +306,7 @@ bool run (Job& job, const Separate& separate, const Progress& progress, juce::St
     if (stems.empty())
         return false;
     if (! job.folder.createDirectory())
-        return fail (juce::String::fromUTF8 ("Não deu para criar a pasta dos stems."));
+        return fail ("Não deu para criar a pasta dos stems."_t);
 
     job.files.clear();
     job.stems.clear();
@@ -317,12 +318,12 @@ bool run (Job& job, const Separate& separate, const Progress& progress, juce::St
             continue;
         auto f = job.folder.getChildFile (stemName (s) + ".wav");
         if (! writeWav (f, b, modelRate))
-            return fail (juce::String::fromUTF8 ("Não deu para gravar os stems."));
+            return fail ("Não deu para gravar os stems."_t);
         job.files.add (f);
         job.stems.add (s);
     }
     if (job.files.isEmpty())
-        return fail (juce::String::fromUTF8 ("A separação não achou som em nenhum stem."));
+        return fail ("A separação não achou som em nenhum stem."_t);
     return true;
 }
 

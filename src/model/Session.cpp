@@ -1,5 +1,6 @@
 #include "model/Session.h"
 #include "model/Project.h"
+#include "model/Language.h"
 
 namespace imp::Session
 {
@@ -32,7 +33,7 @@ juce::String getSceneName (te::Edit& edit, int index)
         if (s->name.get().isNotEmpty())
             return s->name.get();
 
-    return "Cena " + juce::String (index + 1);
+    return "Cena "_t + juce::String (index + 1);
 }
 
 void setSceneName (te::Edit& edit, int index, const juce::String& name)
@@ -468,10 +469,10 @@ void backToArrangement (te::Edit& edit)
 const std::vector<QuantisationOption>& getQuantisationOptions()
 {
     static const std::vector<QuantisationOption> options {
-        { te::LaunchQType::none,       "Nenhuma" },
-        { te::LaunchQType::fourBars,   "4 compassos" },
-        { te::LaunchQType::twoBars,    "2 compassos" },
-        { te::LaunchQType::bar,        "1 compasso" },
+        { te::LaunchQType::none,       "Nenhuma"_t },
+        { te::LaunchQType::fourBars,   "4 compassos"_t },
+        { te::LaunchQType::twoBars,    "2 compassos"_t },
+        { te::LaunchQType::bar,        "1 compasso"_t },
         { te::LaunchQType::half,       "1/2" },
         { te::LaunchQType::quarter,    "1/4" },
         { te::LaunchQType::eighth,     "1/8" },
@@ -497,25 +498,24 @@ namespace imp::Session
 const std::vector<FollowChoice>& getFollowChoices()
 {
     using FA = te::FollowAction;
-    auto u = [] (const char* s) { return juce::String::fromUTF8 (s); };
     static const std::vector<FollowChoice> choices {
-        { FA::none,                      u ("Nenhuma (continua em loop)"),                  {} },
-        { FA::trackNext,                 u ("Próximo clipe (o de baixo)"),                  u ("Próximo") },
-        { FA::trackPrevious,             u ("Clipe anterior (o de cima)"),                  u ("Anterior") },
-        { FA::trackRoundRobin,           u ("Próximo, e do último volta ao primeiro"),      u ("Em ciclo") },
-        { FA::trackFirst,                u ("Primeiro clipe da faixa"),                     u ("Primeiro") },
-        { FA::trackLast,                 u ("Último clipe da faixa"),                       u ("Último") },
-        { FA::trackAny,                  u ("Qualquer clipe (sorteado)"),                   u ("Qualquer") },
-        { FA::trackOther,                u ("Outro clipe (sorteado, nunca o mesmo)"),       u ("Outro") },
-        { FA::globalPlayAgain,           u ("Tocar de novo do começo"),                     u ("De novo") },
-        { FA::globalStop,                u ("Parar"),                                       u ("Parar") },
-        { FA::globalReturnToArrangement, u ("Voltar a tocar o arranjo"),                    u ("Arranjo") },
-        { FA::currentGroupNext,          u ("Próximo do grupo"),                            u ("Próx. do grupo") },
-        { FA::currentGroupRoundRobin,    u ("Em ciclo dentro do grupo"),                    u ("Ciclo no grupo") },
-        { FA::currentGroupOther,         u ("Outro do grupo (sorteado)"),                   u ("Outro do grupo") },
-        { FA::nextGroupFirst,            u ("Primeiro do próximo grupo"),                   u ("Próximo grupo") },
-        { FA::previousGroupFirst,        u ("Primeiro do grupo anterior"),                  u ("Grupo anterior") },
-        { FA::otherGroupAny,             u ("Qualquer clipe de outro grupo"),               u ("Outro grupo") },
+        { FA::none,                      "Nenhuma (continua em loop)"_t,                  {} },
+        { FA::trackNext,                 "Próximo clipe (o de baixo)"_t,                  "Próximo"_t },
+        { FA::trackPrevious,             "Clipe anterior (o de cima)"_t,                  "Anterior"_t },
+        { FA::trackRoundRobin,           "Próximo, e do último volta ao primeiro"_t,      "Em ciclo"_t },
+        { FA::trackFirst,                "Primeiro clipe da faixa"_t,                     "Primeiro"_t },
+        { FA::trackLast,                 "Último clipe da faixa"_t,                       "Último"_t },
+        { FA::trackAny,                  "Qualquer clipe (sorteado)"_t,                   "Qualquer"_t },
+        { FA::trackOther,                "Outro clipe (sorteado, nunca o mesmo)"_t,       "Outro"_t },
+        { FA::globalPlayAgain,           "Tocar de novo do começo"_t,                     "De novo"_t },
+        { FA::globalStop,                "Parar"_t,                                       "Parar"_t },
+        { FA::globalReturnToArrangement, "Voltar a tocar o arranjo"_t,                    "Arranjo"_t },
+        { FA::currentGroupNext,          "Próximo do grupo"_t,                            "Próx. do grupo"_t },
+        { FA::currentGroupRoundRobin,    "Em ciclo dentro do grupo"_t,                    "Ciclo no grupo"_t },
+        { FA::currentGroupOther,         "Outro do grupo (sorteado)"_t,                   "Outro do grupo"_t },
+        { FA::nextGroupFirst,            "Primeiro do próximo grupo"_t,                   "Próximo grupo"_t },
+        { FA::previousGroupFirst,        "Primeiro do grupo anterior"_t,                  "Grupo anterior"_t },
+        { FA::otherGroupAny,             "Qualquer clipe de outro grupo"_t,               "Outro grupo"_t },
     };
     return choices;
 }

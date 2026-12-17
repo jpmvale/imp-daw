@@ -52,6 +52,7 @@
 #include "model/Modulation.h"
 #include "model/ProjectFiles.h"
 #include "model/PluginGuard.h"
+#include "model/Language.h"
 #include "model/MixEffects.h"
 #include "model/ModEffects.h"
 #include "model/ConvolutionReverb.h"
@@ -2993,6 +2994,159 @@ namespace
 
         file.getParentDirectory().deleteRecursively();
         wavFile.deleteFile();
+    }
+
+    /** The "..."_t texts in the Imp's sources, decoded (adjacent literals joined). */
+    juce::StringArray findTranslatableTexts (const juce::File& sourceFolder, juce::StringArray& where)
+    {
+        juce::StringArray texts;
+        for (auto& f : sourceFolder.findChildFiles (juce::File::findFiles, true, "*.cpp;*.h"))
+        {
+            if (f.getFileName() == "Language.h" || f.getFileName() == "Language.cpp")
+                continue;
+            juce::MemoryBlock block;
+            f.loadFileAsData (block);
+            const std::string src (static_cast<const char*> (block.getData()), block.getSize());
+            const size_t n = src.size();
+            auto isWord = [] (char c) { return std::isalnum ((unsigned char) c) || c == '_'; };
+            auto at = [&src, n] (size_t i, const char* text)
+            {
+                const auto len = std::strlen (text);
+                return i + len <= n && src.compare (i, len, text) == 0;
+            };
+            auto skipSpace = [&src, n, &at] (size_t i)
+            {
+                for (;;)
+                {
+                    while (i < n && std::isspace ((unsigned char) src[i])) ++i;
+                    if (at (i, "//")) { i = src.find ('\n', i); if (i == std::string::npos) return n; continue; }
+                    if (at (i, "/*")) { i = src.find ("*/", i); if (i == std::string::npos) return n; i += 2; continue; }
+                    return i;
+                }
+            };
+            size_t i = 0;
+            while (i < n)
+            {
+                const char c = src[i];
+                if (at (i, "//")) { i = src.find ('\n', i); if (i == std::string::npos) break; continue; }
+                if (at (i, "/*")) { i = src.find ("*/", i); if (i == std::string::npos) break; i += 2; continue; }
+                if (c == '\'') { ++i; while (i < n && src[i] != '\'') i += src[i] == '\\' ? 2 : 1; ++i; continue; }
+                if (c != '"') { ++i; continue; }   // L"..." and u8"..." are read too, never marked
+                std::string bytes;
+                for (;;)
+                {
+                    ++i;   // past the opening quote
+                    while (i < n && src[i] != '"')
+                    {
+                        if (src[i] == '\\' && i + 1 < n)
+                        {
+                            const char e = src[i + 1];
+                            if (e == 'x')
+                            {
+                                size_t j = i + 2; int v = 0, digits = 0;
+                                while (j < n && digits < 2 && std::isxdigit ((unsigned char) src[j]))
+                                    { v = v * 16 + (std::isdigit ((unsigned char) src[j]) ? src[j] - '0' : (std::tolower (src[j]) - 'a' + 10)); ++j; ++digits; }
+                                bytes += (char) v; i = j; continue;
+                            }
+                            bytes += e == 'n' ? '\n' : e == 't' ? '\t' : e == 'r' ? '\r' : e == '0' ? '\0' : e;
+                            i += 2; continue;
+                        }
+                        bytes += src[i++];
+                    }
+                    i = std::min (i + 1, n);   // past the closing quote
+                    if (at (i, "_t") && (i + 2 >= n || ! isWord (src[i + 2])))
+                    {
+                        texts.add (juce::String::fromUTF8 (bytes.data(), (int) bytes.size()));
+                        where.add (f.getFileName());
+                        i += 2;
+                        break;
+                    }
+                    const auto next = skipSpace (i);
+                    if (next < n && src[next] == '"' && ! (i < n && isWord (src[i]))) { i = next; continue; }
+                    break;
+                }
+            }
+        }
+        return texts;
+    }
+
+    void testLanguage (te::Engine&)
+    {
+        std::cout << "Idiomas (interface em ingles)" << std::endl;
+        namespace L = imp::Language;
+        check (L::getCurrent() == "pt" && L::isSource(), "os testes rodam em portugues");
+        check (L::getAvailable().contains ("pt") && L::getAvailable().contains ("en"), "portugues e ingles disponiveis");
+        check (L::getDisplayName ("en") == "English" && L::getDisplayName ("pt") == juce::String::fromUTF8 ("Português"), "nome de cada idioma");
+
+        const auto table = L::getTable ("en");
+        check (table.size() > 1000, "tabela inglesa com " + juce::String (table.size()) + " textos");
+
+        // Every marked text of the interface has its English
+        juce::StringArray where;
+        const auto texts = findTranslatableTexts (juce::File (IMP_SOURCE_DIR).getChildFile ("src"), where);
+        juce::StringArray missing;
+        for (int i = 0; i < texts.size(); ++i)
+            if (! table.containsKey (texts[i]) && missing.size() < 12)
+                missing.add (where[i] + ": \"" + texts[i].replace ("\n", "\\n") + "\"");
+        check (texts.size() > 1500 && missing.isEmpty(), "todos os " + juce::String (texts.size()) + " textos marcados tem ingles"
+               + (missing.isEmpty() ? juce::String() : ": faltam " + missing.joinIntoString (", ")));
+
+        // The names kept in Portuguese in the data (presets, beats, progressions) translate where shown
+        juce::StringArray dataNames (imp::SynthPresets::getNames());
+        dataNames.addArray (imp::Patterns::getDrumPatternNames());
+        for (auto& p : imp::Patterns::getProgressions())
+            dataNames.add (p.name);
+        juce::StringArray untranslated;
+        for (auto& name : dataNames)
+            if (! table.containsKey (name))
+                untranslated.add (name);
+        check (untranslated.isEmpty(), "nomes de presets, batidas e progressoes na tabela" + (untranslated.isEmpty() ? juce::String() : ": faltam " + untranslated.joinIntoString (", ")));
+
+        // A translation keeps the spaces at its ends and the % placeholders; no Portuguese left in it
+        juce::StringArray bad;
+        const juce::String portugueseLetters = juce::String::fromUTF8 ("ãõçÃÕÇ");
+        for (int i = 0; i < table.size(); ++i)
+        {
+            const auto key = table.getAllKeys()[i], value = table.getAllValues()[i];
+            const bool spacesOk = key.startsWithChar (' ') == value.startsWithChar (' ') && key.endsWithChar (' ') == value.endsWithChar (' ')
+                               && key.startsWithChar ('\n') == value.startsWithChar ('\n') && key.endsWithChar ('\n') == value.endsWithChar ('\n');
+            const bool percentOk = key.retainCharacters ("%").length() == value.retainCharacters ("%").length();
+            bool portuguese = false;
+            for (auto& word : juce::StringArray::fromTokens (value, " ,.:;()/\n", {}))
+                portuguese = portuguese || (word.containsAnyOf (portugueseLetters) && ! key.contains (word));
+            if ((! spacesOk || ! percentOk || portuguese || value.isEmpty()) && bad.size() < 10)
+                bad.add ("\"" + key + "\" = \"" + value + "\"");
+        }
+        check (bad.isEmpty(), "traducoes com espacos, % e sem portugues" + (bad.isEmpty() ? juce::String() : ": " + bad.joinIntoString (" | ")));
+
+        // Switching: literals, contexts, names from the data, model texts
+        L::setCurrent ("en");
+        check (L::getCurrent() == "en" && ! L::isSource(), "troca para ingles");
+        check ("Gravar"_t == "Record" && "Sem título"_t == "Untitled", "textos em ingles: " + "Gravar"_t + ", " + "Sem título"_t);
+        check ("arpejador@@Velocidade"_t == "Rate" && "afinador@@Velocidade"_t == "Speed" && "Velocidade"_t == "Velocity",
+               "a mesma palavra com contextos diferentes");
+        check (L::translate ("Pad escuro") == "Dark pad" && L::translateAll ({ "Baixo", "Lead" }).joinIntoString (",") == "Bass,Lead",
+               "nomes guardados em portugues aparecem em ingles");
+        check (imp::Export::getFormatName (imp::Export::Format::wav) == "WAV (24-bit, lossless)", "formato de exportacao em ingles");
+        check (imp::Notation::describeKey ({ -3, false }) == "E flat major" && imp::Notation::describeKey ({ 1, true }) == "E minor",
+               "tom em ingles: " + imp::Notation::describeKey ({ -3, false }));
+        check ("texto que nao esta na tabela"_t == "texto que nao esta na tabela", "texto sem traducao fica como esta");
+        L::setCurrent ("pt");
+        check ("Gravar"_t == "Gravar" && "arpejador@@Velocidade"_t == "Velocidade" && L::translate ("Pad escuro") == "Pad escuro"
+               && imp::Notation::describeKey ({ -3, false }) == juce::String::fromUTF8 ("Mi bemol maior"), "de volta ao portugues");
+
+        // The choice is saved for the next start; the system's language decides the first time
+        auto settings = juce::File::createTempFile (".xml");
+        L::setSettingsFile (settings);
+        L::setPreferred ("en");
+        check (L::getPreferred() == "en", "a escolha do idioma fica guardada");
+        L::setPreferred ("pt");
+        check (L::getPreferred() == "pt", "e volta para portugues");
+        settings.deleteFile();
+        const auto system = juce::SystemStats::getUserLanguage().toLowerCase().substring (0, 2);
+        check (L::getPreferred() == (system == "pt" ? "pt" : L::getAvailable().contains (system) ? system : juce::String ("en")),
+               "sem escolha: o idioma do sistema (" + system + ") ou ingles");
+        L::setSettingsFile ({});
     }
 
     void testReverseToggle (te::Engine& engine)
@@ -8053,6 +8207,8 @@ int main (int argc, char** argv)
             testBigProject (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "sandbox")
             testPluginSandbox (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "language")
+            testLanguage (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "reverse")
         {
             for (int round = 0; round < juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ROUNDS", "1").getIntValue(); ++round)
@@ -8085,6 +8241,7 @@ int main (int argc, char** argv)
             testCpuAndPowerSaving (engine);
             testBigProject (engine);
             testPluginSandbox (engine);
+            testLanguage (engine);
             testReverseToggle (engine);
         }
     }

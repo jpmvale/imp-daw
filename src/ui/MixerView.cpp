@@ -4,6 +4,7 @@
 #include "ui/CpuMenu.h"
 #include "model/LimiterPlugin.h"
 #include "model/ImpEffects.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -59,7 +60,7 @@ ChannelStrip::ChannelStrip (AppState& s, te::Track* t) : track (t), state (s)
 {
     fader.onPopupMenu = [this] { if (auto v = getVolume()) MidiLearnUI::showMenu (state.project.getMidiLearn(), *v->volParam, &fader); };
     pan.onPopupMenu = [this] { if (auto v = getVolume()) MidiLearnUI::showMenu (state.project.getMidiLearn(), *v->panParam, &pan); };
-    fader.setTooltip (juce::String::fromUTF8 ("Volume (duplo clique volta a 0 dB, botão direito: aprender MIDI)"));
+    fader.setTooltip ("Volume (duplo clique volta a 0 dB, botão direito: aprender MIDI)"_t);
     fader.setSliderStyle (juce::Slider::LinearVertical);
     fader.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     fader.setRange (-60.0, 6.0, 0.1);
@@ -76,7 +77,7 @@ ChannelStrip::ChannelStrip (AppState& s, te::Track* t) : track (t), state (s)
     pan.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     pan.setRange (-1.0, 1.0, 0.01);
     pan.setDoubleClickReturnValue (true, 0.0);
-    pan.setTooltip (juce::String::fromUTF8 ("Pan (duplo clique centraliza, botão direito: aprender MIDI)"));
+    pan.setTooltip ("Pan (duplo clique centraliza, botão direito: aprender MIDI)"_t);
     pan.onValueChange = [this] { if (auto v = getVolume()) v->setPan ((float) pan.getValue()); };
     addAndMakeVisible (pan);
 
@@ -101,7 +102,7 @@ ChannelStrip::ChannelStrip (AppState& s, te::Track* t) : track (t), state (s)
         // Master: the limiter keeps the song loud without clipping
         limiterButton.setClickingTogglesState (true);
         limiterButton.setColour (juce::TextButton::buttonOnColourId, Colours::accent);
-        limiterButton.setTooltip (juce::String::fromUTF8 ("Limiter no master: segura os picos em -0,3 dB para a música não distorcer"));
+        limiterButton.setTooltip ("Limiter no master: segura os picos em -0,3 dB para a música não distorcer"_t);
         limiterButton.onClick = [this]
         {
             state.edit().getUndoManager().beginNewTransaction();
@@ -137,7 +138,7 @@ void ChannelStrip::rebuildSends()
         juce::String name;
         for (auto r : state.project.getReturnTracks())
             if (state.project.getReturnBus (*r) == bus) name = r->getName();
-        s->setTooltip ("Envio para " + name + juce::String::fromUTF8 (" (duplo clique desliga)"));
+        s->setTooltip ("Envio para "_t + name + " (duplo clique desliga)"_t);
         s->onValueChange = [this, s, bus]
         {
             const double pos = s->getValue();
@@ -248,7 +249,7 @@ void ChannelStrip::paint (juce::Graphics& g)
         g.setColour (group->getColour().brighter (0.4f));
         g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
         auto n = Project::getGroupTracks (*group).size();
-        g.drawText ("grupo (" + juce::String (n) + (n == 1 ? " faixa)" : " faixas)"), getLocalBounds().withTrimmedTop (24).removeFromTop (14),
+        g.drawText ("grupo ("_t + juce::String (n) + (n == 1 ? " faixa)"_t : " faixas)"_t), getLocalBounds().withTrimmedTop (24).removeFromTop (14),
                     juce::Justification::centred);
     }
     else if (auto at2 = audioTrack())
@@ -368,19 +369,19 @@ void ChannelStrip::showGroupMenu()
     if (group == nullptr) return;
 
     juce::PopupMenu m;
-    m.addItem ("Renomear grupo", [this, group]
+    m.addItem ("Renomear grupo"_t, [this, group]
     {
-        auto w = std::make_shared<juce::AlertWindow> ("Renomear grupo", juce::String(), juce::MessageBoxIconType::NoIcon);
+        auto w = std::make_shared<juce::AlertWindow> ("Renomear grupo"_t, juce::String(), juce::MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", group->getName());
         w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-        w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->addButton ("Cancelar"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
         w->enterModalState (true, juce::ModalCallbackFunction::create ([w, group] (int r)
         {
             if (r == 1 && w->getTextEditorContents ("name").trim().isNotEmpty())
                 group->setName (w->getTextEditorContents ("name").trim());
         }));
     });
-    m.addItem ("Desfazer grupo (as faixas continuam)", [this, group]
+    m.addItem ("Desfazer grupo (as faixas continuam)"_t, [this, group]
     {
         state.clearSelection();
         state.edit().getUndoManager().beginNewTransaction();
@@ -396,8 +397,8 @@ MixerView::MixerView (AppState& s) : state (s)
     viewport.setScrollBarsShown (false, true);
     addAndMakeVisible (viewport);
 
-    addReturnButton.setButtonText ("+ Retorno");
-    addReturnButton.setTooltip ("Cria uma faixa de retorno (ex.: reverb compartilhado). Cada faixa ganha um knob de envio.");
+    addReturnButton.setButtonText ("+ Retorno"_t);
+    addReturnButton.setTooltip ("Cria uma faixa de retorno (ex.: reverb compartilhado). Cada faixa ganha um knob de envio."_t);
     addReturnButton.onClick = [this]
     {
         juce::PopupMenu m;
@@ -409,7 +410,7 @@ MixerView::MixerView (AppState& s) : state (s)
         m.addItem ("Reverb", [add] { add (imp::ImpReverbPlugin::xmlTypeName, "Reverb"); });
         m.addItem ("Delay", [add] { add (te::DelayPlugin::xmlTypeName, "Delay"); });
         m.addItem ("Chorus", [add] { add (te::ChorusPlugin::xmlTypeName, "Chorus"); });
-        m.addItem ("Sem efeito", [add] { add ({}, {}); });
+        m.addItem ("Sem efeito"_t, [add] { add ({}, {}); });
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (addReturnButton));
     };
     addAndMakeVisible (addReturnButton);

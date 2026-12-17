@@ -1,4 +1,5 @@
 #include "model/DrumKit.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -275,57 +276,57 @@ const juce::StringArray& DrumKit::getKitIds()
 
 juce::StringArray DrumKit::getKitNames()
 {
-    return { juce::String::fromUTF8 ("Eletrônico"), juce::String::fromUTF8 ("Acústico"), "808", "Lo-fi" };
+    return { "Eletrônico"_t, "Acústico"_t, "808", "Lo-fi" };
 }
 
 juce::Array<DrumKit::Sound> DrumKit::getOrCreate (const juce::File& directory, const juce::String& kit)
 {
-    struct Def { const char* name; const char* file; int note; std::function<juce::AudioBuffer<float>()> make; };
+    struct Def { juce::String name; const char* file; int note; std::function<juce::AudioBuffer<float>()> make; };
     std::vector<Def> defs;
 
     if (kit == "acustico")
         defs = {
-            { "Bumbo",          "kick.wav",       36, [] { return sineDrum (0.7, 55.0, 70.0, 25.0, 9.0, 0.6, 1.1); } },
-            { "Caixa",          "snare.wav",      38, [] { return acousticSnare(); } },
-            { "Palmas",         "clap.wav",       39, [] { return clap(); } },
-            { "Chimbal",        "hat_closed.wav", 42, [] { return metal (0.15, 38.0, 6500.0f, 1.9); } },
-            { "Chimbal aberto", "hat_open.wav",   46, [] { return metal (0.9, 4.5, 6000.0f, 1.9); } },
+            { "Bumbo"_t,          "kick.wav",       36, [] { return sineDrum (0.7, 55.0, 70.0, 25.0, 9.0, 0.6, 1.1); } },
+            { "Caixa"_t,          "snare.wav",      38, [] { return acousticSnare(); } },
+            { "Palmas"_t,         "clap.wav",       39, [] { return clap(); } },
+            { "Chimbal"_t,        "hat_closed.wav", 42, [] { return metal (0.15, 38.0, 6500.0f, 1.9); } },
+            { "Chimbal aberto"_t, "hat_open.wav",   46, [] { return metal (0.9, 4.5, 6000.0f, 1.9); } },
             { "Tom",            "tom.wav",        45, [] { return sineDrum (0.8, 110.0, 40.0, 10.0, 5.0, 0.3, 1.0); } },
-            { "Aro",            "rim.wav",        37, [] { return stick(); } },
-            { "Prato",          "crash.wav",      49, [] { return metal (3.0, 1.3, 4000.0f, 2.3); } },
+            { "Aro"_t,            "rim.wav",        37, [] { return stick(); } },
+            { "Prato"_t,          "crash.wav",      49, [] { return metal (3.0, 1.3, 4000.0f, 2.3); } },
         };
     else if (kit == "808")
         defs = {
-            { "Bumbo",          "kick.wav",       36, [] { return sineDrum (1.6, 48.0, 70.0, 22.0, 2.2, 0.0, 1.3); } },
-            { "Caixa",          "snare.wav",      38, [] { return snare808(); } },
-            { "Palmas",         "clap.wav",       39, [] { return clap808(); } },
-            { "Chimbal",        "hat_closed.wav", 42, [] { return metal (0.1, 55.0, 7000.0f); } },
-            { "Chimbal aberto", "hat_open.wav",   46, [] { return metal (0.6, 6.0, 7000.0f); } },
+            { "Bumbo"_t,          "kick.wav",       36, [] { return sineDrum (1.6, 48.0, 70.0, 22.0, 2.2, 0.0, 1.3); } },
+            { "Caixa"_t,          "snare.wav",      38, [] { return snare808(); } },
+            { "Palmas"_t,         "clap.wav",       39, [] { return clap808(); } },
+            { "Chimbal"_t,        "hat_closed.wav", 42, [] { return metal (0.1, 55.0, 7000.0f); } },
+            { "Chimbal aberto"_t, "hat_open.wav",   46, [] { return metal (0.6, 6.0, 7000.0f); } },
             { "Tom",            "tom.wav",        45, [] { return sineDrum (0.6, 120.0, 30.0, 8.0, 6.0, 0.0, 1.0); } },
-            { "Aro",            "rim.wav",        37, [] { return stick(); } },
-            { "Prato",          "crash.wav",      49, [] { return metal (1.8, 2.2, 5000.0f, 1.3); } },
+            { "Aro"_t,            "rim.wav",        37, [] { return stick(); } },
+            { "Prato"_t,          "crash.wav",      49, [] { return metal (1.8, 2.2, 5000.0f, 1.3); } },
         };
     else if (kit == "lofi")
         defs = {
-            { "Bumbo",          "kick.wav",       36, [] { return lofi (sineDrum (0.5, 50.0, 80.0, 28.0, 8.0, 0.4, 1.4)); } },
-            { "Caixa",          "snare.wav",      38, [] { return lofi (acousticSnare()); } },
-            { "Palmas",         "clap.wav",       39, [] { return lofi (clap()); } },
-            { "Chimbal",        "hat_closed.wav", 42, [] { return lofi (metal (0.12, 40.0, 5000.0f, 1.6)); } },
-            { "Chimbal aberto", "hat_open.wav",   46, [] { return lofi (metal (0.5, 7.0, 5000.0f, 1.6)); } },
+            { "Bumbo"_t,          "kick.wav",       36, [] { return lofi (sineDrum (0.5, 50.0, 80.0, 28.0, 8.0, 0.4, 1.4)); } },
+            { "Caixa"_t,          "snare.wav",      38, [] { return lofi (acousticSnare()); } },
+            { "Palmas"_t,         "clap.wav",       39, [] { return lofi (clap()); } },
+            { "Chimbal"_t,        "hat_closed.wav", 42, [] { return lofi (metal (0.12, 40.0, 5000.0f, 1.6)); } },
+            { "Chimbal aberto"_t, "hat_open.wav",   46, [] { return lofi (metal (0.5, 7.0, 5000.0f, 1.6)); } },
             { "Tom",            "tom.wav",        45, [] { return lofi (tom()); } },
-            { "Aro",            "rim.wav",        37, [] { return lofi (rim()); } },
-            { "Prato",          "crash.wav",      49, [] { return lofi (crash()); } },
+            { "Aro"_t,            "rim.wav",        37, [] { return lofi (rim()); } },
+            { "Prato"_t,          "crash.wav",      49, [] { return lofi (crash()); } },
         };
     else
         defs = {
-            { "Bumbo",          "kick.wav",       36, [] { return kick(); } },
-            { "Caixa",          "snare.wav",      38, [] { return snare(); } },
-            { "Palmas",         "clap.wav",       39, [] { return clap(); } },
-            { "Chimbal",        "hat_closed.wav", 42, [] { return hat (0.12, 45.0); } },
-            { "Chimbal aberto", "hat_open.wav",   46, [] { return hat (0.6, 7.0); } },
+            { "Bumbo"_t,          "kick.wav",       36, [] { return kick(); } },
+            { "Caixa"_t,          "snare.wav",      38, [] { return snare(); } },
+            { "Palmas"_t,         "clap.wav",       39, [] { return clap(); } },
+            { "Chimbal"_t,        "hat_closed.wav", 42, [] { return hat (0.12, 45.0); } },
+            { "Chimbal aberto"_t, "hat_open.wav",   46, [] { return hat (0.6, 7.0); } },
             { "Tom",            "tom.wav",        45, [] { return tom(); } },
-            { "Aro",            "rim.wav",        37, [] { return rim(); } },
-            { "Prato",          "crash.wav",      49, [] { return crash(); } },
+            { "Aro"_t,            "rim.wav",        37, [] { return rim(); } },
+            { "Prato"_t,          "crash.wav",      49, [] { return crash(); } },
         };
 
     // The electronic kit stays where earlier versions put it; the others get a folder each

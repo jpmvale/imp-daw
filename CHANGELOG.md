@@ -63,6 +63,11 @@
 - Botão direito no título do cartão: **Rodar isolado** liga e desliga por plugin, sem perder o ajuste nem a automação. Menu Plugins: escolher se plugins novos entram isolados (vem ligado), isolar ou trazer de volta todos os plugins do projeto e recarregar os que travaram.
 - Projetos antigos continuam abrindo com os plugins dentro do Imp, como eram; use o menu Plugins para isolá-los.
 
+### Idiomas
+- **O Imp em inglês**: menus, telas, efeitos, mensagens, presets e modelos de projeto. Na primeira vez o Imp abre na língua do sistema (português ou inglês); **Arquivo > Idioma / Language** troca, e a troca vale na próxima vez que o Imp abrir.
+- **Outras línguas**: as traduções ficam numa tabela de texto. Copie a tabela inglesa (resources/lang/en.txt) para a pasta "idiomas" dentro da pasta de dados do Imp (no Mac ~/Library/Imp, no Windows %APPDATA%\Imp, no Linux ~/.config/Imp) com o código da língua no nome (es.txt, fr.txt...), traduza o lado direito de cada linha e a língua aparece no menu.
+- Projetos feitos numa língua abrem na outra: nomes de presets, batidas e progressões ficam guardados do mesmo jeito e aparecem na língua escolhida.
+
 ### Web
 - No **Imp LITE** os sons do kit também tocam inteiros e os chimbais se cortam, como no app.
 

@@ -1,6 +1,7 @@
 #include "ui/WarpView.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -9,7 +10,7 @@ namespace W = AudioWarp;
 WarpView::WarpView (AppState& s) : state (s)
 {
     setRepaintsOnMouseActivity (false);
-    setTooltip ("Arraste um marcador para levar aquele momento do som a outro tempo; duplo clique cria ou tira um marcador; Alt solta da grade"_u);
+    setTooltip ("Arraste um marcador para levar aquele momento do som a outro tempo; duplo clique cria ou tira um marcador; Alt solta da grade"_t);
 }
 
 WarpView::~WarpView() = default;
@@ -133,7 +134,7 @@ void WarpView::paint (juce::Graphics& g)
         if (thumbnail->isGeneratingProxy())
         {
             g.setColour (Colours::textDim);
-            g.drawText ("Lendo o arquivo...", getLocalBounds(), juce::Justification::centred);
+            g.drawText ("Lendo o arquivo..."_t, getLocalBounds(), juce::Justification::centred);
         }
     }
 
@@ -156,14 +157,14 @@ void WarpView::paint (juce::Graphics& g)
     if (dragging > 0)
     {
         const double b = dragBeat;
-        g.drawText ("Tempo " + juce::String (b / 4.0 + 1.0, 2) + "  (" + juce::String (b, 2) + " tempos)",
+        g.drawText ("Tempo "_t + juce::String (b / 4.0 + 1.0, 2) + "  (" + juce::String (b, 2) + " tempos)"_t,
                     getLocalBounds().reduced (8, 18), juce::Justification::topRight);
     }
     else
     {
         g.setColour (Colours::textDim);
         if (getHeight() >= 90)
-            g.drawText ("Arraste um marcador para levar aquele momento do som a outro tempo; duplo clique cria ou tira um marcador; Alt solta da grade"_u,
+            g.drawText ("Arraste um marcador para levar aquele momento do som a outro tempo; duplo clique cria ou tira um marcador; Alt solta da grade"_t,
                         getLocalBounds().reduced (8, 4), juce::Justification::bottomLeft);
     }
 }
@@ -191,7 +192,7 @@ void WarpView::mouseDown (const juce::MouseEvent& e)
         if (m <= 0 || m >= (int) markers.size() - 1) return;
         juce::PopupMenu menu;
         juce::Component::SafePointer<WarpView> safe (this);
-        menu.addItem ("Tirar este marcador", [safe, m] { if (safe != nullptr) safe->removeMarker (m); });
+        menu.addItem ("Tirar este marcador"_t, [safe, m] { if (safe != nullptr) safe->removeMarker (m); });
         menu.showMenuAsync ({});
         return;
     }

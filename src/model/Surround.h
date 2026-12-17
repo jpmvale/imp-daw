@@ -22,7 +22,7 @@ namespace imp
         struct Speaker
         {
             const char* label;      // as studios call them: L, R, C, LFE, Ls, Rs, Lrs, Rrs, Ltf...
-            const char* name;       // Portuguese, for tooltips
+            juce::String name;      // for tooltips
             juce::AudioChannelSet::ChannelType type;
             float x, y, z;          // in the room (ADM cartesian): x -1 left..1 right, y -1 back..1 front, z 0 ears..1 ceiling
             float azimuth, elevation;   // degrees, azimuth positive to the left (ITU BS.2051)

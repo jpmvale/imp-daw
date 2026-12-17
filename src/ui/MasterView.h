@@ -4,6 +4,7 @@
 #include "ui/AppState.h"
 #include "model/Loudness.h"
 #include "model/Spectrum.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -38,7 +39,7 @@ namespace imp
 
         juce::Label titleLabel, targetLabel, resultLabel;
         juce::ComboBox targetBox;
-        juce::TextButton masterButton { "Masterizar" }, removeButton, resetButton;
+        juce::TextButton masterButton { "Masterizar"_t }, removeButton, resetButton;
         std::unique_ptr<SurroundMasterPanel> surroundPanel;   // speaker format and how you listen
 
         void timerCallback() override;

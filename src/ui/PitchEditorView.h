@@ -4,6 +4,7 @@
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
 #include "model/PitchEdit.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -59,8 +60,8 @@ namespace imp
         juce::Label titleLabel, messageLabel, keyLabel, flattenLabel, strengthLabel;
         juce::ComboBox keyBox, scaleBox;
         juce::Slider strengthSlider, flattenSlider;
-        juce::TextButton correctButton { "Corrigir na escala" }, resetButton { "Zerar notas" },
-                         revertButton { "Voltar ao original" }, fixButton;
+        juce::TextButton correctButton { "Corrigir na escala"_t }, resetButton { "Zerar notas"_t },
+                         revertButton { "Voltar ao original"_t }, fixButton;
 
         void changeListenerCallback (juce::ChangeBroadcaster*) override;
         void timerCallback() override;

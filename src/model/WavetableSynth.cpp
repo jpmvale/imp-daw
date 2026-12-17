@@ -1,4 +1,5 @@
 #include "model/WavetableSynth.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -92,7 +93,7 @@ std::shared_ptr<const Wavetable> Wavetable::fromFile (const juce::File& file, ju
     formats.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
     if (reader == nullptr || reader->lengthInSamples < 8)
-        return fail (juce::String::fromUTF8 ("Não deu para ler o arquivo de áudio."));
+        return fail ("Não deu para ler o arquivo de áudio."_t);
 
     const int length = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) size * 256);
     juce::AudioBuffer<float> audio ((int) reader->numChannels, length);
@@ -108,7 +109,7 @@ std::shared_ptr<const Wavetable> Wavetable::fromFile (const juce::File& file, ju
     else if (length <= 4096)
         cycles.push_back (mono);   // one cycle of any length
     else
-        return fail (juce::String::fromUTF8 ("O arquivo não parece uma wavetable: use quadros de 2048 amostras ou um único ciclo."));
+        return fail ("O arquivo não parece uma wavetable: use quadros de 2048 amostras ou um único ciclo."_t);
 
     // Keep at most maxFrames, evenly spread
     if ((int) cycles.size() > maxFrames)
@@ -120,26 +121,25 @@ std::shared_ptr<const Wavetable> Wavetable::fromFile (const juce::File& file, ju
     }
     auto t = fromCycles (file.getFileNameWithoutExtension(), cycles);
     if (t == nullptr)
-        return fail (juce::String::fromUTF8 ("O arquivo está vazio."));
+        return fail ("O arquivo está vazio."_t);
     return t;
 }
 
 //==============================================================================
 namespace Wavetables
 {
-static juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
 
 const std::vector<Info>& getBuiltIn()
 {
     static const std::vector<Info> list {
-        { "basico",      u8 ("Básico (seno, triângulo, serra, quadrada)") },
-        { "pulso",       "Pulso (largura de pulso)" },
-        { "orgao",       u8 ("Órgão (harmônicos somando)") },
-        { "vogais",      "Vogais (a, e, i, o, u)" },
-        { "sync",        "Sync (serra sincronizada)" },
-        { "fm",          u8 ("FM (modulação crescente)") },
-        { "digital",     "Digital (bits a menos)" },
-        { "ressonancia", u8 ("Ressonância (pico que varre)") },
+        { "basico",      "Básico (seno, triângulo, serra, quadrada)"_t },
+        { "pulso",       "Pulso (largura de pulso)"_t },
+        { "orgao",       "Órgão (harmônicos somando)"_t },
+        { "vogais",      "Vogais (a, e, i, o, u)"_t },
+        { "sync",        "Sync (serra sincronizada)"_t },
+        { "fm",          "FM (modulação crescente)"_t },
+        { "digital",     "Digital (bits a menos)"_t },
+        { "ressonancia", "Ressonância (pico que varre)"_t },
     };
     return list;
 }
@@ -346,21 +346,20 @@ WavetableSynth::WavetableSynth (te::PluginCreationInfo info) : ImpSynth (info)
                  juce::NormalisableRange<float> range; float def; std::function<juce::String (float)> text; };
     const juce::NormalisableRange<float> timeRange { 0.0f, 5000.0f, 0.0f, 0.3f };
     auto semis = [] (float v) { return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " st"; };
-    auto u8 = [] (const char* s) { return juce::String::fromUTF8 (s); };
 
     const Def defs[] = {
-        { posAValue,      posAParam,      "posA",      u8 ("Posição A"), { 0.0f, 1.0f }, 0.0f, percent },
-        { levelAValue,    levelAParam,    "levelA",    u8 ("Nível A"), { 0.0f, 1.0f }, 0.8f, percent },
-        { posBValue,      posBParam,      "posB",      u8 ("Posição B"), { 0.0f, 1.0f }, 0.0f, percent },
-        { levelBValue,    levelBParam,    "levelB",    u8 ("Nível B"), { 0.0f, 1.0f }, 0.0f, percent },
-        { semiBValue,     semiBParam,     "semiB",     "Tom B", { -24.0f, 24.0f, 1.0f }, 0.0f, semis },
-        { unisonValue,    unisonParam,    "unison",    u8 ("Uníssono"), { 1.0f, 7.0f, 1.0f }, 1.0f, [] (float v) { return juce::String (juce::roundToInt (v)) + "x"; } },
-        { detuneValue,    detuneParam,    "detune",    "Desafinar", { 0.0f, 1.0f }, 0.25f, percent },
-        { widthValue,     widthParam,     "width",     "Abertura", { 0.0f, 1.0f }, 0.6f, percent },
-        { cutoffValue,    cutoffParam,    "cutoff",    "Corte", { 20.0f, 20000.0f, 0.0f, 0.25f }, 20000.0f,
+        { posAValue,      posAParam,      "posA",      "Posição A"_t, { 0.0f, 1.0f }, 0.0f, percent },
+        { levelAValue,    levelAParam,    "levelA",    "Nível A"_t, { 0.0f, 1.0f }, 0.8f, percent },
+        { posBValue,      posBParam,      "posB",      "Posição B"_t, { 0.0f, 1.0f }, 0.0f, percent },
+        { levelBValue,    levelBParam,    "levelB",    "Nível B"_t, { 0.0f, 1.0f }, 0.0f, percent },
+        { semiBValue,     semiBParam,     "semiB",     "Tom B"_t, { -24.0f, 24.0f, 1.0f }, 0.0f, semis },
+        { unisonValue,    unisonParam,    "unison",    "Uníssono"_t, { 1.0f, 7.0f, 1.0f }, 1.0f, [] (float v) { return juce::String (juce::roundToInt (v)) + "x"; } },
+        { detuneValue,    detuneParam,    "detune",    "Desafinar"_t, { 0.0f, 1.0f }, 0.25f, percent },
+        { widthValue,     widthParam,     "width",     "Abertura"_t, { 0.0f, 1.0f }, 0.6f, percent },
+        { cutoffValue,    cutoffParam,    "cutoff",    "Corte"_t, { 20.0f, 20000.0f, 0.0f, 0.25f }, 20000.0f,
           [] (float v) { return v < 1000.0f ? juce::String (juce::roundToInt (v)) + " Hz" : juce::String (v / 1000.0f, 1) + " kHz"; } },
-        { resonanceValue, resonanceParam, "resonance", u8 ("Ressonância"), { 0.0f, 1.0f }, 0.1f, percent },
-        { envAmountValue, envAmountParam, "envAmount", "Env. filtro", { -1.0f, 1.0f }, 0.0f, percent },
+        { resonanceValue, resonanceParam, "resonance", "Ressonância"_t, { 0.0f, 1.0f }, 0.1f, percent },
+        { envAmountValue, envAmountParam, "envAmount", "Env. filtro"_t, { -1.0f, 1.0f }, 0.0f, percent },
         { glideValue,     glideParam,     "glide",     "Glide", { 0.0f, 1000.0f, 0.0f, 0.4f }, 0.0f, ms },
         { fAttackValue,   fAttackParam,   "fAttack",   "F. Attack", timeRange, 5.0f, ms },
         { fDecayValue,    fDecayParam,    "fDecay",    "F. Decay", timeRange, 400.0f, ms },
@@ -370,9 +369,9 @@ WavetableSynth::WavetableSynth (te::PluginCreationInfo info) : ImpSynth (info)
         { decayValue,     decayParam,     "decay",     "Decay", timeRange, 300.0f, ms },
         { sustainValue,   sustainParam,   "sustain",   "Sustain", { 0.0f, 1.0f }, 0.8f, percent },
         { releaseValue,   releaseParam,   "release",   "Release", timeRange, 250.0f, ms },
-        { lfoRateValue,   lfoRateParam,   "lfoRate",   "LFO vel.", { 0.05f, 20.0f, 0.0f, 0.35f }, 0.5f, [] (float v) { return juce::String (v, 2) + " Hz"; } },
-        { lfoAmountValue, lfoAmountParam, "lfoAmount", u8 ("LFO posição"), { 0.0f, 1.0f }, 0.0f, percent },
-        { gainValue,      gainParam,      "gain",      "Ganho", { -40.0f, 12.0f }, 0.0f, [] (float v) { return juce::String (v, 1) + " dB"; } },
+        { lfoRateValue,   lfoRateParam,   "lfoRate",   "LFO vel."_t, { 0.05f, 20.0f, 0.0f, 0.35f }, 0.5f, [] (float v) { return juce::String (v, 2) + " Hz"; } },
+        { lfoAmountValue, lfoAmountParam, "lfoAmount", "LFO posição"_t, { 0.0f, 1.0f }, 0.0f, percent },
+        { gainValue,      gainParam,      "gain",      "Ganho"_t, { -40.0f, 12.0f }, 0.0f, [] (float v) { return juce::String (v, 1) + " dB"; } },
 
     };
 
@@ -396,7 +395,7 @@ WavetableSynth::~WavetableSynth()
 
 juce::StringArray WavetableSynth::getFilterNames()
 {
-    return { "Passa-baixa", "Passa-banda", "Passa-alta" };
+    return { "Passa-baixa"_t, "Passa-banda"_t, "Passa-alta"_t };
 }
 
 void WavetableSynth::initialise (const te::PluginInitialisationInfo& info)
@@ -620,45 +619,45 @@ const std::vector<WavetableSynth::Preset>& WavetableSynth::getPresets()
 {
     using W = WavetableSynth;
     static const std::vector<Preset> presets {
-        { "Inicial", [] (W& w) { w.set ("posA", 0.66f); } },
+        { "Inicial"_t, [] (W& w) { w.set ("posA", 0.66f); } },
         { "Supersaw", [] (W& w)
           {
               w.set ("posA", 0.66f); w.set ("unison", 7); w.set ("detune", 0.45f); w.set ("width", 0.9f);
               w.set ("cutoff", 9000); w.set ("attack", 10); w.set ("release", 400); w.set ("gain", -3);
           } },
-        { "Pad vocal", [] (W& w)
+        { "Pad vocal"_t, [] (W& w)
           {
               w.tableA = "vogais"; w.set ("posA", 0.0f); w.set ("lfoAmount", 0.8f); w.set ("lfoRate", 0.12f);
               w.tableB = "basico"; w.set ("posB", 0.33f); w.set ("levelB", 0.35f); w.set ("semiB", 12);
               w.set ("unison", 3); w.set ("detune", 0.2f); w.set ("attack", 700); w.set ("release", 1800); w.set ("cutoff", 6000);
           } },
-        { "Baixo wobble", [] (W& w)
+        { "Baixo wobble"_t, [] (W& w)
           {
               w.voiceMode = 1; w.tableA = "ressonancia"; w.set ("posA", 0.35f); w.set ("lfoAmount", 0.7f); w.set ("lfoRate", 4.0f);
               w.tableB = "basico"; w.set ("posB", 0.0f); w.set ("levelB", 0.7f); w.set ("semiB", -12);
               w.set ("glide", 30); w.set ("release", 120); w.set ("cutoff", 5000);
           } },
-        { "Pluck digital", [] (W& w)
+        { "Pluck digital"_t, [] (W& w)
           {
               w.tableA = "digital"; w.set ("posA", 0.35f); w.set ("cutoff", 700); w.set ("resonance", 0.3f); w.set ("envAmount", 0.6f);
               w.set ("fDecay", 250); w.set ("fSustain", 0.0f); w.set ("decay", 450); w.set ("sustain", 0.0f); w.set ("release", 250);
               w.set ("unison", 2); w.set ("detune", 0.12f);
           } },
-        { "Lead sync", [] (W& w)
+        { "Lead sync"_t, [] (W& w)
           {
               w.voiceMode = 1; w.tableA = "sync"; w.set ("posA", 0.5f); w.set ("unison", 2); w.set ("detune", 0.15f);
               w.set ("glide", 45); w.set ("cutoff", 12000); w.set ("release", 150);
           } },
-        { "Sino FM", [] (W& w)
+        { "Sino FM"_t, [] (W& w)
           {
               w.tableA = "fm"; w.set ("posA", 0.5f); w.set ("attack", 1); w.set ("decay", 1600); w.set ("sustain", 0.0f); w.set ("release", 1400);
               w.tableB = "basico"; w.set ("posB", 0.0f); w.set ("levelB", 0.3f); w.set ("semiB", 12);
           } },
-        { "Órgão", [] (W& w)
+        { "Órgão"_t, [] (W& w)
           {
               w.tableA = "orgao"; w.set ("posA", 0.6f); w.set ("attack", 5); w.set ("sustain", 1.0f); w.set ("release", 80);
           } },
-        { "Pulso PWM", [] (W& w)
+        { "Pulso PWM"_t, [] (W& w)
           {
               w.tableA = "pulso"; w.set ("posA", 0.25f); w.set ("lfoAmount", 0.5f); w.set ("lfoRate", 0.8f);
               w.set ("unison", 2); w.set ("detune", 0.1f); w.set ("cutoff", 5000);
@@ -670,7 +669,7 @@ const std::vector<WavetableSynth::Preset>& WavetableSynth::getPresets()
 juce::StringArray WavetableSynth::getPresetNames()
 {
     juce::StringArray names;
-    for (auto& p : getPresets()) names.add (juce::String::fromUTF8 (p.name));
+    for (auto& p : getPresets()) names.add (p.name);
     return names;
 }
 

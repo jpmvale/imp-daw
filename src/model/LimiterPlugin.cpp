@@ -15,6 +15,7 @@
 #include "model/ConvolutionReverb.h"
 #include "model/Vocoder.h"
 #include "model/PluginSandbox.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -32,8 +33,8 @@ LimiterPlugin::LimiterPlugin (te::PluginCreationInfo info) : te::Plugin (info)
     auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
     auto parse = [] (const juce::String& s) { return s.getFloatValue(); };
 
-    gainParam = addParam ("gain", juce::String::fromUTF8 ("Ganho"), { 0.0f, 24.0f }, db, parse);
-    ceilingParam = addParam ("ceiling", "Teto", { -12.0f, 0.0f }, db, parse);
+    gainParam = addParam ("gain", "Ganho"_t, { 0.0f, 24.0f }, db, parse);
+    ceilingParam = addParam ("ceiling", "Teto"_t, { -12.0f, 0.0f }, db, parse);
     releaseParam = addParam ("release", "Release", { 10.0f, 1000.0f, 0.0f, 0.4f },
                              [] (float v) { return juce::String (juce::roundToInt (v)) + " ms"; }, parse);
 

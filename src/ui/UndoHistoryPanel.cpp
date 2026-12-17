@@ -1,12 +1,13 @@
 #include "ui/UndoHistoryPanel.h"
 #include "ui/Theme.h"
 #include "model/UndoHistory.h"
+#include "model/Language.h"
 
 namespace imp
 {
 UndoHistoryPanel::UndoHistoryPanel (Project& p) : project (p)
 {
-    title.setText (juce::String::fromUTF8 ("Clique num passo para voltar até ele"), juce::dontSendNotification);
+    title.setText ("Clique num passo para voltar até ele"_t, juce::dontSendNotification);
     title.setColour (juce::Label::textColourId, Colours::textDim);
     title.setFont (juce::FontOptions (13.0f));
     addAndMakeVisible (title);
@@ -72,7 +73,7 @@ void UndoHistoryPanel::paintListBoxItem (int row, juce::Graphics& g, int width, 
     g.setColour (Colours::textDim.withAlpha (ahead ? 0.5f : 0.9f));
     g.drawText (row == 0 ? juce::String() : juce::String (row), r.removeFromLeft (28), juce::Justification::centredLeft);
 
-    const auto text = row == 0 ? juce::String::fromUTF8 ("Início") : steps[row - 1];
+    const auto text = row == 0 ? "Início"_t : steps[row - 1];
     g.setFont (juce::FontOptions (14.0f, row == 0 ? juce::Font::italic : juce::Font::plain));
     g.setColour (ahead ? Colours::textDim.withAlpha (0.6f) : isCurrent ? Colours::text : Colours::text.withAlpha (0.85f));
     g.drawText (text, r, juce::Justification::centredLeft, true);
@@ -88,15 +89,15 @@ void UndoHistoryPanel::listBoxItemClicked (int row, const juce::MouseEvent&)
 
 juce::String UndoHistoryPanel::getTooltipForRow (int row)
 {
-    if (row == current + 1) return juce::String::fromUTF8 ("Você está aqui");
-    if (row == 0)           return juce::String::fromUTF8 ("Desfazer tudo o que está na lista");
-    return row > current + 1 ? juce::String::fromUTF8 ("Refazer até este passo")
-                             : juce::String::fromUTF8 ("Desfazer até este passo");
+    if (row == current + 1) return "Você está aqui"_t;
+    if (row == 0)           return "Desfazer tudo o que está na lista"_t;
+    return row > current + 1 ? "Refazer até este passo"_t
+                             : "Desfazer até este passo"_t;
 }
 
 //==============================================================================
 UndoHistoryWindow::UndoHistoryWindow (Project& p)
-    : DocumentWindow (juce::String::fromUTF8 ("Histórico de ações"), Colours::panel, DocumentWindow::closeButton, true)
+    : DocumentWindow ("Histórico de ações"_t, Colours::panel, DocumentWindow::closeButton, true)
 {
     auto content = std::make_unique<UndoHistoryPanel> (p);
     panel = content.get();

@@ -11,6 +11,7 @@
 #include "model/GranularSynth.h"
 #include "model/SamplerInstrument.h"
 #include "model/InstrumentLibrary.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -56,8 +57,8 @@ public:
         solo.setColour (juce::TextButton::buttonOnColourId, Colours::solo.darker (0.3f));
         mute.setToggleState (c.muted, juce::dontSendNotification);
         solo.setToggleState (c.soloed, juce::dontSendNotification);
-        mute.setTooltip ("Calar esta cadeia");
-        solo.setTooltip (juce::String::fromUTF8 ("Ouvir só esta cadeia"));
+        mute.setTooltip ("Calar esta cadeia"_t);
+        solo.setTooltip ("Ouvir só esta cadeia"_t);
         mute.onClick = [this]
         {
             owner.state.edit().getUndoManager().beginNewTransaction();
@@ -84,7 +85,7 @@ public:
         volume.setColour (juce::Slider::trackColourId, Colours::accent.withAlpha (0.35f));
         volume.onDragStart = [this] { owner.state.edit().getUndoManager().beginNewTransaction(); };
         volume.onValueChange = [this] { if (fader != nullptr) fader->volParam->setParameter ((float) volume.getValue(), juce::sendNotification); };
-        volume.setTooltip ("Volume da cadeia");
+        volume.setTooltip ("Volume da cadeia"_t);
         addAndMakeVisible (volume);
         update (c);
     }
@@ -103,7 +104,7 @@ public:
             juce::StringArray by;
             for (auto src : fader->volParam->getModifiers())
                 by.add (Modulation::describe (fader->edit, *src));
-            volume.setTooltip (modulated ? "Volume da cadeia, movido por " + by.joinIntoString (", ") : juce::String ("Volume da cadeia"));
+            volume.setTooltip (modulated ? "Volume da cadeia, movido por "_t + by.joinIntoString (", ") : "Volume da cadeia"_t);
         }
         volume.updateText();
     }
@@ -146,7 +147,7 @@ public:
         auto* o = &owner;
         const int i = index;
         te::RackType::Ptr type = owner.type;
-        ModulationUI::askForName ("Renomear cadeia", name.getText(), [o, i, type] (juce::String n)
+        ModulationUI::askForName ("Renomear cadeia"_t, name.getText(), [o, i, type] (juce::String n)
         {
             if (n.isNotEmpty())
             {
@@ -168,7 +169,7 @@ public:
 //==============================================================================
 RackPanel::RackPanel (AppState& s, te::RackInstance& r) : state (s), rack (&r), type (r.type)
 {
-    addChainButton.setTooltip (juce::String::fromUTF8 ("Nova cadeia em paralelo"));
+    addChainButton.setTooltip ("Nova cadeia em paralelo"_t);
     addChainButton.onClick = [this]
     {
         if (type == nullptr) return;
@@ -178,11 +179,11 @@ RackPanel::RackPanel (AppState& s, te::RackInstance& r) : state (s), rack (&r), 
     };
     addAndMakeVisible (addChainButton);
 
-    addPluginButton.setTooltip ("Adicionar um instrumento ou efeito a esta cadeia");
+    addPluginButton.setTooltip ("Adicionar um instrumento ou efeito a esta cadeia"_t);
     addPluginButton.onClick = [this] { showAddPluginMenu(); };
     addAndMakeVisible (addPluginButton);
 
-    emptyLabel.setText (juce::String::fromUTF8 ("Cadeia vazia: o som passa direto.\nUse \"+ Na cadeia\"."), juce::dontSendNotification);
+    emptyLabel.setText ("Cadeia vazia: o som passa direto.\nUse \"+ Na cadeia\"."_t, juce::dontSendNotification);
     emptyLabel.setColour (juce::Label::textColourId, Colours::textDim);
     emptyLabel.setFont (juce::FontOptions (11.5f));
     emptyLabel.setJustificationType (juce::Justification::centredLeft);
@@ -302,7 +303,7 @@ void RackPanel::paint (juce::Graphics& g)
     {
         g.setColour (Colours::textDim.withAlpha (0.8f));
         g.setFont (juce::FontOptions (10.0f));
-        g.drawFittedText (juce::String::fromUTF8 ("Botão direito num macro: escolher o que ele move."),
+        g.drawFittedText ("Botão direito num macro: escolher o que ele move."_t,
                           0, 16 + 2 * macroH + 4, 4 * macroW - 4, 28, juce::Justification::topLeft, 2);
     }
 }
@@ -341,12 +342,12 @@ void RackPanel::mouseDown (const juce::MouseEvent& e)
 {
     if (! e.mods.isPopupMenu() || type == nullptr) return;
     juce::PopupMenu m;
-    m.addItem ("Renomear rack", [this]
+    m.addItem ("Renomear rack"_t, [this]
     {
         te::RackType::Ptr t = type;
-        ModulationUI::askForName ("Renomear rack", t->rackName.get(), [t] (juce::String n) { if (n.isNotEmpty()) t->rackName = n; });
+        ModulationUI::askForName ("Renomear rack"_t, t->rackName.get(), [t] (juce::String n) { if (n.isNotEmpty()) t->rackName = n; });
     });
-    m.addItem ("Nova cadeia", [this] { addChainButton.triggerClick(); });
+    m.addItem ("Nova cadeia"_t, [this] { addChainButton.triggerClick(); });
     m.showMenuAsync ({});
 }
 
@@ -360,28 +361,28 @@ void RackPanel::showChainMenu (int chain)
 
     juce::PopupMenu m;
     m.addSectionHeader (chains[chain].name);
-    m.addItem ("Renomear", [this, chain] { if (juce::isPositiveAndBelow (chain, rows.size())) rows[chain]->rename(); });
+    m.addItem ("Renomear"_t, [this, chain] { if (juce::isPositiveAndBelow (chain, rows.size())) rows[chain]->rename(); });
 
     if (Racks::getKind (*type) == Racks::Kind::instrument)
     {
         juce::PopupMenu ranges;
         auto setRange = [t, um, chain] (int lo, int hi) { um->beginNewTransaction(); Racks::setKeyRange (*t, chain, lo, hi); };
-        ranges.addItem ("Teclado todo", [setRange] { setRange (0, 127); });
-        ranges.addItem (juce::String::fromUTF8 ("Mão esquerda (abaixo do C4)"), [setRange] { setRange (0, 59); });
-        ranges.addItem (juce::String::fromUTF8 ("Mão direita (C4 para cima)"), [setRange] { setRange (60, 127); });
-        ranges.addItem (juce::String::fromUTF8 ("Só graves (até B2)"), [setRange] { setRange (0, 47); });
-        ranges.addItem (juce::String::fromUTF8 ("Só agudos (C5 para cima)"), [setRange] { setRange (72, 127); });
+        ranges.addItem ("Teclado todo"_t, [setRange] { setRange (0, 127); });
+        ranges.addItem ("Mão esquerda (abaixo do C4)"_t, [setRange] { setRange (0, 59); });
+        ranges.addItem ("Mão direita (C4 para cima)"_t, [setRange] { setRange (60, 127); });
+        ranges.addItem ("Só graves (até B2)"_t, [setRange] { setRange (0, 47); });
+        ranges.addItem ("Só agudos (C5 para cima)"_t, [setRange] { setRange (72, 127); });
         ranges.addSeparator();
-        ranges.addItem (juce::String::fromUTF8 ("Ajustar nos knobs (Faixa de notas)…"), [this, setRange, chain]
+        ranges.addItem ("Ajustar nos knobs (Faixa de notas)…"_t, [this, setRange, chain]
         {
             setRange (0, 127);
             select (chain);
         });
-        m.addSubMenu ("Faixa de notas", ranges);
+        m.addSubMenu ("Faixa de notas"_t, ranges);
     }
 
     m.addSeparator();
-    m.addItem ("Apagar cadeia", chains.size() > 1, false, [this, t, um, chain]
+    m.addItem ("Apagar cadeia"_t, chains.size() > 1, false, [this, t, um, chain]
     {
         um->beginNewTransaction();
         Racks::removeChain (*t, chain);
@@ -406,13 +407,13 @@ void RackPanel::showAddPluginMenu()
     addEffectsMenu (m, [add] (const juce::String& type) { add (type); });
 
     juce::PopupMenu instruments;
-    instruments.addItem ("Sintetizador 4OSC", [add] { add (te::FourOscPlugin::xmlTypeName); });
+    instruments.addItem ("Sintetizador 4OSC"_t, [add] { add (te::FourOscPlugin::xmlTypeName); });
     instruments.addItem ("Wavetable", [add]
     {
         if (auto w = dynamic_cast<WavetableSynth*> (add (WavetableSynth::xmlTypeName))) w->applyPreset (1);
     });
     instruments.addItem ("Granular", [add] { add (GranularSynth::xmlTypeName); });
-    instruments.addItem ("Sampler (um som no teclado)", [add] { add (SamplerInstrument::xmlTypeName); });
+    instruments.addItem ("Sampler (um som no teclado)"_t, [add] { add (SamplerInstrument::xmlTypeName); });
     for (auto& category : InstrumentLibrary::getCategories())
     {
         juce::PopupMenu sub;
@@ -426,13 +427,13 @@ void RackPanel::showAddPluginMenu()
     }
 
     juce::PopupMenu midiFx;
-    midiFx.addItem (juce::String::fromUTF8 ("Faixa de notas (divisão de teclado, camadas de velocity)"), [add] { add (NoteRangePlugin::xmlTypeName); });
-    midiFx.addItem ("Arpejador", [add] { add (ArpeggiatorPlugin::xmlTypeName); });
-    midiFx.addItem ("Acordes", [add] { add (ChordPlugin::xmlTypeName); });
+    midiFx.addItem ("Faixa de notas (divisão de teclado, camadas de velocity)"_t, [add] { add (NoteRangePlugin::xmlTypeName); });
+    midiFx.addItem ("Arpejador"_t, [add] { add (ArpeggiatorPlugin::xmlTypeName); });
+    midiFx.addItem ("Acordes"_t, [add] { add (ChordPlugin::xmlTypeName); });
 
     m.addSeparator();
-    m.addSubMenu ("Instrumentos", instruments);
-    m.addSubMenu ("Efeitos MIDI", midiFx);
+    m.addSubMenu ("Instrumentos"_t, instruments);
+    m.addSubMenu ("Efeitos MIDI"_t, midiFx);
 
     auto& known = edit.engine.getPluginManager().knownPluginList;
     juce::PopupMenu external;
@@ -445,8 +446,8 @@ void RackPanel::showAddPluginMenu()
                     p->showWindowExplicitly();
         });
     if (external.getNumItems() == 0)
-        external.addItem ("Nenhum plugin encontrado. Use o menu Plugins > Procurar plugins.", false, false, nullptr);
-    m.addSubMenu ("Plugins VST3/AU", external);
+        external.addItem ("Nenhum plugin encontrado. Use o menu Plugins > Procurar plugins."_t, false, false, nullptr);
+    m.addSubMenu ("Plugins VST3/AU"_t, external);
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (addPluginButton));
 }

@@ -9,6 +9,7 @@
 #include "model/PitchDetect.h"
 #include "ui/Theme.h"
 #include "ui/Strings.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -204,7 +205,7 @@ void NoteGrid::paint (juce::Graphics& g)
     {
         g.setColour (Colours::textDim);
         g.setFont (juce::FontOptions (10.0f));
-        g.drawText ("Velocidade", lane.reduced (4, 2).toNearestInt(), juce::Justification::topLeft);
+        g.drawText ("Velocidade"_t, lane.reduced (4, 2).toNearestInt(), juce::Justification::topLeft);
     }
 
     if (lassoActive)
@@ -269,7 +270,7 @@ void NoteGrid::paintEnvelopeLane (juce::Graphics& g, te::MidiClip& clip, juce::R
     if (hoverValue >= 0)
         label << "  " << param->valueToString (param->valueRange.convertFrom0to1 (hoverValue / 1000.0f));
     else if (! has)
-        label << juce::String::fromUTF8 ("  (desenhe com o mouse; botão direito apaga)");
+        label << "  (desenhe com o mouse; botão direito apaga)"_t;
     g.setColour (Colours::textDim);
     g.setFont (juce::FontOptions (10.0f));
     g.drawText (label, lane.reduced (4, 2).toNearestInt(), juce::Justification::topLeft);
@@ -321,7 +322,7 @@ void NoteGrid::paintControllerLane (juce::Graphics& g, te::MidiClip& clip, juce:
     if (hoverValue >= 0)
         label << "  " << MidiEdit::describeValue (type, hoverValue);
     else if (events.isEmpty())
-        label << juce::String::fromUTF8 ("  (desenhe com o mouse; botão direito apaga)");
+        label << "  (desenhe com o mouse; botão direito apaga)"_t;
     g.setColour (Colours::textDim);
     g.setFont (juce::FontOptions (10.0f));
     g.drawText (label, lane.reduced (4, 2).toNearestInt(), juce::Justification::topLeft);
@@ -421,12 +422,12 @@ void NoteGrid::paintExpressionLane (juce::Graphics& g, te::MidiClip& clip, juce:
     juce::String label = NoteExpression::getName (type);
     if (hoverValue >= 0)
         label << "  " << (type == NoteExpression::Type::pitch
-                            ? juce::String (laneYToExpression ((float) hoverValue), 1) + " semitons"
+                            ? juce::String (laneYToExpression ((float) hoverValue), 1) + " semitons"_t
                             : juce::String (juce::roundToInt (laneYToExpression ((float) hoverValue) * 100.0f)) + "%");
     else if (! clip.getMPEMode())
-        label << juce::String::fromUTF8 ("  (desenhe sobre uma nota: o MPE do clipe liga sozinho)");
+        label << "  (desenhe sobre uma nota: o MPE do clipe liga sozinho)"_t;
     else
-        label << juce::String::fromUTF8 ("  (desenhe sobre a nota escolhida; botão direito apaga)");
+        label << "  (desenhe sobre a nota escolhida; botão direito apaga)"_t;
     g.setColour (Colours::textDim);
     g.setFont (juce::FontOptions (10.0f));
     g.drawText (label, lane.reduced (4, 2).toNearestInt(), juce::Justification::topLeft);
@@ -999,12 +1000,12 @@ PianoRoll::PianoRoll (AppState& s) : state (s)
     hScroll.setAutoHide (false);
     vScroll.setAutoHide (false);
 
-    gridBox.addItem ("Grade 1/4", 1);
-    gridBox.addItem ("Grade 1/8", 2);
-    gridBox.addItem ("Grade 1/16", 3);
-    gridBox.addItem ("Grade 1/32", 4);
-    gridBox.addItem ("Grade 1/8 tercina", 5);
-    gridBox.addItem ("Grade 1/16 tercina", 6);
+    gridBox.addItem ("Grade 1/4"_t, 1);
+    gridBox.addItem ("Grade 1/8"_t, 2);
+    gridBox.addItem ("Grade 1/16"_t, 3);
+    gridBox.addItem ("Grade 1/32"_t, 4);
+    gridBox.addItem ("Grade 1/8 tercina"_t, 5);
+    gridBox.addItem ("Grade 1/16 tercina"_t, 6);
     gridBox.setSelectedId (3, juce::dontSendNotification);
     gridBox.onChange = [this]
     {
@@ -1016,12 +1017,12 @@ PianoRoll::PianoRoll (AppState& s) : state (s)
     };
     addAndMakeVisible (gridBox);
 
-    quantiseButton.setTooltip ("Alinha as notas à grade, com força e swing"_u);
+    quantiseButton.setTooltip ("Alinha as notas à grade, com força e swing"_t);
     quantiseButton.onClick = [this] { showQuantiseMenu(); };
 
     refreshLaneBox();
     laneBox.setSelectedId (1, juce::dontSendNotification);
-    laneBox.setTooltip ("O que a faixa de baixo do piano roll edita: velocidade das notas, pitch bend, um controle MIDI (CC), a expressão de cada nota (MPE) ou um envelope do clipe (volume, pan, qualquer botão dos efeitos)"_u);
+    laneBox.setTooltip ("O que a faixa de baixo do piano roll edita: velocidade das notas, pitch bend, um controle MIDI (CC), a expressão de cada nota (MPE) ou um envelope do clipe (volume, pan, qualquer botão dos efeitos)"_t);
     laneBox.beforePopup = [this] { refreshLaneBox(); };
     laneBox.onChange = [this]
     {
@@ -1037,37 +1038,37 @@ PianoRoll::PianoRoll (AppState& s) : state (s)
     addAndMakeVisible (laneBox);
     addAndMakeVisible (quantiseButton);
 
-    lengthButton.setTooltip ("Tamanho do clipe em compassos");
+    lengthButton.setTooltip ("Tamanho do clipe em compassos"_t);
     lengthButton.onClick = [this] { showLengthMenu(); };
     addAndMakeVisible (lengthButton);
-    chordsButton.setTooltip (juce::String::fromUTF8 ("Progressões de acordes prontas: escolha o estilo e o tom (substitui as notas do clipe)"));
+    chordsButton.setTooltip ("Progressões de acordes prontas: escolha o estilo e o tom (substitui as notas do clipe)"_t);
     chordsButton.onClick = [this] { showChordsMenu(); };
     addAndMakeVisible (chordsButton);
 
-    scaleButton.setTooltip ("Escala da música: as notas fora dela ficam escuras, notas novas e arrastadas caem nela e as setas andam pelos graus. Também descobre o tom pelas notas"_u);
+    scaleButton.setTooltip ("Escala da música: as notas fora dela ficam escuras, notas novas e arrastadas caem nela e as setas andam pelos graus. Também descobre o tom pelas notas"_t);
     scaleButton.onClick = [this] { showScaleMenu(); };
     addAndMakeVisible (scaleButton);
-    ghostButton.setTooltip ("Mostra apagadas as notas das outras faixas que tocam junto com este clipe"_u);
+    ghostButton.setTooltip ("Mostra apagadas as notas das outras faixas que tocam junto com este clipe"_t);
     ghostButton.onClick = [this] { showGhostMenu(); };
     addAndMakeVisible (ghostButton);
-    mpeButton.setTooltip ("MPE: cada nota com o próprio pitch, pressão e timbre (teclados como Seaboard, LinnStrument e Osmose). Desenhe na faixa de baixo"_u);
+    mpeButton.setTooltip ("MPE: cada nota com o próprio pitch, pressão e timbre (teclados como Seaboard, LinnStrument e Osmose). Desenhe na faixa de baixo"_t);
     mpeButton.onClick = [this] { showMPEMenu(); };
     addAndMakeVisible (mpeButton);
-    grooveButton.setTooltip ("Groove: o balanço com que o clipe toca (swing, boom bap, lo-fi...), sem mexer nas notas. Uma intensidade para a música toda"_u);
+    grooveButton.setTooltip ("Groove: o balanço com que o clipe toca (swing, boom bap, lo-fi...), sem mexer nas notas. Uma intensidade para a música toda"_t);
     grooveButton.onClick = [this]
     {
         if (auto c = getClip())
             showGrooveMenu (*c, grooveButton, [this] { updateToolbar(); grid.repaint(); });
     };
     addAndMakeVisible (grooveButton);
-    toolsButton.setTooltip ("Humanizar, velocity aleatória, strum, flam, arpejar, inverter, ritmos euclidianos e melodias geradas na escala. Vale para as notas selecionadas (ou todas)"_u);
+    toolsButton.setTooltip ("Humanizar, velocity aleatória, strum, flam, arpejar, inverter, ritmos euclidianos e melodias geradas na escala. Vale para as notas selecionadas (ou todas)"_t);
     toolsButton.onClick = [this] { showToolsMenu(); };
     addAndMakeVisible (toolsButton);
 
     clipLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     addAndMakeVisible (clipLabel);
 
-    emptyLabel.setText ("Clique duas vezes numa faixa de instrumento para criar um clipe MIDI, ou dois cliques num clipe para editá-lo aqui."_u, juce::dontSendNotification);
+    emptyLabel.setText ("Clique duas vezes numa faixa de instrumento para criar um clipe MIDI, ou dois cliques num clipe para editá-lo aqui."_t, juce::dontSendNotification);
     emptyLabel.setJustificationType (juce::Justification::centred);
     emptyLabel.setColour (juce::Label::textColourId, Colours::textDim);
     addChildComponent (emptyLabel);
@@ -1129,7 +1130,7 @@ void PianoRoll::refreshLaneBox()
     {
         auto targets = ClipEnvelopes::getTargets (*c);
         if (! targets.isEmpty())
-            laneBox.addSectionHeading ("Envelope do clipe"_u);
+            laneBox.addSectionHeading ("Envelope do clipe"_t);
         for (int i = 0; i < targets.size(); ++i)
         {
             envelopeTargets.add (ClipEnvelopes::Target::of (*targets[i]));
@@ -1301,17 +1302,17 @@ void PianoRoll::showQuantiseMenu()
     };
 
     juce::PopupMenu m;
-    m.addSectionHeader ("Na grade atual (" + gridBox.getText().fromFirstOccurrenceOf ("Grade ", false, false) + ")");
-    m.addItem ("Quantizar 100%", [apply] { apply (1.0, 0.5); });
-    m.addItem ("Quantizar 50% (mantém um pouco do jeito tocado)"_u, [apply] { apply (0.5, 0.5); });
+    m.addSectionHeader ("Na grade atual ("_t + gridBox.getText().fromFirstOccurrenceOf ("Grade "_t, false, false) + ")");
+    m.addItem ("Quantizar 100%"_t, [apply] { apply (1.0, 0.5); });
+    m.addItem ("Quantizar 50% (mantém um pouco do jeito tocado)"_t, [apply] { apply (0.5, 0.5); });
     juce::PopupMenu swing;
     for (int pct : { 54, 58, 62, 66, 71 })
-        swing.addItem (juce::String (pct) + "%" + (pct == 66 ? juce::String::fromUTF8 (" (tercina)") : juce::String())
-                         + (pct == 54 ? " (leve)" : ""),
+        swing.addItem (juce::String (pct) + "%" + (pct == 66 ? " (tercina)"_t : juce::String())
+                         + (pct == 54 ? " (leve)"_t : ""),
                        [apply, pct] { apply (1.0, pct / 100.0); });
-    m.addSubMenu ("Com swing", swing);
+    m.addSubMenu ("Com swing"_t, swing);
     m.addSeparator();
-    m.addItem (juce::String::fromUTF8 ("Swing empurra cada segunda nota da grade para trás, como no MPC"), false, false, nullptr);
+    m.addItem ("Swing empurra cada segunda nota da grade para trás, como no MPC"_t, false, false, nullptr);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (quantiseButton));
 }
 
@@ -1319,7 +1320,7 @@ void PianoRoll::showLengthMenu()
 {
     juce::PopupMenu m;
     for (int bars : { 1, 2, 4, 8, 16 })
-        m.addItem (juce::String (bars) + (bars == 1 ? " compasso" : " compassos"), [this, bars]
+        m.addItem (juce::String (bars) + (bars == 1 ? " compasso"_t : " compassos"_t), [this, bars]
         {
             if (auto c = getClip())
             {
@@ -1389,7 +1390,7 @@ void PianoRoll::setFold (bool fold)
 
 void PianoRoll::updateToolbar()
 {
-    scaleButton.setButtonText (scale.isOn() ? Scales::describe (scale) : juce::String ("Escala"));
+    scaleButton.setButtonText (scale.isOn() ? Scales::describe (scale) : "Escala"_t);
     scaleButton.setColour (juce::TextButton::buttonColourId, scale.isOn() ? Colours::accent.withAlpha (0.35f) : Colours::panel.brighter (0.08f));
     ghostButton.setColour (juce::TextButton::buttonColourId, ghosts != Ghosts::off ? Colours::accent.withAlpha (0.35f) : Colours::panel.brighter (0.08f));
     auto c = getClip();
@@ -1417,13 +1418,13 @@ void PianoRoll::showScaleMenu()
         {
             setScale ({ k, s.isOn() ? s.scale : 1 });
         });
-    m.addSubMenu ("Tom: " + keyNames[scale.key], keyMenu);
+    m.addSubMenu ("Tom: "_t + keyNames[scale.key], keyMenu);
     m.addSeparator();
-    m.addItem ("Sem escala (todas as notas)", true, ! scale.isOn(), [setScale, s = scale] { setScale ({ s.key, 0 }); });
+    m.addItem ("Sem escala (todas as notas)"_t, true, ! scale.isOn(), [setScale, s = scale] { setScale ({ s.key, 0 }); });
     for (int i = 1; i < names.size(); ++i)
         m.addItem (names[i], true, scale.scale == i, [setScale, i, s = scale] { setScale ({ s.key, i }); });
     m.addSeparator();
-    m.addItem ("Descobrir o tom pelas notas do clipe", ! c->getSequence().getNotes().isEmpty(), false, [this, setScale]
+    m.addItem ("Descobrir o tom pelas notas do clipe"_t, ! c->getSequence().getNotes().isEmpty(), false, [this, setScale]
     {
         if (auto cl = getClip())
         {
@@ -1431,8 +1432,8 @@ void PianoRoll::showScaleMenu()
             if (found.isOn()) setScale (found);
         }
     });
-    m.addItem ("Mostrar só as notas da escala"_u, scale.isOn(), foldToScale, [this] { setFold (! foldToScale); });
-    m.addItem ("Mover as notas fora da escala para ela", scale.isOn(), false, [this]
+    m.addItem ("Mostrar só as notas da escala"_t, scale.isOn(), foldToScale, [this] { setFold (! foldToScale); });
+    m.addItem ("Mover as notas fora da escala para ela"_t, scale.isOn(), false, [this]
     {
         if (auto cl = getClip())
         {
@@ -1442,7 +1443,7 @@ void PianoRoll::showScaleMenu()
         }
     });
     m.addSeparator();
-    m.addItem (juce::String::fromUTF8 ("A escala vale para a música toda e fica salva no projeto"), false, false, nullptr);
+    m.addItem ("A escala vale para a música toda e fica salva no projeto"_t, false, false, nullptr);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (scaleButton));
 }
 
@@ -1451,13 +1452,13 @@ void PianoRoll::showGhostMenu()
     auto c = getClip();
     if (c == nullptr) return;
     juce::PopupMenu m;
-    m.addItem ("Não mostrar"_u, true, ghosts == Ghosts::off, [this] { ghosts = Ghosts::off; updateToolbar(); grid.repaint(); });
-    m.addItem ("Todas as outras faixas", true, ghosts == Ghosts::all, [this] { ghosts = Ghosts::all; updateToolbar(); grid.repaint(); });
+    m.addItem ("Não mostrar"_t, true, ghosts == Ghosts::off, [this] { ghosts = Ghosts::off; updateToolbar(); grid.repaint(); });
+    m.addItem ("Todas as outras faixas"_t, true, ghosts == Ghosts::all, [this] { ghosts = Ghosts::all; updateToolbar(); grid.repaint(); });
     const auto tracks = MidiEdit::getGhostSourceTracks (*c);
     if (! tracks.isEmpty())
     {
         m.addSeparator();
-        m.addSectionHeader ("Só estas faixas:"_u);
+        m.addSectionHeader ("Só estas faixas:"_t);
         for (auto t : tracks)
         {
             const auto id = t->itemID;
@@ -1476,7 +1477,7 @@ void PianoRoll::showGhostMenu()
     else
     {
         m.addSeparator();
-        m.addItem ("Nenhuma outra faixa tem notas MIDI ainda", false, false, nullptr);
+        m.addItem ("Nenhuma outra faixa tem notas MIDI ainda"_t, false, false, nullptr);
     }
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (ghostButton));
 }
@@ -1487,7 +1488,7 @@ void PianoRoll::showMPEMenu()
     if (c == nullptr) return;
     const bool on = c->getMPEMode();
     juce::PopupMenu m;
-    m.addItem ("MPE neste clipe (cada nota no seu canal)", true, on, [this, on]
+    m.addItem ("MPE neste clipe (cada nota no seu canal)"_t, true, on, [this, on]
     {
         if (auto cl = getClip())
         {
@@ -1517,8 +1518,8 @@ void PianoRoll::showMPEMenu()
             grid.repaint();
         };
     };
-    m.addSectionHeader (hasNote ? juce::String ("Na nota escolhida") : juce::String ("Escolha uma nota para:"));
-    m.addItem ("Deslizar até a próxima nota (glide)"_u, hasNote, false, onNote ([] (te::MidiClip& cl, te::MidiNote& note)
+    m.addSectionHeader (hasNote ? "Na nota escolhida"_t : "Escolha uma nota para:"_t);
+    m.addItem ("Deslizar até a próxima nota (glide)"_t, hasNote, false, onNote ([] (te::MidiClip& cl, te::MidiNote& note)
     {
         NoteExpression::glideToNext (cl, note, std::min (0.5, note.getLengthBeats().inBeats() * 0.5), &cl.edit.getUndoManager());
     }));
@@ -1527,19 +1528,19 @@ void PianoRoll::showMPEMenu()
         NoteExpression::addVibrato (cl, note, 0.4f, 5.5 * 60.0 / cl.edit.tempoSequence.getBpmAt (cl.getPosition().getStart()), 0.25,
                                     &cl.edit.getUndoManager());
     }));
-    m.addItem ("Limpar a expressão da nota"_u, hasNote, false, onNote ([] (te::MidiClip& cl, te::MidiNote& note)
+    m.addItem ("Limpar a expressão da nota"_t, hasNote, false, onNote ([] (te::MidiClip& cl, te::MidiNote& note)
     {
         for (auto t : { NoteExpression::Type::pitch, NoteExpression::Type::pressure, NoteExpression::Type::timbre })
             NoteExpression::clear (cl, note, t, &cl.edit.getUndoManager());
     }));
     m.addSeparator();
     const bool all = NoteExpression::isRecordingAllInputsAsMPE();
-    m.addItem ("Gravar MPE de qualquer teclado (não só Seaboard, LinnStrument, Osmose...)"_u, true, all, [this, all]
+    m.addItem ("Gravar MPE de qualquer teclado (não só Seaboard, LinnStrument, Osmose...)"_t, true, all, [this, all]
     {
         NoteExpression::setRecordAllInputsAsMPE (! all);
         NoteExpression::applyRecordingMode (state.project.engine);
     });
-    m.addItem (juce::String::fromUTF8 ("Tocam MPE: 4OSC, Wavetable, Granular, os instrumentos do Imp e plugins MPE"), false, false, nullptr);
+    m.addItem ("Tocam MPE: 4OSC, Wavetable, Granular, os instrumentos do Imp e plugins MPE"_t, false, false, nullptr);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (mpeButton));
 }
 
@@ -1642,10 +1643,10 @@ void PianoRoll::showChordsMenu()
                 Patterns::writeProgression (*c, p, k);
                 repaint();
             });
-        m.addSubMenu (progs[(size_t) p].name, keyMenu);
+        m.addSubMenu (Language::translate (progs[(size_t) p].name), keyMenu);
     }
     m.addSeparator();
-    m.addItem (juce::String::fromUTF8 ("Dica: o efeito MIDI \"Acordes\" transforma cada nota tocada num acorde"), false, false, nullptr);
+    m.addItem ("Dica: o efeito MIDI \"Acordes\" transforma cada nota tocada num acorde"_t, false, false, nullptr);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (chordsButton));
 }
 
@@ -1674,56 +1675,56 @@ void PianoRoll::showToolsMenu()
     const bool hasSelection = ! getSelection().isEmpty();
 
     juce::PopupMenu m;
-    m.addSectionHeader (hasSelection ? juce::String ("Nas notas selecionadas") : "Em todas as notas do clipe"_u);
+    m.addSectionHeader (hasSelection ? "Nas notas selecionadas"_t : "Em todas as notas do clipe"_t);
 
     juce::PopupMenu human;
-    const std::tuple<const char*, double, int, double> levels[] = { { "Leve", 0.012, 6, 0.05 }, { "Médio", 0.025, 12, 0.1 }, { "Forte", 0.045, 20, 0.18 } };
+    const std::tuple<juce::String, double, int, double> levels[] = { { "Leve"_t, 0.012, 6, 0.05 }, { "Médio"_t, 0.025, 12, 0.1 }, { "Forte"_t, 0.045, 20, 0.18 } };
     for (auto& [name, timing, vel, len] : levels)
-        human.addItem (juce::String::fromUTF8 (name), run ([=, this] (te::MidiClip& c, const MT::Notes& n)
+        human.addItem (name, run ([=, this] (te::MidiClip& c, const MT::Notes& n)
         {
             MT::Humanise h { timing, vel, len, seed() };
             MT::humanise (c, n, h, undo());
             return MT::Notes();
         }));
-    m.addSubMenu ("Humanizar (tempo, força e tamanho)"_u, human);
+    m.addSubMenu ("Humanizar (tempo, força e tamanho)"_t, human);
 
     juce::PopupMenu vel;
-    const std::tuple<const char*, int, int> ranges[] = { { "Suave (70 a 100)", 70, 100 }, { "Médio (60 a 120)", 60, 120 }, { "Bem variado (30 a 127)", 30, 127 } };
+    const std::tuple<juce::String, int, int> ranges[] = { { "Suave (70 a 100)"_t, 70, 100 }, { "Médio (60 a 120)"_t, 60, 120 }, { "Bem variado (30 a 127)"_t, 30, 127 } };
     for (auto& [name, lo, hi] : ranges)
-        vel.addItem (juce::String::fromUTF8 (name), run ([=, this] (te::MidiClip& c, const MT::Notes& n)
+        vel.addItem (name, run ([=, this] (te::MidiClip& c, const MT::Notes& n)
         {
             MT::randomiseVelocity (c, n, lo, hi, seed(), undo());
             return MT::Notes();
         }));
-    m.addSubMenu ("Velocity aleatória", vel);
+    m.addSubMenu ("Velocity aleatória"_t, vel);
     m.addSeparator();
 
     juce::PopupMenu transform;
-    transform.addItem ("Strum para cima (acordes como violão)"_u, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::strum (c, n, gridBeats / 4.0, false, undo()); return MT::Notes(); }));
-    transform.addItem ("Strum para baixo", run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::strum (c, n, gridBeats / 4.0, true, undo()); return MT::Notes(); }));
-    transform.addItem ("Flam (nota fantasma antes)", run ([this] (te::MidiClip& c, const MT::Notes& n) { return MT::flam (c, n, gridBeats / 4.0, undo()); }));
+    transform.addItem ("Strum para cima (acordes como violão)"_t, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::strum (c, n, gridBeats / 4.0, false, undo()); return MT::Notes(); }));
+    transform.addItem ("Strum para baixo"_t, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::strum (c, n, gridBeats / 4.0, true, undo()); return MT::Notes(); }));
+    transform.addItem ("Flam (nota fantasma antes)"_t, run ([this] (te::MidiClip& c, const MT::Notes& n) { return MT::flam (c, n, gridBeats / 4.0, undo()); }));
     juce::PopupMenu chop;
     for (int pieces : { 2, 3, 4, 8 })
-        chop.addItem ("Em " + juce::String (pieces), run ([this, pieces] (te::MidiClip& c, const MT::Notes& n) { return MT::chop (c, n, pieces, undo()); }));
-    transform.addSubMenu ("Picotar (repetir cada nota)", chop);
+        chop.addItem ("Em "_t + juce::String (pieces), run ([this, pieces] (te::MidiClip& c, const MT::Notes& n) { return MT::chop (c, n, pieces, undo()); }));
+    transform.addSubMenu ("Picotar (repetir cada nota)"_t, chop);
     juce::PopupMenu arp;
-    const std::pair<const char*, MT::ArpOrder> orders[] = { { "Para cima", MT::ArpOrder::up }, { "Para baixo", MT::ArpOrder::down }, { "Sobe e desce", MT::ArpOrder::upDown } };
+    const std::pair<juce::String, MT::ArpOrder> orders[] = { { "Para cima"_t, MT::ArpOrder::up }, { "Para baixo"_t, MT::ArpOrder::down }, { "Sobe e desce"_t, MT::ArpOrder::upDown } };
     for (auto& [name, order] : orders)
         arp.addItem (name, run ([this, order = order] (te::MidiClip& c, const MT::Notes& n) { return MT::arpeggiate (c, n, gridBeats, order, undo()); }));
-    transform.addSubMenu ("Arpejar acordes (na grade)", arp);
+    transform.addSubMenu ("Arpejar acordes (na grade)"_t, arp);
     transform.addSeparator();
-    transform.addItem ("Tocar de trás para frente"_u, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::reverse (c, n, undo()); return MT::Notes(); }));
-    transform.addItem ("Espelhar (melodia de cabeça para baixo)"_u, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::mirror (c, n, scale, undo()); return MT::Notes(); }));
-    transform.addItem ("Legato (cada nota até a próxima)"_u, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::legato (c, n, undo()); return MT::Notes(); }));
+    transform.addItem ("Tocar de trás para frente"_t, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::reverse (c, n, undo()); return MT::Notes(); }));
+    transform.addItem ("Espelhar (melodia de cabeça para baixo)"_t, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::mirror (c, n, scale, undo()); return MT::Notes(); }));
+    transform.addItem ("Legato (cada nota até a próxima)"_t, run ([this] (te::MidiClip& c, const MT::Notes& n) { MT::legato (c, n, undo()); return MT::Notes(); }));
     juce::PopupMenu vary;
-    for (auto [name, amount] : { std::pair<const char*, double> { "Pouca", 0.3 }, { "Média", 0.6 }, { "Muita", 1.0 } })
-        vary.addItem (juce::String::fromUTF8 (name), run ([this, amount = amount, seed] (te::MidiClip& c, const MT::Notes& n)
+    for (auto [name, amount] : { std::pair<juce::String, double> { "Pouca"_t, 0.3 }, { "Média"_t, 0.6 }, { "Muita"_t, 1.0 } })
+        vary.addItem (name, run ([this, amount = amount, seed] (te::MidiClip& c, const MT::Notes& n)
         {
             MT::vary (c, n, scale.isOn() ? scale : Scales::Scale { 0, 0 }, amount, gridBeats, seed(), undo());
             return MT::Notes();
         }));
-    transform.addSubMenu ("Variação (mexe em algumas notas)"_u, vary);
-    m.addSubMenu ("Transformar", transform);
+    transform.addSubMenu ("Variação (mexe em algumas notas)"_t, vary);
+    m.addSubMenu ("Transformar"_t, transform);
 
     // Generators write over the clip: the pitch comes from the selected note (or C1 for drums)
     juce::PopupMenu gen;
@@ -1736,15 +1737,15 @@ void PianoRoll::showToolsMenu()
     juce::PopupMenu euclid;
     const std::tuple<int, int, const char*> rhythms[] = { { 3, 8, "tresillo" }, { 5, 8, "cinquillo" }, { 2, 5, "" }, { 3, 4, "" }, { 5, 12, "" }, { 7, 12, "" }, { 5, 16, "bossa" }, { 7, 16, "" }, { 9, 16, "" } };
     for (auto& [pulses, steps, name] : rhythms)
-        euclid.addItem (juce::String (pulses) + " em " + juce::String (steps) + (juce::String (name).isNotEmpty() ? " (" + juce::String (name) + ")" : juce::String()),
+        euclid.addItem (juce::String (pulses) + " em "_t + juce::String (steps) + (juce::String (name).isNotEmpty() ? " (" + juce::String (name) + ")" : juce::String()),
                         run ([this, pulses = pulses, steps = steps, pitchForRhythm] (te::MidiClip& c, const MT::Notes&)
         {
             return MT::generateEuclid (c, pitchForRhythm(), pulses, steps, 0, gridBeats, clipLengthBeats(), 100, undo());
         }));
-    gen.addSubMenu ("Ritmo euclidiano (na nota selecionada, na grade)", euclid);
+    gen.addSubMenu ("Ritmo euclidiano (na nota selecionada, na grade)"_t, euclid);
     juce::PopupMenu melody;
-    for (auto [name, density] : { std::pair<const char*, double> { "Calma", 0.35 }, { "Média", 0.6 }, { "Agitada", 0.85 } })
-        melody.addItem (juce::String::fromUTF8 (name), run ([this, density = density, seed] (te::MidiClip& c, const MT::Notes&)
+    for (auto [name, density] : { std::pair<juce::String, double> { "Calma"_t, 0.35 }, { "Média"_t, 0.6 }, { "Agitada"_t, 0.85 } })
+        melody.addItem (name, run ([this, density = density, seed] (te::MidiClip& c, const MT::Notes&)
         {
             MT::MelodyOptions o;
             o.scale = scale.isOn() ? scale : Scales::Scale { 0, 1 };
@@ -1754,10 +1755,10 @@ void PianoRoll::showToolsMenu()
             o.seed = seed();
             return MT::generateMelody (c, o, undo());
         }));
-    gen.addSubMenu ("Melodia na escala ("_u + (scale.isOn() ? Scales::describe (scale) : juce::String ("C maior")) + ")", melody);
+    gen.addSubMenu ("Melodia na escala ("_t + (scale.isOn() ? Scales::describe (scale) : "C maior"_t) + ")", melody);
     gen.addSeparator();
-    gen.addItem ("Gerar substitui as notas do clipe. Cmd/Ctrl + Z desfaz; clique de novo para outra ideia"_u, false, false, nullptr);
-    m.addSubMenu ("Gerar ideias", gen);
+    gen.addItem ("Gerar substitui as notas do clipe. Cmd/Ctrl + Z desfaz; clique de novo para outra ideia"_t, false, false, nullptr);
+    m.addSubMenu ("Gerar ideias"_t, gen);
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (toolsButton));
 }

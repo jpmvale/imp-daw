@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "model/Language.h"
 
 namespace te = tracktion;
 
@@ -19,7 +20,7 @@ namespace imp
 
         juce::String getName() const override               { return getPluginName(); }
         juce::String getPluginType() override               { return xmlTypeName; }
-        juce::String getShortName (int) override            { return "Espectro"; }
+        juce::String getShortName (int) override            { return "Espectro"_t; }
         juce::String getSelectableDescription() override    { return getPluginName(); }
 
         void initialise (const te::PluginInitialisationInfo&) override;

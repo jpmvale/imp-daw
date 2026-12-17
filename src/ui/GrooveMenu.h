@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "model/Grooves.h"
 #include "ui/Strings.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -26,21 +27,21 @@ namespace imp
         };
 
         juce::PopupMenu m;
-        m.addSectionHeader ("Groove deste clipe (o jeito de tocar, sem mexer nas notas)"_u);
-        m.addItem ("Nenhum (reto)", true, current.isEmpty(), pick ({}));
+        m.addSectionHeader ("Groove deste clipe (o jeito de tocar, sem mexer nas notas)"_t);
+        m.addItem ("Nenhum (reto)"_t, true, current.isEmpty(), pick ({}));
 
         juce::PopupMenu swing16, swing8, styles, song;
         for (auto& g : Grooves::getAll (edit))
         {
-            auto label = g.name + (uses.count (g.id) > 0 ? "  \xc2\xb7 "_u + juce::String (uses[g.id]) + (uses[g.id] == 1 ? " clipe" : " clipes") : juce::String());
+            auto label = g.name + (uses.count (g.id) > 0 ? "  \xc2\xb7 "_u + juce::String (uses[g.id]) + (uses[g.id] == 1 ? " clipe"_t : " clipes"_t) : juce::String());
             auto& menu = g.id.startsWith ("sw16") ? swing16 : g.id.startsWith ("sw8") ? swing8 : g.id.startsWith ("c") ? song : styles;
             menu.addItem (label, true, g.id == current, pick (g.id));
         }
         m.addSubMenu ("Swing 1/16", swing16);
         m.addSubMenu ("Swing 1/8", swing8);
-        m.addSubMenu ("Estilos", styles);
+        m.addSubMenu ("Estilos"_t, styles);
         if (song.getNumItems() > 0)
-            m.addSubMenu ("Tirados desta música"_u, song);
+            m.addSubMenu ("Tirados desta música"_t, song);
 
         m.addSeparator();
         juce::PopupMenu amount;
@@ -52,21 +53,21 @@ namespace imp
                 Grooves::setAmount (ptr->edit, (float) pct / 100.0f);
                 if (changed) changed();
             });
-        m.addSubMenu ("Intensidade dos grooves (música inteira): "_u + juce::String (juce::roundToInt (now * 100.0f)) + "%", amount);
+        m.addSubMenu ("Intensidade dos grooves (música inteira): "_t + juce::String (juce::roundToInt (now * 100.0f)) + "%", amount);
 
         if (auto midi = dynamic_cast<te::MidiClip*> (&clip))
         {
-            m.addItem ("Tirar o groove deste clipe (para usar em outros)", midi->getSequence().getNumNotes() >= 4, false, [ptr, um, changed]
+            m.addItem ("Tirar o groove deste clipe (para usar em outros)"_t, midi->getSequence().getNumNotes() >= 4, false, [ptr, um, changed]
             {
                 if (auto mc = dynamic_cast<te::MidiClip*> (ptr.get()))
                 {
                     um->beginNewTransaction();
-                    auto id = Grooves::addToSong (mc->edit, Grooves::extract (*mc, "Groove de " + mc->getName()));
+                    auto id = Grooves::addToSong (mc->edit, Grooves::extract (*mc, "Groove de "_t + mc->getName()));
                     juce::ignoreUnused (id);
                     if (changed) changed();
                 }
             });
-            m.addItem ("Fixar o groove nas notas (move as notas e aplica os acentos)", current.isNotEmpty(), false, [ptr, um, changed]
+            m.addItem ("Fixar o groove nas notas (move as notas e aplica os acentos)"_t, current.isNotEmpty(), false, [ptr, um, changed]
             {
                 if (auto mc = dynamic_cast<te::MidiClip*> (ptr.get()))
                 {
@@ -78,7 +79,7 @@ namespace imp
         }
         else if (dynamic_cast<te::StepClip*> (&clip) != nullptr)
         {
-            m.addItem ("Aplicar os acentos do groove nos passos", current.isNotEmpty(), false, [ptr, um, changed]
+            m.addItem ("Aplicar os acentos do groove nos passos"_t, current.isNotEmpty(), false, [ptr, um, changed]
             {
                 if (auto sc = dynamic_cast<te::StepClip*> (ptr.get()))
                 {

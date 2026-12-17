@@ -5,6 +5,7 @@
 #include "ui/Theme.h"
 #include "ui/UiTimer.h"
 #include "model/CpuUsage.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -32,10 +33,10 @@ namespace imp
         auto& engine = state.project.getEdit().engine;
         juce::PopupMenu m;
         const auto total = CpuUsage::total (engine);
-        m.addSectionHeader ("CPU do áudio agora: "_u + (total > 0.0 ? CpuUsage::describe (total) : juce::String ("-")));
+        m.addSectionHeader ("CPU do áudio agora: "_t + (total > 0.0 ? CpuUsage::describe (total) : juce::String ("-")));
         const auto loads = CpuUsage::heaviest (state.edit(), 8);
         if (loads.empty())
-            m.addItem ("Nenhum plugin pesando agora", false, false, nullptr);
+            m.addItem ("Nenhum plugin pesando agora"_t, false, false, nullptr);
         for (auto& l : loads)
         {
             te::Track::Ptr track = l.track;
@@ -47,9 +48,9 @@ namespace imp
             });
         }
         m.addSeparator();
-        m.addItem ("Dica: congelar a faixa (botão direito no nome dela) tira o peso dos plugins"_u, false, false, nullptr);
+        m.addItem ("Dica: congelar a faixa (botão direito no nome dela) tira o peso dos plugins"_t, false, false, nullptr);
         m.addSeparator();
-        m.addItem ("Modo econômico: buffer maior, metade dos núcleos e telas mais leves"_u, true, PowerSaving::isOn(),
+        m.addItem ("Modo econômico: buffer maior, metade dos núcleos e telas mais leves"_t, true, PowerSaving::isOn(),
                    [&engine] { setPowerSaving (engine, ! PowerSaving::isOn()); });
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target));
     }

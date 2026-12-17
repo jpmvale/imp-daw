@@ -7,6 +7,7 @@
 #include "model/Scales.h"
 #include "model/NoteExpression.h"
 #include "model/MidiEdit.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -175,9 +176,9 @@ namespace imp
         juce::ComboBox gridBox;
         LaneBox laneBox;
         void refreshLaneBox();
-        juce::TextButton quantiseButton { "Quantizar" }, lengthButton { "Tamanho" }, chordsButton { "Acordes" },
-                         scaleButton { "Escala" }, ghostButton { "Outras faixas" }, mpeButton { "MPE" },
-                         grooveButton { "Groove" }, toolsButton { "Ferramentas" };
+        juce::TextButton quantiseButton { "Quantizar"_t }, lengthButton { "Tamanho"_t }, chordsButton { "Acordes"_t },
+                         scaleButton { "Escala"_t }, ghostButton { "Outras faixas"_t }, mpeButton { "MPE" },
+                         grooveButton { "Groove" }, toolsButton { "Ferramentas"_t };
         juce::Label clipLabel, emptyLabel;
         TreeWatcher watcher;
 

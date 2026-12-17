@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include <BinaryData.h>
 #include "model/Project.h"
+#include "model/Language.h"
 #include "model/LimiterPlugin.h"
 #include "model/PluginSandbox.h"
 #include "ui/MainComponent.h"
@@ -84,6 +85,8 @@ public:
         // A plugin that crashed Imp while loading last time stays off from now on
         imp::PluginGuard::crashedAtStartup() = imp::PluginGuard::takeCrashedWhileLoading();
 
+        // The interface's language (Portuguese, English, ...): fixed for this run
+        imp::Language::initialise();
         juce::LookAndFeel::setDefaultLookAndFeel (&theme);
         imp::installTranslations();
 

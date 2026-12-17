@@ -1,6 +1,7 @@
 #include "model/NoteExpression.h"
 #include "model/ImpSynth.h"
 #include "model/SamplerInstrument.h"
+#include "model/Language.h"
 
 namespace imp::NoteExpression
 {
@@ -21,11 +22,11 @@ juce::String getName (Type t)
 {
     switch (t)
     {
-        case Type::pressure: return juce::String::fromUTF8 ("Pressão da nota (MPE)");
-        case Type::timbre:   return "Timbre da nota (MPE, slide)";
+        case Type::pressure: return "Pressão da nota (MPE)"_t;
+        case Type::timbre:   return "Timbre da nota (MPE, slide)"_t;
         case Type::pitch:    break;
     }
-    return "Pitch da nota (MPE)";
+    return "Pitch da nota (MPE)"_t;
 }
 
 float getDefault (Type t)

@@ -4,6 +4,7 @@
 #include "ui/Strings.h"
 #include "model/Session.h"
 #include "ui/BrowserPanel.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -116,7 +117,7 @@ void SessionGrid::paint (juce::Graphics& g)
     g.fillRoundedRectangle (sh.toFloat(), 4.0f);
     g.setColour (Colours::textDim);
     g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-    g.drawText ("Cenas", sh.reduced (8, 0), juce::Justification::centredLeft);
+    g.drawText ("Cenas"_t, sh.reduced (8, 0), juce::Justification::centredLeft);
 
     for (int s = 0; s < numScenes; ++s)
         paintScene (g, s);
@@ -160,7 +161,7 @@ void SessionGrid::paintHeader (juce::Graphics& g, te::AudioTrack& track, int ind
     const bool inSession = Session::isTrackInSession (track);
     g.setFont (juce::FontOptions (11.0f));
     g.setColour (inSession ? playingColour : Colours::textDim);
-    g.drawText (inSession ? "tocando a sessão"_u : "tocando o arranjo", r, juce::Justification::centredLeft, true);
+    g.drawText (inSession ? "tocando a sessão"_t : "tocando o arranjo"_t, r, juce::Justification::centredLeft, true);
 }
 
 void SessionGrid::paintSlot (juce::Graphics& g, te::AudioTrack& track, int t, int s)
@@ -179,7 +180,7 @@ void SessionGrid::paintSlot (juce::Graphics& g, te::AudioTrack& track, int t, in
         {
             g.setColour (Colours::textDim);
             g.setFont (juce::FontOptions (11.0f));
-            g.drawText ("clique duplo: novo clipe", r, juce::Justification::centred);
+            g.drawText ("clique duplo: novo clipe"_t, r, juce::Justification::centred);
         }
         else
         {
@@ -289,7 +290,7 @@ void SessionGrid::paintStopRow (juce::Graphics& g)
     g.setColour (Colours::textDim);
     g.fillRect (r.removeFromLeft (launchWidth).withSizeKeepingCentre (10, 10));
     g.setFont (juce::FontOptions (12.0f));
-    g.drawText ("Parar tudo", r.reduced (4, 0), juce::Justification::centredLeft);
+    g.drawText ("Parar tudo"_t, r.reduced (4, 0), juce::Justification::centredLeft);
 }
 
 //==============================================================================
@@ -325,19 +326,19 @@ void SessionGrid::mouseDown (const juce::MouseEvent& e)
             {
                 juce::PopupMenu m;
                 auto t = ts[h.track];
-                m.addItem ("Parar os clipes da faixa", [t] { Session::stopTrack (*t); });
+                m.addItem ("Parar os clipes da faixa"_t, [t] { Session::stopTrack (*t); });
                 m.addSeparator();
                 auto& um = edit.getUndoManager();
                 juce::PopupMenu order, shuffle;
                 for (int loops : { 1, 2, 4 })
                 {
-                    const auto label = juce::String (loops) + (loops == 1 ? " vez cada" : " vezes cada");
+                    const auto label = juce::String (loops) + (loops == 1 ? " vez cada"_t : " vezes cada"_t);
                     order.addItem (label, [t, loops, &um] { um.beginNewTransaction(); Session::playColumnInOrder (*t, loops); });
                     shuffle.addItem (label, [t, loops, &um] { um.beginNewTransaction(); Session::playColumnShuffled (*t, loops); });
                 }
-                m.addSubMenu ("Tocar os clipes em sequência"_u, order);
-                m.addSubMenu ("Tocar os clipes em ordem aleatória"_u, shuffle);
-                m.addItem ("Tirar as ações seguintes dos clipes"_u, [t, &um] { um.beginNewTransaction(); Session::clearColumnFollow (*t); });
+                m.addSubMenu ("Tocar os clipes em sequência"_t, order);
+                m.addSubMenu ("Tocar os clipes em ordem aleatória"_t, shuffle);
+                m.addItem ("Tirar as ações seguintes dos clipes"_t, [t, &um] { um.beginNewTransaction(); Session::clearColumnFollow (*t); });
                 m.showMenuAsync ({});
             }
             break;
@@ -518,24 +519,24 @@ void SessionGrid::showSlotMenu (te::AudioTrack& track, int scene)
 
     if (clip == nullptr)
     {
-        m.addItem ("Novo clipe", isMidiTrack (track), false, [&st, t, scene]
+        m.addItem ("Novo clipe"_t, isMidiTrack (track), false, [&st, t, scene]
         {
             st.edit().getUndoManager().beginNewTransaction();
             if (auto c = Session::createClip (st.project, *t, scene)) { st.selectClip (c); if (st.onClipOpened) st.onClipOpened (c); }
         });
-        m.addItem ("Parar os clipes da faixa", [t] { Session::stopTrack (*t); });
+        m.addItem ("Parar os clipes da faixa"_t, [t] { Session::stopTrack (*t); });
         m.showMenuAsync ({});
         return;
     }
 
-    m.addItem ("Tocar", [clip] { Session::launchClip (*clip); });
-    m.addItem ("Abrir no editor", [&st, clip] { st.selectClip (clip.get()); if (st.onClipOpened) st.onClipOpened (clip.get()); });
-    m.addItem ("Duplicar", [&st, clip]
+    m.addItem ("Tocar"_t, [clip] { Session::launchClip (*clip); });
+    m.addItem ("Abrir no editor"_t, [&st, clip] { st.selectClip (clip.get()); if (st.onClipOpened) st.onClipOpened (clip.get()); });
+    m.addItem ("Duplicar"_t, [&st, clip]
     {
         st.edit().getUndoManager().beginNewTransaction();
         if (auto d = Session::copyClipToFirstFreeSlot (*clip)) st.selectClip (d);
     });
-    m.addItem ("Copiar para o fim do arranjo", [&st, clip, t]
+    m.addItem ("Copiar para o fim do arranjo"_t, [&st, clip, t]
     {
         st.edit().getUndoManager().beginNewTransaction();
         auto newState = clip->state.createCopy();
@@ -548,20 +549,20 @@ void SessionGrid::showSlotMenu (te::AudioTrack& track, int scene)
             c->setPosition ({ { ts.toTime (start), ts.toTime (start + len) }, c->getPosition().getOffset() });
         }
     });
-    m.addItem ("Renomear", [clip]
+    m.addItem ("Renomear"_t, [clip]
     {
-        auto w = std::make_shared<juce::AlertWindow> ("Renomear clipe", "", juce::MessageBoxIconType::NoIcon);
+        auto w = std::make_shared<juce::AlertWindow> ("Renomear clipe"_t, "", juce::MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", clip->getName());
         w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-        w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->addButton ("Cancelar"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
         w->enterModalState (true, juce::ModalCallbackFunction::create ([w, clip] (int r)
         {
             if (r == 1) clip->setName (w->getTextEditorContents ("name"));
         }));
     });
-    m.addSubMenu ("Depois de tocar (ação seguinte)"_u, followMenu (*clip));
+    m.addSubMenu ("Depois de tocar (ação seguinte)"_t, followMenu (*clip));
     m.addSeparator();
-    m.addItem ("Apagar", [&st, clip]
+    m.addItem ("Apagar"_t, [&st, clip]
     {
         st.edit().getUndoManager().beginNewTransaction();
         if (st.getSelectedClip() == clip.get()) st.selectClip (nullptr);
@@ -594,7 +595,7 @@ juce::PopupMenu SessionGrid::followMenu (te::Clip& c)
     };
 
     juce::PopupMenu m, groups;
-    m.addSectionHeader ("O que acontece depois");
+    m.addSectionHeader ("O que acontece depois"_t);
     for (auto& ch : choices)
     {
         auto item = apply ([a = ch.action] (Session::Follow& nf)
@@ -605,15 +606,15 @@ juce::PopupMenu SessionGrid::followMenu (te::Clip& c)
         if (isGroup (ch.action)) groups.addItem (ch.name, true, f.action == ch.action, item);
         else                     m.addItem (ch.name, true, f.action == ch.action, item);
     }
-    m.addSubMenu ("Grupos (clipes sem slot vazio entre eles)", groups);
+    m.addSubMenu ("Grupos (clipes sem slot vazio entre eles)"_t, groups);
 
     m.addSeparator();
-    m.addSectionHeader ("Quando");
+    m.addSectionHeader ("Quando"_t);
     for (int loops : { 1, 2, 4, 8 })
-        m.addItem ("Depois de " + juce::String (loops) + (loops == 1 ? " loop" : " loops"), f.isOn(), f.isOn() && f.inLoops && std::abs (f.amount - loops) < 1.0e-6,
+        m.addItem ("Depois de "_t + juce::String (loops) + (loops == 1 ? " loop" : " loops"), f.isOn(), f.isOn() && f.inLoops && std::abs (f.amount - loops) < 1.0e-6,
                    apply ([loops] (Session::Follow& nf) { nf.inLoops = true; nf.amount = loops; }));
     for (int bars : { 1, 2, 4, 8 })
-        m.addItem ("Depois de " + juce::String (bars) + (bars == 1 ? " compasso" : " compassos"), f.isOn(), f.isOn() && ! f.inLoops && std::abs (f.amount - bars) < 1.0e-6,
+        m.addItem ("Depois de "_t + juce::String (bars) + (bars == 1 ? " compasso"_t : " compassos"_t), f.isOn(), f.isOn() && ! f.inLoops && std::abs (f.amount - bars) < 1.0e-6,
                    apply ([bars] (Session::Follow& nf) { nf.inLoops = false; nf.amount = bars; }));
 
     m.addSeparator();
@@ -623,12 +624,12 @@ juce::PopupMenu SessionGrid::followMenu (te::Clip& c)
             other.addItem (ch.name, f.isOn(), f.other == ch.action && f.chance < 0.999,
                            apply ([a = ch.action] (Session::Follow& nf) { nf.other = a; if (nf.chance >= 0.999) nf.chance = 0.5; }));
     for (int pct : { 75, 50, 25 })
-        chance.addItem (juce::String (pct) + "% a primeira, " + juce::String (100 - pct) + "% a segunda", f.isOn() && f.other != te::FollowAction::none,
+        chance.addItem (juce::String (pct) + "% a primeira, "_t + juce::String (100 - pct) + "% a segunda"_t, f.isOn() && f.other != te::FollowAction::none,
                         f.other != te::FollowAction::none && std::abs (f.chance * 100.0 - pct) < 0.5,
                         apply ([pct] (Session::Follow& nf) { nf.chance = pct / 100.0; }));
-    m.addSubMenu ("Às vezes outra ação (sorteio)"_u, other, f.isOn());
+    m.addSubMenu ("Às vezes outra ação (sorteio)"_t, other, f.isOn());
     m.addSubMenu ("Chance", chance, f.isOn() && f.other != te::FollowAction::none && f.chance < 0.999);
-    m.addItem ("Sempre a primeira", f.isOn() && f.chance < 0.999, false, apply ([] (Session::Follow& nf) { nf.other = te::FollowAction::none; nf.chance = 1.0; }));
+    m.addItem ("Sempre a primeira"_t, f.isOn() && f.chance < 0.999, false, apply ([] (Session::Follow& nf) { nf.other = te::FollowAction::none; nf.chance = 1.0; }));
     return m;
 }
 
@@ -636,18 +637,18 @@ void SessionGrid::showSceneMenu (int scene)
 {
     auto& st = state;
     juce::PopupMenu m;
-    m.addItem ("Tocar cena", [&st, scene] { Session::launchScene (st.edit(), scene); });
-    m.addItem ("Renomear", [this, scene] { renameScene (scene); });
+    m.addItem ("Tocar cena"_t, [&st, scene] { Session::launchScene (st.edit(), scene); });
+    m.addItem ("Renomear"_t, [this, scene] { renameScene (scene); });
     m.addSeparator();
-    m.addItem ("Copiar cena para o fim do arranjo", [&st, scene]
+    m.addItem ("Copiar cena para o fim do arranjo"_t, [&st, scene]
     {
         st.edit().getUndoManager().beginNewTransaction();
         Session::copySceneToArrangement (st.edit(), scene, Session::getArrangementEnd (st.edit()));
     });
     m.addSeparator();
-    m.addItem ("Inserir cena acima", [&st, scene] { st.edit().getUndoManager().beginNewTransaction(); Session::insertScene (st.edit(), scene); });
-    m.addItem ("Inserir cena abaixo", [&st, scene] { st.edit().getUndoManager().beginNewTransaction(); Session::insertScene (st.edit(), scene + 1); });
-    m.addItem ("Apagar cena", Session::getNumScenes (state.edit()) > 1, false, [&st, scene]
+    m.addItem ("Inserir cena acima"_t, [&st, scene] { st.edit().getUndoManager().beginNewTransaction(); Session::insertScene (st.edit(), scene); });
+    m.addItem ("Inserir cena abaixo"_t, [&st, scene] { st.edit().getUndoManager().beginNewTransaction(); Session::insertScene (st.edit(), scene + 1); });
+    m.addItem ("Apagar cena"_t, Session::getNumScenes (state.edit()) > 1, false, [&st, scene]
     {
         st.edit().getUndoManager().beginNewTransaction();
         if (auto c = st.getSelectedClip(); c != nullptr && c->getClipSlot() != nullptr && c->getClipSlot()->getIndex() == scene)
@@ -660,10 +661,10 @@ void SessionGrid::showSceneMenu (int scene)
 void SessionGrid::renameScene (int scene)
 {
     auto& st = state;
-    auto w = std::make_shared<juce::AlertWindow> ("Renomear cena", "", juce::MessageBoxIconType::NoIcon);
+    auto w = std::make_shared<juce::AlertWindow> ("Renomear cena"_t, "", juce::MessageBoxIconType::NoIcon);
     w->addTextEditor ("name", Session::getSceneName (state.edit(), scene));
     w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->addButton ("Cancelar"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
     w->enterModalState (true, juce::ModalCallbackFunction::create ([w, &st, scene] (int r)
     {
         if (r == 1) Session::setSceneName (st.edit(), scene, w->getTextEditorContents ("name"));
@@ -679,10 +680,10 @@ SessionView::SessionView (AppState& s) : state (s), grid (s)
 
     controllerLabel.setColour (juce::Label::textColourId, Colours::accent);
     controllerLabel.setJustificationType (juce::Justification::centredRight);
-    controllerLabel.setTooltip ("Os pads lançam os clipes do quadro laranja; as setas do controlador movem o quadro"_u);
+    controllerLabel.setTooltip ("Os pads lançam os clipes do quadro laranja; as setas do controlador movem o quadro"_t);
     addAndMakeVisible (controllerLabel);
 
-    quantLabel.setText ("Lançar em"_u, juce::dontSendNotification);
+    quantLabel.setText ("Lançar em"_t, juce::dontSendNotification);
     quantLabel.setColour (juce::Label::textColourId, Colours::textDim);
     quantLabel.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (quantLabel);
@@ -690,7 +691,7 @@ SessionView::SessionView (AppState& s) : state (s), grid (s)
     int id = 1;
     for (auto& o : Session::getQuantisationOptions())
         quantBox.addItem (o.name, id++);
-    quantBox.setTooltip ("Quando um clipe começa a tocar depois do clique (sincronizado com o compasso)"_u);
+    quantBox.setTooltip ("Quando um clipe começa a tocar depois do clique (sincronizado com o compasso)"_t);
     quantBox.onChange = [this]
     {
         auto& opts = Session::getQuantisationOptions();
@@ -700,16 +701,16 @@ SessionView::SessionView (AppState& s) : state (s), grid (s)
     };
     addAndMakeVisible (quantBox);
 
-    addSceneButton.setButtonText ("+ Cena");
+    addSceneButton.setButtonText ("+ Cena"_t);
     addSceneButton.onClick = [this]
     {
         state.edit().getUndoManager().beginNewTransaction();
         Session::insertScene (state.edit(), -1);
     };
-    stopAllButton.setButtonText ("Parar tudo");
+    stopAllButton.setButtonText ("Parar tudo"_t);
     stopAllButton.onClick = [this] { Session::stopAll (state.edit()); };
-    backButton.setButtonText ("Voltar ao arranjo");
-    backButton.setTooltip ("Para os clipes da sessão e faz todas as faixas tocarem o arranjo de novo"_u);
+    backButton.setButtonText ("Voltar ao arranjo"_t);
+    backButton.setTooltip ("Para os clipes da sessão e faz todas as faixas tocarem o arranjo de novo"_t);
     backButton.setColour (juce::TextButton::buttonColourId, Colours::accent);
     backButton.setColour (juce::TextButton::textColourOffId, juce::Colours::black);
     backButton.onClick = [this] { Session::backToArrangement (state.edit()); };
@@ -754,7 +755,7 @@ void SessionView::timerCallback()
     juce::String connected;
     if (auto hub = state.controllers)
         connected = hub->getConnectedNames().joinIntoString (", ");
-    const auto text = connected.isNotEmpty() ? connected + " conectado" : juce::String();
+    const auto text = connected.isNotEmpty() ? connected + " conectado"_t : juce::String();
     if (controllerLabel.getText() != text)
     {
         controllerLabel.setText (text, juce::dontSendNotification);

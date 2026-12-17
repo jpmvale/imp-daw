@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "ui/UiTimer.h"
 #include "ui/AppState.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -35,9 +36,9 @@ namespace imp
 
         juce::TextButton toStartButton { "|<" },
                          playButton, stopButton, recordButton, recordMenuButton,
-                         loopButton { "Loop" }, punchButton { "Punch" }, metronomeButton { juce::String::fromUTF8 ("Metr\xc3\xb4nomo") },
-                         settingsButton { juce::String::fromUTF8 ("\xc3\x81udio/MIDI") },
-                         arrangeViewButton { "Arranjo" }, sessionViewButton { juce::String::fromUTF8 ("Sess\xc3\xa3o") };
+                         loopButton { "Loop" }, punchButton { "Punch" }, metronomeButton { "Metr\xc3\xb4nomo"_t },
+                         settingsButton { "\xc3\x81udio/MIDI"_t },
+                         arrangeViewButton { "Arranjo"_t }, sessionViewButton { "Sess\xc3\xa3o"_t };
         MenuButton linkButton { "Link" };
         juce::TextButton cpuButton { "CPU" };
         int cpuTicks = 0;

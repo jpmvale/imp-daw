@@ -3,6 +3,7 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Project.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -23,7 +24,7 @@ void RoomView::setPanner (SurroundPanner* p)
 {
     panner = p;
     setMouseCursor (p != nullptr ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
-    setTooltip (p != nullptr ? "Arraste para mudar o lugar do som na sala (de cima, a frente em cima). Duplo clique volta para a frente."_u
+    setTooltip (p != nullptr ? "Arraste para mudar o lugar do som na sala (de cima, a frente em cima). Duplo clique volta para a frente."_t
                              : juce::String());
     repaint();
 }
@@ -162,7 +163,7 @@ void RoomView::paint (juce::Graphics& g)
         {
             g.setColour (Colours::text);
             g.setFont (juce::FontOptions (10.0f));
-            g.drawText ("altura " + juce::String (juce::roundToInt (z * 100.0f)) + "%",
+            g.drawText ("altura "_t + juce::String (juce::roundToInt (z * 100.0f)) + "%",
                         juce::Rectangle<float> (70.0f, 12.0f).withCentre (centre.translated (0.0f, dot + 9.0f)), juce::Justification::centred);
         }
     }
@@ -298,8 +299,8 @@ void SurroundCard::resized()
 //==============================================================================
 SurroundMasterPanel::SurroundMasterPanel (AppState& s) : state (s)
 {
-    formatLabel.setText ("Formato (caixas de som)", juce::dontSendNotification);
-    monitorLabel.setText ("Ouvir a mixagem em", juce::dontSendNotification);
+    formatLabel.setText ("Formato (caixas de som)"_t, juce::dontSendNotification);
+    monitorLabel.setText ("Ouvir a mixagem em"_t, juce::dontSendNotification);
     for (auto* l : { &formatLabel, &monitorLabel, &hintLabel })
     {
         l->setColour (juce::Label::textColourId, Colours::textDim);
@@ -310,7 +311,7 @@ SurroundMasterPanel::SurroundMasterPanel (AppState& s) : state (s)
 
     formatBox.addItemList (Surround::getFormatNames(), 1);
     formatBox.setTooltip ("Surround e Atmos: cada faixa ganha um card Surround no fim da cadeia para ser posicionada na sala, "
-                          "e a exportação sai com um canal por caixa."_u);
+                          "e a exportação sai com um canal por caixa."_t);
     formatBox.onChange = [this]
     {
         const auto f = (Surround::Format) juce::jmax (0, formatBox.getSelectedItemIndex());
@@ -328,7 +329,7 @@ SurroundMasterPanel::SurroundMasterPanel (AppState& s) : state (s)
         Surround::setMonitor (state.edit(), (Surround::Monitor) juce::jmax (0, monitorBox.getSelectedItemIndex()));
     };
     monitorBox.setTooltip ("Fones: as caixas viram som 3D para fones de ouvido. Estéreo: a mistura que um aparelho estéreo faria. "
-                           "Caixas de som: uma saída por caixa (precisa de uma interface com tantas saídas)."_u);
+                           "Caixas de som: uma saída por caixa (precisa de uma interface com tantas saídas)."_t);
     addAndMakeVisible (monitorBox);
     addAndMakeVisible (room);
 
@@ -352,8 +353,8 @@ void SurroundMasterPanel::refresh()
     room.setFormat (on ? f : Surround::Format::stereo);
     room.setVisible (on);
     hintLabel.setText (on ? "Cada faixa termina num card Surround: arraste o som pela sala. Loudness, limiter "
-                            "e exportação usam todas as caixas."_u
-                          : "Para mixar em 5.1, 7.1 ou Dolby Atmos (bed 7.1.4), escolha o formato aqui."_u,
+                            "e exportação usam todas as caixas."_t
+                          : "Para mixar em 5.1, 7.1 ou Dolby Atmos (bed 7.1.4), escolha o formato aqui."_t,
                        juce::dontSendNotification);
     if (auto parent = getParentComponent())
         parent->resized();   // the Master tab makes room for the speakers

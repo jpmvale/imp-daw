@@ -4,6 +4,7 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Modulation.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -46,7 +47,7 @@ public:
         {
             g.setColour (Colours::textDim);
             g.setFont (juce::FontOptions (10.5f));
-            g.drawText (juce::String::fromUTF8 ("dê play para ver"), getLocalBounds(), juce::Justification::centred);
+            g.drawText ("dê play para ver"_t, getLocalBounds(), juce::Justification::centred);
         }
     }
 
@@ -71,12 +72,12 @@ public:
         amount.textFromValueFunction = [] (double v) { return ModulationUI::amountText ((float) v); };
         amount.setDoubleClickReturnValue (true, 0.5);
         amount.setColour (juce::Slider::trackColourId, Colours::modulation.withAlpha (0.45f));
-        amount.setTooltip ("Quanto o LFO move este parâmetro (negativo inverte)"_u);
+        amount.setTooltip ("Quanto o LFO move este parâmetro (negativo inverte)"_t);
         amount.onDragStart = [this] { owner.state.edit().getUndoManager().beginNewTransaction(); };
         amount.onValueChange = [this] { Modulation::link (*param, *owner.lfo, (float) amount.getValue()); };
         addAndMakeVisible (amount);
 
-        remove.setTooltip ("Desligar");
+        remove.setTooltip ("Desligar"_t);
         remove.onClick = [this]
         {
             owner.state.edit().getUndoManager().beginNewTransaction();
@@ -127,12 +128,12 @@ LfoCard::LfoCard (AppState& s, te::Track& t, te::LFOModifier& l) : lfo (&l), sta
         };
         addAndMakeVisible (box);
     };
-    setupBox (waveBox, waveLabel, "Forma", Modulation::getWaveNames(), lfo->waveParam);
-    setupBox (syncBox, syncLabel, "Tempo", Modulation::getSyncNames(), lfo->syncTypeParam);
-    setupBox (rateBox, rateLabel, "Ciclo", Modulation::getRateNames(), lfo->rateTypeParam);
-    syncBox.setTooltip (juce::String::fromUTF8 ("Preso à música: o LFO acompanha a posição da música. "
-                                                "Reinicia a cada nota: volta ao começo quando uma nota toca."));
-    rateBox.setTooltip (juce::String::fromUTF8 ("Duração de um ciclo, em notas da música, ou Hz (use o knob Velocidade)."));
+    setupBox (waveBox, waveLabel, "Forma"_t, Modulation::getWaveNames(), lfo->waveParam);
+    setupBox (syncBox, syncLabel, "lfo@@Tempo"_t, Modulation::getSyncNames(), lfo->syncTypeParam);
+    setupBox (rateBox, rateLabel, "Ciclo"_t, Modulation::getRateNames(), lfo->rateTypeParam);
+    syncBox.setTooltip ("Preso à música: o LFO acompanha a posição da música. "
+                                                "Reinicia a cada nota: volta ao começo quando uma nota toca."_t);
+    rateBox.setTooltip ("Duração de um ciclo, em notas da música, ou Hz (use o knob Velocidade)."_t);
 
     bipolarButton.onClick = [this]
     {
@@ -147,7 +148,7 @@ LfoCard::LfoCard (AppState& s, te::Track& t, te::LFOModifier& l) : lfo (&l), sta
     scope = std::make_unique<Scope> (*lfo);
     addAndMakeVisible (*scope);
 
-    removeButton.setTooltip ("Apagar este LFO");
+    removeButton.setTooltip ("Apagar este LFO"_t);
     removeButton.onClick = [this]
     {
         state.edit().getUndoManager().beginNewTransaction();
@@ -155,15 +156,15 @@ LfoCard::LfoCard (AppState& s, te::Track& t, te::LFOModifier& l) : lfo (&l), sta
     };
     addAndMakeVisible (removeButton);
 
-    targetsLabel.setText ("O QUE ELE MOVE", juce::dontSendNotification);
+    targetsLabel.setText ("O QUE ELE MOVE"_t, juce::dontSendNotification);
     targetsLabel.setFont (juce::FontOptions (10.5f, juce::Font::bold));
     targetsLabel.setColour (juce::Label::textColourId, Colours::textDim);
     addAndMakeVisible (targetsLabel);
     targetsView.setViewedComponent (&targetsContent, false);
     targetsView.setScrollBarsShown (true, false);
     addAndMakeVisible (targetsView);
-    addTargetButton.setTooltip (juce::String::fromUTF8 ("Escolher um parâmetro para o LFO mover. "
-                                                        "Ou clique com o botão direito em qualquer knob > Modular com."));
+    addTargetButton.setTooltip ("Escolher um parâmetro para o LFO mover. "
+                                                        "Ou clique com o botão direito em qualquer knob > Modular com."_t);
     addTargetButton.onClick = [this] { showTargetMenu(); };
     addAndMakeVisible (addTargetButton);
 

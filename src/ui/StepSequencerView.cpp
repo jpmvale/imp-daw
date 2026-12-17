@@ -7,14 +7,15 @@
 #include "ui/Theme.h"
 #include "ui/Strings.h"
 #include "model/Patterns.h"
+#include "model/Language.h"
 
 namespace imp
 {
 StepSequencerView::StepSequencerView (AppState& s) : state (s)
 {
-    stepsBox.addItem ("16 passos", 16);
-    stepsBox.addItem ("32 passos", 32);
-    stepsBox.addItem ("8 passos", 8);
+    stepsBox.addItem ("16 passos"_t, 16);
+    stepsBox.addItem ("32 passos"_t, 32);
+    stepsBox.addItem ("8 passos"_t, 8);
     stepsBox.onChange = [this]
     {
         if (clip == nullptr) return;
@@ -28,7 +29,7 @@ StepSequencerView::StepSequencerView (AppState& s) : state (s)
     addAndMakeVisible (stepsBox);
 
     kitBox.addItemList (DrumKit::getKitNames(), 1);
-    kitBox.setTooltip ("Troca os sons de todas as linhas pelo kit escolhido (os padrões continuam)"_u);
+    kitBox.setTooltip ("Troca os sons de todas as linhas pelo kit escolhido (os padrões continuam)"_t);
     kitBox.onChange = [this]
     {
         auto t = clip != nullptr ? dynamic_cast<te::AudioTrack*> (clip->getTrack()) : nullptr;
@@ -43,10 +44,10 @@ StepSequencerView::StepSequencerView (AppState& s) : state (s)
     addAndMakeVisible (kitBox);
 
     clearButton.onClick = [this] { if (clip != nullptr) { state.edit().getUndoManager().beginNewTransaction(); clip->getPattern (0).clear(); } };
-    randomButton.setButtonText ("Aleatório"_u);
+    randomButton.setButtonText ("Aleatório"_t);
     randomButton.onClick = [this] { if (clip != nullptr) { state.edit().getUndoManager().beginNewTransaction(); clip->getPattern (0).randomiseSteps(); } };
-    newPatternButton.setButtonText ("Novo padrão"_u);
-    newPatternButton.setTooltip ("Cria outro clipe de bateria depois do último"_u);
+    newPatternButton.setButtonText ("Novo padrão"_t);
+    newPatternButton.setTooltip ("Cria outro clipe de bateria depois do último"_t);
     newPatternButton.onClick = [this]
     {
         if (clip == nullptr) return;
@@ -61,12 +62,12 @@ StepSequencerView::StepSequencerView (AppState& s) : state (s)
         }
     };
 
-    grooveButton.setTooltip ("Batidas prontas: troca os passos deste clipe por um groove"_u);
+    grooveButton.setTooltip ("Batidas prontas: troca os passos deste clipe por um groove"_t);
     grooveButton.onClick = [this]
     {
         if (clip == nullptr) return;
         juce::PopupMenu m;
-        auto names = Patterns::getDrumPatternNames();
+        auto names = Language::translateAll (Patterns::getDrumPatternNames());
         for (int i = 0; i < names.size(); ++i)
             m.addItem (names[i] + " (" + juce::String (Patterns::getDrumPatternBpm (i)) + " BPM)", [this, i, c = te::StepClip::Ptr (clip)]
             {
@@ -86,14 +87,14 @@ StepSequencerView::StepSequencerView (AppState& s) : state (s)
                 stepsBox.setSelectedId (16, juce::dontSendNotification);
                 repaint();
             });
-        m.addSubMenu ("Groove e o BPM dele"_u, withTempo);
+        m.addSubMenu ("Groove e o BPM dele"_t, withTempo);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (grooveButton));
     };
 
-    feelButton.setTooltip ("Groove: o balanço com que os passos tocam (swing, boom bap, lo-fi...). Uma intensidade para a música toda"_u);
+    feelButton.setTooltip ("Groove: o balanço com que os passos tocam (swing, boom bap, lo-fi...). Uma intensidade para a música toda"_t);
     feelButton.onClick = [this] { if (clip != nullptr) showGrooveMenu (*clip, feelButton, [this] { repaint(); }); };
-    humanButton.setButtonText ("Humanizar");
-    humanButton.setTooltip ("Varia um pouco a força de cada passo ligado, para soar tocado"_u);
+    humanButton.setButtonText ("Humanizar"_t);
+    humanButton.setTooltip ("Varia um pouco a força de cada passo ligado, para soar tocado"_t);
     humanButton.onClick = [this]
     {
         if (clip == nullptr) return;
@@ -113,7 +114,7 @@ StepSequencerView::StepSequencerView (AppState& s) : state (s)
     titleLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     addAndMakeVisible (titleLabel);
 
-    emptyLabel.setText ("Selecione um clipe de bateria (ou uma faixa de bateria) para editar os passos."_u, juce::dontSendNotification);
+    emptyLabel.setText ("Selecione um clipe de bateria (ou uma faixa de bateria) para editar os passos."_t, juce::dontSendNotification);
     emptyLabel.setJustificationType (juce::Justification::centred);
     emptyLabel.setColour (juce::Label::textColourId, Colours::textDim);
     addChildComponent (emptyLabel);
@@ -303,18 +304,18 @@ void StepSequencerView::paint (juce::Graphics& g)
         g.fillRoundedRectangle (addR.toFloat(), 4.0f);
         g.setColour (Colours::textDim);
         g.setFont (juce::FontOptions (13.0f));
-        g.drawText ("+ Som", addR.reduced (8, 0), juce::Justification::centredLeft);
+        g.drawText ("+ Som"_t, addR.reduced (8, 0), juce::Justification::centredLeft);
         if (dropRow >= 0)
         {
             g.setFont (juce::FontOptions (12.0f));
-            g.drawText (dropRow == numChans ? "Solte para criar uma linha nova com este som"_u : "Solte para trocar o som desta linha"_u,
+            g.drawText (dropRow == numChans ? "Solte para criar uma linha nova com este som"_t : "Solte para trocar o som desta linha"_t,
                         juce::Rectangle<int> (area.getX(), y, area.getWidth(), rowHeight()), juce::Justification::centredLeft);
         }
     }
 
     g.setColour (Colours::textDim);
     g.setFont (juce::FontOptions (11.0f));
-    g.drawText ("Clique para ligar/desligar. Arraste para pintar. Roda do mouse muda a intensidade. Clique no nome para ouvir, em \"...\" para volume, afinação, choke e trocar o som. Arraste samples para as linhas."_u,
+    g.drawText ("Clique para ligar/desligar. Arraste para pintar. Roda do mouse muda a intensidade. Clique no nome para ouvir, em \"...\" para volume, afinação, choke e trocar o som. Arraste samples para as linhas."_t,
                 getLocalBounds().removeFromBottom (18).reduced (10, 0), juce::Justification::centredLeft);
 }
 
@@ -433,7 +434,7 @@ te::AudioTrack* StepSequencerView::getTrack() const
 
 void StepSequencerView::loadSample (int channel)
 {
-    auto chooser = std::make_shared<juce::FileChooser> ("Escolha um sample", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+    auto chooser = std::make_shared<juce::FileChooser> ("Escolha um sample"_t, juce::File::getSpecialLocation (juce::File::userMusicDirectory),
                                                         "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
     te::StepClip::Ptr c = clip;
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -454,7 +455,7 @@ void StepSequencerView::loadSample (int channel)
 
 void StepSequencerView::addSampleRow()
 {
-    auto chooser = std::make_shared<juce::FileChooser> ("Escolha um sample para a linha nova", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+    auto chooser = std::make_shared<juce::FileChooser> ("Escolha um sample para a linha nova"_t, juce::File::getSpecialLocation (juce::File::userMusicDirectory),
                                                         "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this, chooser] (const juce::FileChooser& fc)
@@ -493,18 +494,18 @@ void StepSequencerView::showPadMenu (int channel)
 
     juce::PopupMenu m;
     m.addSectionHeader (ch->name.get());
-    m.addItem ("Trocar som..."_u, [this, channel] { loadSample (channel); });
-    m.addItem ("Ouvir"_u, [this, channel] { previewChannel (channel); });
+    m.addItem ("Trocar som..."_t, [this, channel] { loadSample (channel); });
+    m.addItem ("Ouvir"_t, [this, channel] { previewChannel (channel); });
     m.addSeparator();
 
     juce::PopupMenu volume;
     for (float db : { 6.0f, 3.0f, 0.0f, -3.0f, -6.0f, -9.0f, -12.0f, -18.0f })
         volume.addItem ((db > 0 ? "+" : "") + juce::String (db, 0) + " dB", true, std::abs (pad.gainDb - db) < 0.1f,
                         change ([db, pan = pad.pan] (te::AudioTrack& tr, int n) { DrumPads::setGain (tr, n, db, pan); }));
-    m.addSubMenu ("Volume (" + juce::String (pad.gainDb, 0) + " dB)", volume, pad.soundIndex >= 0);
+    m.addSubMenu ("Volume ("_t + juce::String (pad.gainDb, 0) + " dB)", volume, pad.soundIndex >= 0);
 
     juce::PopupMenu pan;
-    const std::pair<float, const char*> pans[] = { { -1.0f, "Esquerda" }, { -0.5f, "Meio esquerda" }, { 0.0f, "Centro" }, { 0.5f, "Meio direita" }, { 1.0f, "Direita" } };
+    const std::pair<float, juce::String> pans[] = { { -1.0f, "Esquerda"_t }, { -0.5f, "Meio esquerda"_t }, { 0.0f, "Centro"_t }, { 0.5f, "Meio direita"_t }, { 1.0f, "Direita"_t } };
     for (auto& [v, name] : pans)
         pan.addItem (name, true, std::abs (pad.pan - v) < 0.05f,
                      change ([v = v, db = pad.gainDb] (te::AudioTrack& tr, int n) { DrumPads::setGain (tr, n, db, v); }));
@@ -512,24 +513,24 @@ void StepSequencerView::showPadMenu (int channel)
 
     juce::PopupMenu tune;
     for (int st : { 12, 7, 5, 3, 2, 1, 0, -1, -2, -3, -5, -7, -12 })
-        tune.addItem ((st > 0 ? "+" : "") + juce::String (st) + (std::abs (st) == 1 ? " semitom" : " semitons"), true, pad.tuneSemitones == st,
+        tune.addItem ((st > 0 ? "+" : "") + juce::String (st) + (std::abs (st) == 1 ? " semitom"_t : " semitons"_t), true, pad.tuneSemitones == st,
                       change ([st] (te::AudioTrack& tr, int n) { DrumPads::setTune (tr, n, st); }));
-    m.addSubMenu ("Afinação"_u + (pad.tuneSemitones != 0 ? " (" + juce::String (pad.tuneSemitones > 0 ? "+" : "") + juce::String (pad.tuneSemitones) + ")" : juce::String()),
+    m.addSubMenu ("Afinação"_t + (pad.tuneSemitones != 0 ? " (" + juce::String (pad.tuneSemitones > 0 ? "+" : "") + juce::String (pad.tuneSemitones) + ")" : juce::String()),
                   tune, pad.soundIndex >= 0);
 
     juce::PopupMenu choke;
-    choke.addItem ("Nenhum", true, pad.chokeGroup == 0, change ([] (te::AudioTrack& tr, int n) { DrumPads::setChokeGroup (tr, n, 0); }));
+    choke.addItem ("Nenhum"_t, true, pad.chokeGroup == 0, change ([] (te::AudioTrack& tr, int n) { DrumPads::setChokeGroup (tr, n, 0); }));
     for (int g = 1; g <= 4; ++g)
-        choke.addItem ("Grupo " + juce::String (g), true, pad.chokeGroup == g,
+        choke.addItem ("Grupo "_t + juce::String (g), true, pad.chokeGroup == g,
                        change ([g] (te::AudioTrack& tr, int n) { DrumPads::setChokeGroup (tr, n, g); }));
     choke.addSeparator();
-    choke.addItem ("Um som do grupo corta os outros: o chimbal fechado corta o aberto"_u, false, false, nullptr);
-    m.addSubMenu ("Grupo de choke"_u + (pad.chokeGroup > 0 ? " (" + juce::String (pad.chokeGroup) + ")" : juce::String()), choke, pad.soundIndex >= 0);
+    choke.addItem ("Um som do grupo corta os outros: o chimbal fechado corta o aberto"_t, false, false, nullptr);
+    m.addSubMenu ("Grupo de choke"_t + (pad.chokeGroup > 0 ? " (" + juce::String (pad.chokeGroup) + ")" : juce::String()), choke, pad.soundIndex >= 0);
 
-    m.addItem ("Tocar o som inteiro"_u, pad.soundIndex >= 0, pad.oneShot,
+    m.addItem ("Tocar o som inteiro"_t, pad.soundIndex >= 0, pad.oneShot,
                change ([one = pad.oneShot] (te::AudioTrack& tr, int n) { DrumPads::setOneShot (tr, n, ! one); }));
     m.addSeparator();
-    m.addItem ("Remover linha"_u, clip->getChannels().size() > 1, false, [this, note]
+    m.addItem ("Remover linha"_t, clip->getChannels().size() > 1, false, [this, note]
     {
         if (auto tr = getTrack())
         {

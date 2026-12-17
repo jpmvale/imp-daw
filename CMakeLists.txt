@@ -137,6 +137,7 @@ set(CORE_SOURCES
     src/model/Patterns.cpp
     src/model/ClipEdit.cpp
     src/model/Takes.cpp
+    src/model/Language.cpp
     src/model/ClipOps.cpp
     src/model/ProjectFiles.cpp
     src/model/PluginGuard.cpp
@@ -218,15 +219,15 @@ juce_add_gui_app(Imp
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon.png"
     VERSION ${PROJECT_VERSION}
     MICROPHONE_PERMISSION_ENABLED TRUE
-    MICROPHONE_PERMISSION_TEXT "O Imp usa o microfone para gravar audio."
+    MICROPHONE_PERMISSION_TEXT "O Imp usa o microfone para gravar audio. / Imp uses the microphone to record audio."
     NEEDS_CURL TRUE          # Linux downloads (the stem separation model) go through curl
     NEEDS_WEB_BROWSER FALSE
     # macOS 15+ asks before an app talks to the local network (Ableton Link uses it)
-    PLIST_TO_MERGE "<plist><dict><key>NSLocalNetworkUsageDescription</key><string>O Imp usa a rede local para o Ableton Link: tocar no mesmo andamento que outros apps.</string></dict></plist>"
+    PLIST_TO_MERGE "<plist><dict><key>NSLocalNetworkUsageDescription</key><string>O Imp usa a rede local para o Ableton Link: tocar no mesmo andamento que outros apps. / Imp uses the local network for Ableton Link: playing in time with other apps.</string></dict></plist>"
     PLUGINHOST_AU TRUE)
 
 juce_generate_juce_header(Imp)
-juce_add_binary_data(ImpAssets SOURCES resources/icon.png resources/fonts/Bravura.otf)
+juce_add_binary_data(ImpAssets SOURCES resources/icon.png resources/fonts/Bravura.otf resources/lang/en.txt)
 target_sources(Imp PRIVATE ${CORE_SOURCES} ${UI_SOURCES})
 target_link_libraries(Imp PRIVATE ImpAssets)
 imp_configure(Imp)

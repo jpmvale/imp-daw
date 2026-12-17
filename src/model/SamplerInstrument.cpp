@@ -1,6 +1,7 @@
 #include "model/SamplerInstrument.h"
 #include "model/ProjectFiles.h"
 #include "model/InstrumentLibrary.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -41,10 +42,10 @@ SamplerInstrument::SamplerInstrument (te::PluginCreationInfo info) : te::Plugin 
     decayParam   = addParam ("decay", "Decay", timeRange, ms, parse);
     sustainParam = addParam ("sustain", "Sustain", { 0.0f, 1.0f }, [] (float v) { return juce::String (juce::roundToInt (v * 100)) + "%"; }, parse);
     releaseParam = addParam ("release", "Release", timeRange, ms, parse);
-    gainParam    = addParam ("gain", "Ganho", { -40.0f, 12.0f }, [] (float v) { return juce::String (v, 1) + " dB"; }, parse);
-    tuneParam    = addParam ("tune", "Afinar", { -24.0f, 24.0f }, [] (float v) { return juce::String (v, 2) + " st"; }, parse);
-    startParam   = addParam ("start", juce::String::fromUTF8 ("Início"), { 0.0f, 1.0f }, [] (float v) { return juce::String (juce::roundToInt (v * 100)) + "%"; }, parse);
-    endParam     = addParam ("end", "Fim", { 0.0f, 1.0f }, [] (float v) { return juce::String (juce::roundToInt (v * 100)) + "%"; }, parse);
+    gainParam    = addParam ("gain", "Ganho"_t, { -40.0f, 12.0f }, [] (float v) { return juce::String (v, 1) + " dB"; }, parse);
+    tuneParam    = addParam ("tune", "Afinar"_t, { -24.0f, 24.0f }, [] (float v) { return juce::String (v, 2) + " st"; }, parse);
+    startParam   = addParam ("start", "Início"_t, { 0.0f, 1.0f }, [] (float v) { return juce::String (juce::roundToInt (v * 100)) + "%"; }, parse);
+    endParam     = addParam ("end", "Fim"_t, { 0.0f, 1.0f }, [] (float v) { return juce::String (juce::roundToInt (v * 100)) + "%"; }, parse);
     glideParam   = addParam ("glide", "Glide", { 0.0f, 1000.0f, 0.0f, 0.4f }, ms, parse);
 
     attackParam->attachToCurrentValue (attackValue);

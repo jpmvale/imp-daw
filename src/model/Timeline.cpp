@@ -1,4 +1,5 @@
 #include "model/Timeline.h"
+#include "model/Language.h"
 
 namespace imp::Timeline
 {
@@ -170,7 +171,7 @@ juce::String suggestMarkerName (te::Edit& edit)
         for (auto& m : existing) used = used || m.name == name;
         if (! used) return name;
     }
-    return juce::String::fromUTF8 ("Seção ") + juce::String ((int) existing.size() + 1);
+    return "Seção "_t + juce::String ((int) existing.size() + 1);
 }
 
 double getNextMarkerBeat (te::Edit& edit, double beat)

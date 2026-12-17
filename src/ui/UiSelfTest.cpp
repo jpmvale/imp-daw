@@ -18,9 +18,58 @@
 #include "model/UndoHistory.h"
 #include "model/PluginSandbox.h"
 #include "model/SandboxOS.h"
+#include "model/Language.h"
 
 namespace imp
 {
+namespace
+{
+    /** Interface text that still reads as Portuguese (run in another language). */
+    bool looksPortuguese (const juce::String& text)
+    {
+        static const juce::String letters = juce::String::fromUTF8 ("ãõçáéíóúâêôàÃÕÇÁÉÍÓÚÂÊÔ");
+        if (text.containsAnyOf (letters))
+            return true;
+        static const juce::StringArray words { "de", "da", "das", "dos", "para", "com", "sem", "uma", "faixa", "faixas", "clipe", "clipes",
+                                               "nota", "notas", "efeito", "efeitos", "abrir", "salvar", "novo", "nova", "gravar", "tocar",
+                                               "parar", "apagar", "ligar", "desligar", "mostrar", "arquivo", "projeto", "sons", "ou", "nos",
+                                               "nas", "ao", "aos", "pelo", "pela", "mais", "menos", "aqui", "isso", "este", "esta", "ajuda",
+                                               "exibir", "editar", "desfazer", "refazer", "nenhum", "nenhuma", "escolha", "batida", "bateria" };
+        for (auto& w : juce::StringArray::fromTokens (text.toLowerCase(), " ,.:;()/[]+\n\"'?!", {}))
+            if (words.contains (w))
+                return true;
+        return false;
+    }
+
+    /** The texts a component and its children show: labels, buttons, tooltips, lists. */
+    void collectTexts (juce::Component& c, juce::StringArray& out, const juce::Component* skip)
+    {
+        if (&c == skip)
+            return;
+        if (auto l = dynamic_cast<juce::Label*> (&c))           out.add (l->getText());
+        if (auto b = dynamic_cast<juce::Button*> (&c))          out.add (b->getButtonText());
+        if (auto t = dynamic_cast<juce::TooltipClient*> (&c))   out.add (t->getTooltip());
+        if (auto box = dynamic_cast<juce::ComboBox*> (&c))
+        {
+            out.add (box->getTextWhenNothingSelected());
+            for (int i = 0; i < box->getNumItems(); ++i)
+                out.add (box->getItemText (i));
+        }
+        for (auto child : c.getChildren())
+            collectTexts (*child, out, skip);
+    }
+
+    void collectMenuTexts (const juce::PopupMenu& menu, juce::StringArray& out)
+    {
+        for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+        {
+            out.add (it.getItem().text);
+            if (auto sub = it.getItem().subMenu.get())
+                collectMenuTexts (*sub, out);
+        }
+    }
+}
+
 bool UiSelfTest::isRequested()            { return getRequestedFolder() != juce::File(); }
 
 juce::File UiSelfTest::getRequestedFolder()
@@ -95,6 +144,48 @@ void UiSelfTest::build()
             main.tabs->setCurrentTabIndex (i);
             snapshot (name);
         } });
+
+    // The interface's language: the File menu offers each one; in another language no
+    // Portuguese is left on the screens or in the menus (IMP_LANGUAGE=en in CI)
+    steps.push_back ({ "idioma", [this, &state]
+    {
+        juce::StringArray languages;
+        const auto fileMenu = main.getMenuForIndex (0, {});
+        for (juce::PopupMenu::MenuItemIterator it (fileMenu); it.next();)
+            if (it.getItem().text == juce::String::fromUTF8 ("Idioma / Language") && it.getItem().subMenu != nullptr)
+                for (juce::PopupMenu::MenuItemIterator inner (*it.getItem().subMenu); inner.next();)
+                    languages.add (inner.getItem().text);
+        check (languages.contains (juce::String::fromUTF8 ("Português")) && languages.contains ("English"),
+               "Arquivo > Idioma / Language oferece " + languages.joinIntoString (", "));
+        if (Language::isSource())
+            return;
+
+        juce::StringArray texts;
+        for (int i = 0; i < main.tabs->getNumTabs(); ++i)
+        {
+            main.tabs->setCurrentTabIndex (i);
+            collectTexts (*main.getTopLevelComponent(), texts, main.browser.get());   // the browser shows file names
+        }
+        state.showSession (true);
+        collectTexts (*main.getTopLevelComponent(), texts, main.browser.get());
+        state.showSession (false);
+        main.tabs->setCurrentTabIndex (MainComponent::pianoRollTab);
+        const auto bar = main.getMenuBarNames();
+        texts.addArray (bar);
+        for (int i = 0; i < bar.size(); ++i)
+            collectMenuTexts (main.getMenuForIndex (i, bar[i]), texts);
+        texts.removeEmptyStrings();
+        texts.removeDuplicates (false);
+
+        juce::StringArray portuguese;
+        for (auto& t : texts)
+            if (looksPortuguese (t) && ! t.contains (juce::String::fromUTF8 ("Português")) && ! t.contains ("Idioma / Language"))
+                portuguese.add ("\"" + t.replace ("\n", " ").substring (0, 80) + "\"");
+        check (texts.size() > 200 && portuguese.isEmpty(), "interface em " + Language::getDisplayName (Language::getCurrent()) + ": "
+               + juce::String (texts.size()) + " textos, " + juce::String (portuguese.size()) + " em portugues"
+               + (portuguese.isEmpty() ? juce::String() : ": " + portuguese.joinIntoString (", ").substring (0, 1500)));
+        snapshot ("24-idioma");
+    } });
 
     steps.push_back ({ "laco", [this, &state, shared]
     {
@@ -422,7 +513,7 @@ void UiSelfTest::build()
             if (type == VocoderPlugin::xmlTypeName) vocCard = card;
         }
         check (found == 8, "os 8 efeitos novos aparecem na cadeia (" + juce::String (found) + ")");
-        check (convCard != nullptr && convCard->roomBox != nullptr && convCard->roomBox->getText() == "Sala"
+        check (convCard != nullptr && convCard->roomBox != nullptr && convCard->roomBox->getText() == "Sala"_t
                && ! convCard->knobs.isEmpty(), "reverb de convolucao mostra o espaco (Sala) e os botoes");
         check (vocCard != nullptr && vocCard->sidechainBox != nullptr && vocCard->sidechainBox->getNumItems() > 1,
                "vocoder mostra a lista de faixas portadoras");
@@ -448,7 +539,7 @@ void UiSelfTest::build()
         panel.refresh();
         auto& history = project.getUndoHistory();
         const auto names = history.getSteps();
-        const int effectsStep = names.indexOf (juce::String::fromUTF8 ("8 efeitos adicionados"));
+        const int effectsStep = names.indexOf ("% efeitos adicionados"_t.replace ("%", "8"));
         int unnamedSteps = 0;
         for (auto& n : names) if (n == UndoHistory::unnamed()) ++unnamedSteps;
         check (panel.getNumSteps() == names.size() && names.size() >= 5 && unnamedSteps * 2 < names.size(),

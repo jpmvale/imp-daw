@@ -1,4 +1,5 @@
 #include "model/Grooves.h"
+#include "model/Language.h"
 
 namespace imp::Grooves
 {
@@ -21,9 +22,9 @@ namespace
         return v;
     }
 
-    Groove make (const char* id, const char* name, int stepsPerBeat, std::vector<float> timing, std::vector<float> accent)
+    Groove make (const char* id, const juce::String& name, int stepsPerBeat, std::vector<float> timing, std::vector<float> accent)
     {
-        return { id, juce::String::fromUTF8 (name), stepsPerBeat, std::move (timing), std::move (accent) };
+        return { id, name, stepsPerBeat, std::move (timing), std::move (accent) };
     }
 
     void registerGroove (te::Engine& engine, const Groove& g)
@@ -106,13 +107,13 @@ const std::vector<Groove>& getBuiltIn()
         for (int pct : { 58, 66 })              g.push_back (swing (pct, 2));
 
         // Sixteenths unless said otherwise; timing in steps (+ = late), accents per step
-        g.push_back (make ("boombap", "Boom bap (atrasado)", 4,
+        g.push_back (make ("boombap", "Boom bap (atrasado)"_t, 4,
                            { 0.0f, 0.14f, 0.06f, 0.18f, 0.04f, 0.16f, 0.08f, 0.2f },
                            { 1.0f, 0.62f, 0.85f, 0.6f, 0.95f, 0.6f, 0.82f, 0.62f }));
-        g.push_back (make ("lofi", "Lo-fi (bêbado)", 4,
+        g.push_back (make ("lofi", "Lo-fi (bêbado)"_t, 4,
                            { 0.0f, 0.22f, 0.1f, 0.28f, 0.06f, 0.24f, 0.14f, 0.3f, 0.02f, 0.2f, 0.12f, 0.26f, 0.08f, 0.25f, 0.1f, 0.32f },
                            { 1.0f, 0.55f, 0.8f, 0.6f, 0.9f, 0.55f, 0.75f, 0.6f, 0.95f, 0.5f, 0.8f, 0.6f, 0.9f, 0.55f, 0.75f, 0.65f }));
-        g.push_back (make ("funk", "Funk carioca (tamborzão)", 4,
+        g.push_back (make ("funk", juce::String::fromUTF8 ("Funk carioca (tamborzão)"), 4,
                            { 0.0f, 0.02f, -0.03f, 0.06f, 0.0f, 0.04f, -0.02f, 0.05f },
                            { 1.0f, 0.6f, 0.7f, 0.95f, 0.65f, 0.7f, 0.95f, 0.6f }));
         g.push_back (make ("house", "House (shuffle)", 4,
@@ -121,7 +122,7 @@ const std::vector<Groove>& getBuiltIn()
         g.push_back (make ("dembow", "Reggaeton (dembow)", 4,
                            { 0.0f, 0.0f, 0.0f, 0.05f, 0.0f, 0.0f, 0.04f, 0.0f },
                            { 1.0f, 0.55f, 0.6f, 0.95f, 0.7f, 0.55f, 0.95f, 0.6f }));
-        g.push_back (make ("trap", "Trap (chimbal empurrado)", 4,
+        g.push_back (make ("trap", "Trap (chimbal empurrado)"_t, 4,
                            { 0.0f, -0.04f, 0.02f, -0.05f },
                            { 1.0f, 0.7f, 0.85f, 0.72f }));
         return g;

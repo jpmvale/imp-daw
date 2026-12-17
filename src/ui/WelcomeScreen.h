@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "model/Templates.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -29,8 +30,8 @@ namespace imp
         juce::StringArray recent;
         juce::Image icon;
         juce::String tip;
-        juce::TextButton openButton { "Abrir projeto..." }, closeButton { "Fechar" };
-        juce::ToggleButton showToggle { "Mostrar ao abrir o Imp" };
+        juce::TextButton openButton { "Abrir projeto..."_t }, closeButton { "Fechar"_t };
+        juce::ToggleButton showToggle { "Mostrar ao abrir o Imp"_t };
         juce::Rectangle<int> panel() const;
     };
 }

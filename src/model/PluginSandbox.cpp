@@ -5,6 +5,7 @@
 #include <mutex>
 #include <new>
 #include <thread>
+#include "model/Language.h"
 
 namespace imp
 {
@@ -427,9 +428,9 @@ SandboxedPlugin::SandboxedPlugin (te::PluginCreationInfo info)
     startTimer (250);
 
     if (! process->isUsable())
-        setStatus (Status::failed, juce::String::fromUTF8 ("Não consegui preparar a memória compartilhada com o plugin."));
+        setStatus (Status::failed, "Não consegui preparar a memória compartilhada com o plugin."_t);
     else if (PluginGuard::isSafeMode() || ! edit.shouldLoadPlugins())
-        setStatus (Status::off, juce::String::fromUTF8 ("Modo seguro: plugins de terceiros desligados."));
+        setStatus (Status::off, "Modo seguro: plugins de terceiros desligados."_t);
     else
         start();
 }
@@ -492,10 +493,10 @@ void SandboxedPlugin::start()
         juce::ValueTree reply;
         juce::String error;
         if (! p->launch (gen))
-            error = juce::String::fromUTF8 ("Não consegui abrir o processo do plugin.");
+            error = "Não consegui abrir o processo do plugin."_t;
         else if (reply = p->request (msg, 120000); ! reply.isValid())
-            error = p->connected.load() ? juce::String::fromUTF8 ("O plugin demorou demais para abrir.")
-                                        : juce::String::fromUTF8 ("O plugin travou ao abrir.");
+            error = p->connected.load() ? "O plugin demorou demais para abrir."_t
+                                        : "O plugin travou ao abrir."_t;
 
         juce::MessageManager::callAsync ([l = p->link, gen, reply, error]
         {
@@ -518,7 +519,7 @@ void SandboxedPlugin::loaded (const juce::ValueTree& reply)
     if (! (bool) reply["ok"])
     {
         process->stopChild (false);
-        setStatus (Status::failed, juce::String::fromUTF8 ("Não consegui abrir o plugin: ") + reply["error"].toString());
+        setStatus (Status::failed, "Não consegui abrir o plugin: "_t + reply["error"].toString());
         return;
     }
 
@@ -618,8 +619,8 @@ void SandboxedPlugin::processDied()
     process->stopChild (true);
     editorShowing = false;
     setStatus (Status::crashed, s == Status::starting
-                                  ? juce::String::fromUTF8 ("O plugin travou ao abrir e foi fechado. O Imp continua tocando.")
-                                  : juce::String::fromUTF8 ("O plugin travou e foi fechado. O Imp continua tocando; use Recarregar."));
+                                  ? "O plugin travou ao abrir e foi fechado. O Imp continua tocando."_t
+                                  : "O plugin travou e foi fechado. O Imp continua tocando; use Recarregar."_t);
 }
 
 bool SandboxedPlugin::Process::hasDied() const
@@ -638,7 +639,7 @@ void SandboxedPlugin::handleAsyncUpdate()
         return processDied();
     process->stopChild (true);
     editorShowing = false;
-    setStatus (Status::hung, juce::String::fromUTF8 ("O plugin parou de responder e foi fechado. O Imp continua tocando; use Recarregar."));
+    setStatus (Status::hung, "O plugin parou de responder e foi fechado. O Imp continua tocando; use Recarregar."_t);
 }
 
 void SandboxedPlugin::valueTreeParentChanged (juce::ValueTree& v)
@@ -1240,10 +1241,10 @@ namespace
 
             mapped = std::make_unique<juce::MemoryMappedFile> (juce::File (v["memory"].toString()), juce::MemoryMappedFile::readWrite, false);
             if (mapped->getData() == nullptr || mapped->getSize() < sizeof (Shared))
-                return fail (juce::String::fromUTF8 ("memória compartilhada indisponível"));
+                return fail ("memória compartilhada indisponível"_t);
             shared = static_cast<Shared*> (mapped->getData());
             if (! signal.open (v["signal"].toString().toRawUTF8()))
-                return fail (juce::String::fromUTF8 ("sinal entre processos indisponível"));
+                return fail ("sinal entre processos indisponível"_t);
 
             // Whatever the last process left unanswered
             shared->done.store (shared->request.load (std::memory_order_acquire), std::memory_order_release);
@@ -1533,7 +1534,7 @@ namespace
             if (editor == nullptr)
                 editor = new juce::GenericAudioProcessorEditor (*instance);
 
-            window = std::make_unique<EditorWindow> (instance->getName() + juce::String::fromUTF8 (" (isolado)"), editor, []
+            window = std::make_unique<EditorWindow> (instance->getName() + " (isolado)"_t, editor, []
             {
                 if (auto c = current())
                 {

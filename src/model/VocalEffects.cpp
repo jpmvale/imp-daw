@@ -1,6 +1,7 @@
 #include "model/VocalEffects.h"
 #include "model/ImpEffects.h"
 #include "model/Project.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -25,11 +26,11 @@ DeEsserPlugin::DeEsserPlugin (te::PluginCreationInfo info) : te::Plugin (info)
     rangeValue.referTo (state, "range", um, 10.0f);
     listenValue.referTo (state, "listen", um, 0.0f);
 
-    freqParam = addParam ("freq", juce::String::fromUTF8 ("Frequência"), { 3000.0f, 12000.0f, 0.0f, 0.5f }, hz, parse);
-    thresholdParam = addParam ("threshold", "Limiar", { -60.0f, 0.0f }, db, parse);
-    rangeParam = addParam ("range", juce::String::fromUTF8 ("Redução máx."), { 0.0f, 24.0f }, db, parse);
-    listenParam = addParam ("listen", juce::String::fromUTF8 ("Ouvir o chiado"), { 0.0f, 1.0f, 1.0f },
-                           [] (float v) { return v > 0.5f ? juce::String::fromUTF8 ("Sim") : juce::String::fromUTF8 ("Não"); }, parse);
+    freqParam = addParam ("freq", "Frequência"_t, { 3000.0f, 12000.0f, 0.0f, 0.5f }, hz, parse);
+    thresholdParam = addParam ("threshold", "Limiar"_t, { -60.0f, 0.0f }, db, parse);
+    rangeParam = addParam ("range", "Redução máx."_t, { 0.0f, 24.0f }, db, parse);
+    listenParam = addParam ("listen", "Ouvir o chiado"_t, { 0.0f, 1.0f, 1.0f },
+                           [] (float v) { return v > 0.5f ? "Sim"_t : "Não"_t; }, parse);
 
     freqParam->attachToCurrentValue (freqValue);
     thresholdParam->attachToCurrentValue (thresholdValue);
@@ -134,11 +135,11 @@ GatePlugin::GatePlugin (te::PluginCreationInfo info) : te::Plugin (info)
     holdValue.referTo (state, "holdMs", um, 60.0f);
     releaseValue.referTo (state, "releaseMs", um, 150.0f);
 
-    thresholdParam = addParam ("threshold", "Limiar", { -80.0f, 0.0f }, db, parse);
-    rangeParam = addParam ("range", juce::String::fromUTF8 ("Redução"), { 0.0f, 80.0f }, db, parse);
-    attackParam = addParam ("attack", "Ataque", { 0.1f, 50.0f, 0.0f, 0.4f }, ms, parse);
-    holdParam = addParam ("hold", "Segurar", { 0.0f, 500.0f, 0.0f, 0.5f }, ms, parse);
-    releaseParam = addParam ("release", "Soltar", { 5.0f, 1000.0f, 0.0f, 0.4f }, ms, parse);
+    thresholdParam = addParam ("threshold", "Limiar"_t, { -80.0f, 0.0f }, db, parse);
+    rangeParam = addParam ("range", "Redução"_t, { 0.0f, 80.0f }, db, parse);
+    attackParam = addParam ("attack", "Ataque"_t, { 0.1f, 50.0f, 0.0f, 0.4f }, ms, parse);
+    holdParam = addParam ("hold", "Segurar"_t, { 0.0f, 500.0f, 0.0f, 0.5f }, ms, parse);
+    releaseParam = addParam ("release", "Soltar"_t, { 5.0f, 1000.0f, 0.0f, 0.4f }, ms, parse);
 
     thresholdParam->attachToCurrentValue (thresholdValue);
     rangeParam->attachToCurrentValue (rangeValue);
@@ -231,16 +232,16 @@ static const juce::Identifier chainID ("impVocalChain");
 
 juce::StringArray getNames()
 {
-    return { "Voz pop", "Voz rap", "Podcast / fala" };
+    return { "Voz pop"_t, "Voz rap"_t, "Podcast / fala"_t };
 }
 
 juce::String getDescription (Style s)
 {
     switch (s)
     {
-        case Style::pop:     return juce::String::fromUTF8 ("Brilho e presença, compressão suave, de-esser e um pouco de reverb");
-        case Style::rap:     return juce::String::fromUTF8 ("Na cara: compressão firme, saturação de fita, de-esser e reverb bem curto");
-        case Style::podcast: return juce::String::fromUTF8 ("Fala clara e constante: gate para o ruído da sala, sem reverb");
+        case Style::pop:     return "Brilho e presença, compressão suave, de-esser e um pouco de reverb"_t;
+        case Style::rap:     return "Na cara: compressão firme, saturação de fita, de-esser e reverb bem curto"_t;
+        case Style::podcast: return "Fala clara e constante: gate para o ruído da sala, sem reverb"_t;
     }
     return {};
 }

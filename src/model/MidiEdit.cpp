@@ -1,4 +1,5 @@
 #include "model/MidiEdit.h"
+#include "model/Language.h"
 
 namespace imp::MidiEdit
 {
@@ -8,14 +9,14 @@ const std::vector<Lane>& getLanes()
 {
     static const std::vector<Lane> lanes
     {
-        { velocityLane,       "Velocidade" },
+        { velocityLane,       "Velocidade"_t },
         { CE::pitchWheelType, "Pitch bend" },
-        { 1,                  juce::String::fromUTF8 ("Modulação (CC1)") },
-        { 11,                 juce::String::fromUTF8 ("Expressão (CC11)") },
+        { 1,                  "Modulação (CC1)"_t },
+        { 11,                 "Expressão (CC11)"_t },
         { 64,                 "Sustain (CC64)" },
         { 7,                  "Volume (CC7)" },
         { 10,                 "Pan (CC10)" },
-        { 74,                 "Brilho/filtro (CC74)" },
+        { 74,                 "Brilho/filtro (CC74)"_t },
     };
     return lanes;
 }

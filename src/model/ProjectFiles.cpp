@@ -1,4 +1,5 @@
 #include "model/ProjectFiles.h"
+#include "model/Language.h"
 
 namespace imp::ProjectFiles
 {
@@ -75,7 +76,7 @@ std::vector<Reference> findReferences (Project& project)
 juce::Result collectAndSave (Project& project, Report& report)
 {
     if (! project.hasFile())
-        return juce::Result::fail (juce::String::fromUTF8 ("Salve o projeto uma vez antes de juntar os sons."));
+        return juce::Result::fail ("Salve o projeto uma vez antes de juntar os sons."_t);
 
     auto& edit = project.getEdit();
     auto folder = project.getFile().getParentDirectory();

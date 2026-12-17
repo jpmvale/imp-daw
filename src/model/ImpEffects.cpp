@@ -1,4 +1,5 @@
 #include "model/ImpEffects.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -11,7 +12,7 @@ const char* SaturatorPlugin::xmlTypeName = "impSaturator";
 
 juce::StringArray SaturatorPlugin::getTypeNames()
 {
-    return { "Fita", juce::String::fromUTF8 ("Válvula"), juce::String::fromUTF8 ("Distorção"), "Lo-fi" };
+    return { "Fita"_t, "Válvula"_t, "Distorção"_t, "Lo-fi" };
 }
 
 SaturatorPlugin::SaturatorPlugin (te::PluginCreationInfo info) : te::Plugin (info)
@@ -25,14 +26,14 @@ SaturatorPlugin::SaturatorPlugin (te::PluginCreationInfo info) : te::Plugin (inf
 
     const auto types = getTypeNames();
     driveParam = addParam ("drive", "Drive", { 0.0f, 36.0f }, db, parse);
-    typeParam = addParam ("type", "Tipo", { 0.0f, 3.0f, 1.0f }, [types] (float v) { return types[juce::jlimit (0, 3, juce::roundToInt (v))]; }, parse);
-    toneParam = addParam ("tone", "Tom", { 0.0f, 1.0f }, [] (float v)
+    typeParam = addParam ("type", "Tipo"_t, { 0.0f, 3.0f, 1.0f }, [types] (float v) { return types[juce::jlimit (0, 3, juce::roundToInt (v))]; }, parse);
+    toneParam = addParam ("tone", "timbre@@Tom"_t, { 0.0f, 1.0f }, [] (float v)
     {
         const float hz = 1000.0f * std::pow (20.0f, v);
-        return v >= 0.999f ? juce::String ("Aberto") : juce::String (juce::roundToInt (hz)) + " Hz";
+        return v >= 0.999f ? "Aberto"_t : juce::String (juce::roundToInt (hz)) + " Hz";
     }, parse);
-    mixParam = addParam ("mix", "Mistura", { 0.0f, 1.0f }, percent, parse);
-    outputParam = addParam ("output", juce::String::fromUTF8 ("Saída"), { -24.0f, 12.0f }, db, parse);
+    mixParam = addParam ("mix", "Mistura"_t, { 0.0f, 1.0f }, percent, parse);
+    outputParam = addParam ("output", "Saída"_t, { -24.0f, 12.0f }, db, parse);
 
     driveParam->attachToCurrentValue (driveValue);
     typeParam->attachToCurrentValue (typeValue);
@@ -172,12 +173,12 @@ ImpReverbPlugin::ImpReverbPlugin (te::PluginCreationInfo info) : te::Plugin (inf
     widthValue.referTo (state, "width", um, 1.0f);
     mixValue.referTo (state, "mix", um, 0.3f);
 
-    sizeParam = addParam ("size", "Tamanho", { 0.0f, 1.0f }, percent, parse);
+    sizeParam = addParam ("size", "Tamanho"_t, { 0.0f, 1.0f }, percent, parse);
     decayParam = addParam ("decay", "Decay", { 0.2f, 12.0f, 0.0f, 0.4f }, [] (float v) { return juce::String (v, 1) + " s"; }, parse);
-    predelayParam = addParam ("predelay", juce::String::fromUTF8 ("Pré-delay"), { 0.0f, 200.0f }, [] (float v) { return juce::String (juce::roundToInt (v)) + " ms"; }, parse);
-    dampParam = addParam ("damp", "Abafar", { 0.0f, 1.0f }, percent, parse);
-    widthParam = addParam ("width", "Largura", { 0.0f, 1.0f }, percent, parse);
-    mixParam = addParam ("mix", "Mistura", { 0.0f, 1.0f }, percent, parse);
+    predelayParam = addParam ("predelay", "Pré-delay"_t, { 0.0f, 200.0f }, [] (float v) { return juce::String (juce::roundToInt (v)) + " ms"; }, parse);
+    dampParam = addParam ("damp", "Abafar"_t, { 0.0f, 1.0f }, percent, parse);
+    widthParam = addParam ("width", "Largura"_t, { 0.0f, 1.0f }, percent, parse);
+    mixParam = addParam ("mix", "Mistura"_t, { 0.0f, 1.0f }, percent, parse);
 
     sizeParam->attachToCurrentValue (sizeValue);
     decayParam->attachToCurrentValue (decayValue);

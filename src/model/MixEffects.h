@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "model/Language.h"
 
 namespace imp
 {
@@ -18,7 +19,7 @@ namespace imp
         static const char* getPluginName()                  { return "Utilidade"; }
         static const char* xmlTypeName;
 
-        juce::String getName() const override               { return "Utilidade"; }
+        juce::String getName() const override               { return "Utilidade"_t; }
         juce::String getPluginType() override               { return xmlTypeName; }
         juce::String getShortName (int) override            { return "Util."; }
         juce::String getSelectableDescription() override    { return getName(); }
@@ -59,7 +60,7 @@ namespace imp
         static const char* getPluginName()                  { return "Transientes"; }
         static const char* xmlTypeName;
 
-        juce::String getName() const override               { return "Transientes"; }
+        juce::String getName() const override               { return "Transientes"_t; }
         juce::String getPluginType() override               { return xmlTypeName; }
         juce::String getShortName (int) override            { return "Trans."; }
         juce::String getSelectableDescription() override    { return getName(); }
@@ -100,7 +101,7 @@ namespace imp
         static const char* getPluginName()                  { return "Multibanda (OTT)"; }
         static const char* xmlTypeName;
 
-        juce::String getName() const override               { return "Multibanda (OTT)"; }
+        juce::String getName() const override               { return "Multibanda (OTT)"_t; }
         juce::String getPluginType() override               { return xmlTypeName; }
         juce::String getShortName (int) override            { return "OTT"; }
         juce::String getSelectableDescription() override    { return getName(); }

@@ -1,6 +1,7 @@
 #include "model/ClipOps.h"
 #include "model/Exporter.h"
 #include "model/ClipEdit.h"
+#include "model/Language.h"
 
 namespace imp::ClipOps
 {
@@ -232,14 +233,14 @@ te::WaveAudioClip* renderToAudio (Project& project, const juce::Array<te::Clip*>
     auto fail = [why] (const juce::String& s) -> te::WaveAudioClip* { if (why != nullptr) *why = s; return nullptr; };
     auto clips = arrangementOnly (selection);
     if (clips.isEmpty())
-        return fail (juce::String::fromUTF8 ("Escolha um ou mais clipes do arranjo."));
+        return fail ("Escolha um ou mais clipes do arranjo."_t);
 
     auto track = dynamic_cast<te::AudioTrack*> (clips.getFirst()->getTrack());
     for (auto c : clips)
         if (c->getTrack() != track)
-            return fail (juce::String::fromUTF8 ("Os clipes precisam estar na mesma faixa."));
+            return fail ("Os clipes precisam estar na mesma faixa."_t);
     if (track == nullptr)
-        return fail (juce::String::fromUTF8 ("Faixa não encontrada."));
+        return fail ("Faixa não encontrada."_t);
 
     auto& edit = project.getEdit();
     te::TimePosition start = clips.getFirst()->getPosition().getStart(), end = start;
@@ -252,7 +253,7 @@ te::WaveAudioClip* renderToAudio (Project& project, const juce::Array<te::Clip*>
 
     auto folder = project.getAudioFolder();
     folder.createDirectory();
-    auto name = juce::File::createLegalFileName (track->getName() + juce::String::fromUTF8 (" (áudio)")).trim();
+    auto name = juce::File::createLegalFileName (track->getName() + " (áudio)"_t).trim();
     auto dest = folder.getNonexistentChildFile (name, ".wav", false);
 
     {
@@ -288,12 +289,12 @@ te::WaveAudioClip* renderToAudio (Project& project, const juce::Array<te::Clip*>
 
     auto newTrack = project.addAudioTrack (name);
     if (newTrack == nullptr)
-        return fail (juce::String::fromUTF8 ("Não foi possível criar a faixa."));
+        return fail ("Não foi possível criar a faixa."_t);
     edit.moveTrack (newTrack, te::TrackInsertPoint (*track, false));
 
     auto clip = newTrack->insertWaveClip (name, dest, { { start, te::TimeDuration::fromSeconds (length) }, {} }, false);
     if (clip == nullptr)
-        return fail (juce::String::fromUTF8 ("Não foi possível pôr o áudio na faixa."));
+        return fail ("Não foi possível pôr o áudio na faixa."_t);
     ClipEdit::enableAutoCrossfade (*clip);
 
     for (auto c : clips)

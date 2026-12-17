@@ -1,4 +1,5 @@
 #include "model/MidiEffects.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -59,8 +60,8 @@ namespace
 //==============================================================================
 const char* ArpeggiatorPlugin::xmlTypeName = "impArp";
 
-juce::StringArray ArpeggiatorPlugin::getRateNames()  { return { "1/4", "1/8", "1/8 tercina", "1/16", "1/16 tercina", "1/32" }; }
-juce::StringArray ArpeggiatorPlugin::getModeNames()  { return { "Sobe", "Desce", "Sobe e desce", juce::String::fromUTF8 ("Aleatório"), "Ordem tocada" }; }
+juce::StringArray ArpeggiatorPlugin::getRateNames()  { return { "1/4", "1/8", "1/8 tercina"_t, "1/16", "1/16 tercina"_t, "1/32" }; }
+juce::StringArray ArpeggiatorPlugin::getModeNames()  { return { "Sobe"_t, "Desce"_t, "Sobe e desce"_t, "Aleatório"_t, "Ordem tocada"_t }; }
 
 double ArpeggiatorPlugin::getRateBeats (int i)
 {
@@ -77,11 +78,11 @@ ArpeggiatorPlugin::ArpeggiatorPlugin (te::PluginCreationInfo info) : te::Plugin 
     gateValue.referTo (state, "gate", um, 80.0f);
 
     const auto rates = getRateNames(), modes = getModeNames();
-    rateParam = addParam ("rate", "Velocidade", { 0.0f, 5.0f, 1.0f },
+    rateParam = addParam ("rate", "arpejador@@Velocidade"_t, { 0.0f, 5.0f, 1.0f },
                           [rates] (float v) { return indexName (rates, v); }, [rates] (const juce::String& s) { return indexFromName (rates, s); });
-    modeParam = addParam ("mode", "Modo", { 0.0f, (float) numModes - 1.0f, 1.0f },
+    modeParam = addParam ("mode", "Modo"_t, { 0.0f, (float) numModes - 1.0f, 1.0f },
                           [modes] (float v) { return indexName (modes, v); }, [modes] (const juce::String& s) { return indexFromName (modes, s); });
-    octavesParam = addParam ("octaves", "Oitavas", { 1.0f, 4.0f, 1.0f },
+    octavesParam = addParam ("octaves", "Oitavas"_t, { 1.0f, 4.0f, 1.0f },
                              [] (float v) { return juce::String (juce::roundToInt (v)); }, [] (const juce::String& s) { return s.getFloatValue(); });
     gateParam = addParam ("gate", "Gate", { 10.0f, 100.0f },
                           [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; }, [] (const juce::String& s) { return s.getFloatValue(); });
@@ -309,9 +310,9 @@ const char* ChordPlugin::xmlTypeName = "impChord";
 
 juce::StringArray ChordPlugin::getTypeNames()
 {
-    return { juce::String::fromUTF8 ("Na escala (tríade)"), juce::String::fromUTF8 ("Na escala (com 7ª)"), "Maior", "Menor",
-             juce::String::fromUTF8 ("Com 7ª (dominante)"), juce::String::fromUTF8 ("Maior com 7ª"), juce::String::fromUTF8 ("Menor com 7ª"),
-             "Sus2", "Sus4", juce::String::fromUTF8 ("Power (5ª)") };
+    return { "Na escala (tríade)"_t, "Na escala (com 7ª)"_t, "Maior"_t, "Menor"_t,
+             "Com 7ª (dominante)"_t, "Maior com 7ª"_t, "Menor com 7ª"_t,
+             "Sus2", "Sus4", "Power (5ª)"_t };
 }
 
 juce::StringArray ChordPlugin::getKeyNames()
@@ -369,14 +370,14 @@ ChordPlugin::ChordPlugin (te::PluginCreationInfo info) : te::Plugin (info)
     strumValue.referTo (state, "strum", um, 0.0f);
 
     const auto types = getTypeNames(), keys = getKeyNames();
-    const juce::StringArray scales { "Maior", "Menor" };
-    typeParam = addParam ("type", "Acorde", { 0.0f, (float) numTypes - 1.0f, 1.0f },
+    const juce::StringArray scales { "Maior"_t, "Menor"_t };
+    typeParam = addParam ("type", "Acorde"_t, { 0.0f, (float) numTypes - 1.0f, 1.0f },
                           [types] (float v) { return indexName (types, v); }, [types] (const juce::String& s) { return indexFromName (types, s); });
-    keyParam = addParam ("key", "Tom", { 0.0f, 11.0f, 1.0f },
+    keyParam = addParam ("key", "Tom"_t, { 0.0f, 11.0f, 1.0f },
                          [keys] (float v) { return indexName (keys, v); }, [keys] (const juce::String& s) { return indexFromName (keys, s); });
-    scaleParam = addParam ("scale", "Escala", { 0.0f, 1.0f, 1.0f },
+    scaleParam = addParam ("scale", "Escala"_t, { 0.0f, 1.0f, 1.0f },
                            [scales] (float v) { return indexName (scales, v); }, [scales] (const juce::String& s) { return indexFromName (scales, s); });
-    strumParam = addParam ("strum", "Dedilhado", { 0.0f, 80.0f },
+    strumParam = addParam ("strum", "Dedilhado"_t, { 0.0f, 80.0f },
                            [] (float v) { return juce::String (juce::roundToInt (v)) + " ms"; }, [] (const juce::String& s) { return s.getFloatValue(); });
 
     typeParam->attachToCurrentValue (typeValue);
@@ -495,11 +496,11 @@ NoteRangePlugin::NoteRangePlugin (te::PluginCreationInfo info) : te::Plugin (inf
     auto number = [] (float v) { return juce::String (juce::roundToInt (v)); };
     auto fromNumber = [] (const juce::String& s) { return s.getFloatValue(); };
 
-    lowParam = addParam ("low", "Nota mais grave", { 0.0f, 127.0f, 1.0f }, noteName, noteFromName);
-    highParam = addParam ("high", "Nota mais aguda", { 0.0f, 127.0f, 1.0f }, noteName, noteFromName);
-    lowVelocityParam = addParam ("lowVelocity", juce::String::fromUTF8 ("Velocity mínima"), { 1.0f, 127.0f, 1.0f }, number, fromNumber);
-    highVelocityParam = addParam ("highVelocity", juce::String::fromUTF8 ("Velocity máxima"), { 1.0f, 127.0f, 1.0f }, number, fromNumber);
-    transposeParam = addParam ("transpose", "Transpor", { -48.0f, 48.0f, 1.0f },
+    lowParam = addParam ("low", "Nota mais grave"_t, { 0.0f, 127.0f, 1.0f }, noteName, noteFromName);
+    highParam = addParam ("high", "Nota mais aguda"_t, { 0.0f, 127.0f, 1.0f }, noteName, noteFromName);
+    lowVelocityParam = addParam ("lowVelocity", "Velocity mínima"_t, { 1.0f, 127.0f, 1.0f }, number, fromNumber);
+    highVelocityParam = addParam ("highVelocity", "Velocity máxima"_t, { 1.0f, 127.0f, 1.0f }, number, fromNumber);
+    transposeParam = addParam ("transpose", "Transpor"_t, { -48.0f, 48.0f, 1.0f },
                                [] (float v) { auto i = juce::roundToInt (v); return (i > 0 ? "+" : "") + juce::String (i) + " st"; },
                                fromNumber);
 

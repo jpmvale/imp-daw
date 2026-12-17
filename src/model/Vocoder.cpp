@@ -1,4 +1,5 @@
 #include "model/Vocoder.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -36,7 +37,7 @@ const char* VocoderPlugin::xmlTypeName = "impVocoder";
 
 juce::StringArray VocoderPlugin::getCarrierNames()
 {
-    return { "Faixa (sidechain)", "Serra", juce::String::fromUTF8 ("Ruído") };
+    return { "Faixa (sidechain)"_t, "Serra"_t, "Ruído"_t };
 }
 
 float VocoderPlugin::getBandHz (int band)
@@ -57,21 +58,21 @@ VocoderPlugin::VocoderPlugin (te::PluginCreationInfo info) : te::Plugin (info)
     outputValue.referTo (state, "output", um, 0.0f);
 
     const auto carriers = getCarrierNames();
-    carrierParam = addParam ("carrier", "Portadora", { 0.0f, 2.0f, 1.0f }, [carriers] (float v) { return carriers[juce::jlimit (0, 2, juce::roundToInt (v))]; }, parse);
-    noteParam = addParam ("note", "Nota", { 24.0f, 72.0f, 1.0f }, [] (float v)
+    carrierParam = addParam ("carrier", "Portadora"_t, { 0.0f, 2.0f, 1.0f }, [carriers] (float v) { return carriers[juce::jlimit (0, 2, juce::roundToInt (v))]; }, parse);
+    noteParam = addParam ("note", "Nota"_t, { 24.0f, 72.0f, 1.0f }, [] (float v)
     {
         return juce::MidiMessage::getMidiNoteName (juce::roundToInt (v), true, true, 4);   // 48 = C3, like the piano roll
     }, parse);
-    formantParam = addParam ("formant", "Formante", { -1.0f, 1.0f }, [] (float v)
+    formantParam = addParam ("formant", "Formante"_t, { -1.0f, 1.0f }, [] (float v)
     {
         const int st = juce::roundToInt (v * 12.0f);
-        return (st > 0 ? "+" : "") + juce::String (st) + " semitons";
+        return (st > 0 ? "+" : "") + juce::String (st) + " semitons"_t;
     }, parse);
-    attackParam = addParam ("attack", "Ataque", { 1.0f, 100.0f, 0.0f, 0.5f }, ms, parse);
+    attackParam = addParam ("attack", "Ataque"_t, { 1.0f, 100.0f, 0.0f, 0.5f }, ms, parse);
     releaseParam = addParam ("release", "Release", { 10.0f, 1000.0f, 0.0f, 0.5f }, ms, parse);
-    sibilanceParam = addParam ("sibilance", juce::String::fromUTF8 ("Sibilância"), { 0.0f, 1.0f }, percent, parse);
-    mixParam = addParam ("mix", "Mistura", { 0.0f, 1.0f }, percent, parse);
-    outputParam = addParam ("output", juce::String::fromUTF8 ("Saída"), { -24.0f, 24.0f }, [] (float v) { return juce::String (v, 1) + " dB"; }, parse);
+    sibilanceParam = addParam ("sibilance", "Sibilância"_t, { 0.0f, 1.0f }, percent, parse);
+    mixParam = addParam ("mix", "Mistura"_t, { 0.0f, 1.0f }, percent, parse);
+    outputParam = addParam ("output", "Saída"_t, { -24.0f, 24.0f }, [] (float v) { return juce::String (v, 1) + " dB"; }, parse);
 
     carrierParam->attachToCurrentValue (carrierValue);
     noteParam->attachToCurrentValue (noteValue);
@@ -102,7 +103,7 @@ void VocoderPlugin::getChannelNames (juce::StringArray* ins, juce::StringArray* 
 {
     te::Plugin::getChannelNames (ins, outs);
     if (ins != nullptr)
-        ins->add ("Portadora (sidechain)");
+        ins->add ("Portadora (sidechain)"_t);
 }
 
 void VocoderPlugin::setCarrierBands (float formant)

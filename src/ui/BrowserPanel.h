@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "ui/AppState.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -31,7 +32,7 @@ namespace imp
     private:
         AppState& state;
         juce::TimeSliceThread thread { "Imp browser" };
-        juce::WildcardFileFilter filter { "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.mid;*.midi", "*", "Audio e MIDI" };
+        juce::WildcardFileFilter filter { "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.mid;*.midi", "*", "Audio e MIDI"_t };
         juce::DirectoryContentsList contents { &filter, thread };
         juce::FileTreeComponent tree { contents };
         juce::ComboBox placeBox;

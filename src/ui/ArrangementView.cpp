@@ -12,6 +12,7 @@
 #include "model/Session.h"
 #include "model/AudioClips.h"
 #include "ui/BrowserPanel.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -19,12 +20,12 @@ static juce::String kindLabel (TrackKind k)
 {
     switch (k)
     {
-        case TrackKind::drums: return "Bateria";
-        case TrackKind::audio: return "Áudio"_u;
-        case TrackKind::returnBus: return "Retorno (envios no mixer)";
+        case TrackKind::drums: return "Bateria"_t;
+        case TrackKind::audio: return "Áudio"_t;
+        case TrackKind::returnBus: return "Retorno (envios no mixer)"_t;
         case TrackKind::instrument: break;
     }
-    return "Instrumento";
+    return "Instrumento"_t;
 }
 
 //==============================================================================
@@ -39,9 +40,9 @@ TrackHeader::TrackHeader (AppState& s, te::AudioTrack& t) : track (&t), state (s
     muteButton.setColour (juce::TextButton::buttonOnColourId, Colours::mute);
     soloButton.setColour (juce::TextButton::buttonOnColourId, Colours::solo);
     armButton.setColour (juce::TextButton::buttonOnColourId, Colours::record);
-    muteButton.setTooltip ("Silenciar");
+    muteButton.setTooltip ("Silenciar"_t);
     soloButton.setTooltip ("Solo");
-    armButton.setTooltip ("Armar para gravação"_u);
+    armButton.setTooltip ("Armar para gravação"_t);
 
     muteButton.onClick = [this] { track->setMute (! track->isMuted (false)); refresh(); };
     soloButton.onClick = [this] { track->setSolo (! track->isSolo (false)); refresh(); };
@@ -53,12 +54,12 @@ TrackHeader::TrackHeader (AppState& s, te::AudioTrack& t) : track (&t), state (s
 
         state.project.setTrackArmed (*track, arm);
         if (arm && getTrackKind (*track) == TrackKind::audio && state.project.getTrackInput (*track).isEmpty())
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Gravar",
-                                                    "Nenhuma entrada de áudio encontrada. Escolha a interface em Arquivo > Configurações de áudio e MIDI."_u);
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Gravar"_t,
+                                                    "Nenhuma entrada de áudio encontrada. Escolha a interface em Arquivo > Configurações de áudio e MIDI."_t);
         refresh();
     };
 
-    autoButton.setTooltip ("Mostrar automação"_u);
+    autoButton.setTooltip ("Mostrar automação"_t);
     autoButton.setColour (juce::TextButton::buttonOnColourId, Colours::accentBlue);
     autoButton.onClick = [this]
     {
@@ -75,7 +76,7 @@ TrackHeader::TrackHeader (AppState& s, te::AudioTrack& t) : track (&t), state (s
     for (auto* b : { &muteButton, &soloButton, &armButton, &autoButton })
         addAndMakeVisible (b);
 
-    inputButton.setTooltip ("Entrada que esta faixa grava e se você ouve a entrada"_u);
+    inputButton.setTooltip ("Entrada que esta faixa grava e se você ouve a entrada"_t);
     inputButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
     inputButton.setColour (juce::TextButton::textColourOffId, Colours::textDim);
     inputButton.setConnectedEdges (15);
@@ -93,7 +94,7 @@ TrackHeader::TrackHeader (AppState& s, te::AudioTrack& t) : track (&t), state (s
         }
     };
     addChildComponent (paramBox);
-    clearAutoButton.setTooltip ("Apagar os pontos deste parâmetro"_u);
+    clearAutoButton.setTooltip ("Apagar os pontos deste parâmetro"_t);
     clearAutoButton.onClick = [this]
     {
         if (auto p = Automation::find (*track, state.lane (*track).paramID))
@@ -141,9 +142,9 @@ void TrackHeader::refresh()
     if (getTrackKind (*track) == TrackKind::audio)
     {
         auto in = state.project.getTrackInput (*track);
-        auto text = juce::String::fromUTF8 ("\xe2\x86\x92 ") + (in.isNotEmpty() ? in : juce::String ("Escolher entrada"));
+        auto text = juce::String::fromUTF8 ("\xe2\x86\x92 ") + (in.isNotEmpty() ? in : "Escolher entrada"_t);
         const auto mon = state.project.getTrackMonitor (*track);
-        if (mon == Project::Monitor::on) text << juce::String::fromUTF8 (" \xe2\x80\xa2 ouvindo");
+        if (mon == Project::Monitor::on) text << " \xe2\x80\xa2 ouvindo"_t;
         inputButton.setButtonText (text + juce::String::fromUTF8 (" \xe2\x96\xbe"));
         inputButton.setVisible (true);
     }
@@ -266,18 +267,18 @@ void TrackHeader::paint (juce::Graphics& g)
         g.fillRect (5 + inset, ArrangementView::trackHeight, getWidth() - 5 - inset, getHeight() - ArrangementView::trackHeight);
         g.setColour (Colours::textDim);
         g.setFont (juce::FontOptions (10.0f));
-        g.drawText ("Automação"_u, 14 + inset, ArrangementView::trackHeight + 4, 100, 12, juce::Justification::left);
+        g.drawText ("Automação"_t, 14 + inset, ArrangementView::trackHeight + 4, 100, 12, juce::Justification::left);
     }
 
     g.setColour (Colours::textDim);
     g.setFont (juce::FontOptions (11.0f));
     auto kind = kindLabel (getTrackKind (*track));
     if (state.project.getMidiTargetTrack() == track.get())
-        kind << juce::String::fromUTF8 ("  \xe2\x80\xa2 teclado");
+        kind << "  \xe2\x80\xa2 teclado"_t;
     if (state.project.isFrozen (*track))
     {
         g.setColour (juce::Colour (0xff81d4fa));
-        kind << juce::String::fromUTF8 ("  \xe2\x80\xa2 congelada");
+        kind << "  \xe2\x80\xa2 congelada"_t;
     }
     g.drawText (kind, 14 + inset, 24, inputButton.isVisible() ? 40 : getWidth() - 20 - inset, 14, juce::Justification::centredLeft);
 }
@@ -323,30 +324,30 @@ void TrackHeader::showInputMenu()
     auto& p = state.project;
     auto current = p.getTrackInput (*track);
     juce::PopupMenu m;
-    m.addSectionHeader ("Gravar da entrada");
+    m.addSectionHeader ("Gravar da entrada"_t);
     auto names = p.getAudioInputNames();
     if (names.isEmpty())
-        m.addItem ("Nenhuma entrada de áudio (veja Arquivo > Configurações de áudio e MIDI)"_u, false, false, nullptr);
+        m.addItem ("Nenhuma entrada de áudio (veja Arquivo > Configurações de áudio e MIDI)"_t, false, false, nullptr);
     for (auto& n : names)
-        m.addItem ((n.contains ("+") ? juce::String::fromUTF8 ("Estéreo: ") : juce::String ("Mono: ")) + n, true, n == current,
+        m.addItem ((n.contains ("+") ? "Estéreo: "_t : "Mono: "_t) + n, true, n == current,
                    [this, n] { state.project.setTrackInput (*track, n); refresh(); });
-    m.addItem ("Nenhuma", true, current.isEmpty(), [this] { state.project.setTrackArmed (*track, false); state.project.setTrackInput (*track, {}); refresh(); });
+    m.addItem ("Nenhuma"_t, true, current.isEmpty(), [this] { state.project.setTrackArmed (*track, false); state.project.setTrackInput (*track, {}); refresh(); });
 
-    m.addSectionHeader ("Ouvir a entrada");
+    m.addSectionHeader ("Ouvir a entrada"_t);
     const auto mon = p.getTrackMonitor (*track);
     auto setMon = [this] (Project::Monitor v) { return [this, v] { state.project.setTrackMonitor (*track, v); refresh(); }; };
-    m.addItem ("Automático (enquanto a faixa está armada)"_u, true, mon == Project::Monitor::automatic, setMon (Project::Monitor::automatic));
-    m.addItem ("Sempre", true, mon == Project::Monitor::on, setMon (Project::Monitor::on));
-    m.addItem ("Nunca (use fones na interface)"_u, true, mon == Project::Monitor::off, setMon (Project::Monitor::off));
+    m.addItem ("Automático (enquanto a faixa está armada)"_t, true, mon == Project::Monitor::automatic, setMon (Project::Monitor::automatic));
+    m.addItem ("Sempre"_t, true, mon == Project::Monitor::on, setMon (Project::Monitor::on));
+    m.addItem ("Nunca (use fones na interface)"_t, true, mon == Project::Monitor::off, setMon (Project::Monitor::off));
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&inputButton));
 }
 
 void TrackHeader::showMenu()
 {
     juce::PopupMenu m;
-    m.addItem ("Renomear", [this] { name.showEditor(); });
+    m.addItem ("Renomear"_t, [this] { name.showEditor(); });
     if (isMidiTrack (*track))
-        m.addItem ("Novo clipe no fim", [this]
+        m.addItem ("Novo clipe no fim"_t, [this]
         {
             auto& p = state.project;
             auto end = p.getSongLength();
@@ -362,7 +363,7 @@ void TrackHeader::showMenu()
     const char* names[] = { "Laranja", "Azul", "Verde", "Amarelo", "Roxo", "Turquesa", "Rosa", "Anil" };
     for (int i = 0; i < 8; ++i)
         colours.addItem (names[i], [this, c = palette[i]] { track->setColour (c); });
-    m.addSubMenu ("Cor", colours);
+    m.addSubMenu ("Cor"_t, colours);
 
     // Groups: tracks summed into one bus with its own volume and effects
     m.addSeparator();
@@ -374,47 +375,47 @@ void TrackHeader::showMenu()
 
     if (current == nullptr && index + 1 < tracks.size() && Project::getGroup (*tracks[index + 1]) == nullptr
         && getTrackKind (*tracks[index + 1]) != TrackKind::returnBus && getTrackKind (*track) != TrackKind::returnBus)
-        m.addItem ("Agrupar com a faixa de baixo (" + tracks[index + 1]->getName() + ")", [this, t, next = te::AudioTrack::Ptr (tracks[index + 1]), undoable]
+        m.addItem ("Agrupar com a faixa de baixo ("_t + tracks[index + 1]->getName() + ")", [this, t, next = te::AudioTrack::Ptr (tracks[index + 1]), undoable]
         {
             undoable();
             state.project.createGroup ({ t.get(), next.get() });
         });
     if (current == nullptr)
-        m.addItem ("Criar grupo com esta faixa", [this, t, undoable] { undoable(); state.project.createGroup ({ t.get() }); });
+        m.addItem ("Criar grupo com esta faixa"_t, [this, t, undoable] { undoable(); state.project.createGroup ({ t.get() }); });
 
     juce::PopupMenu groups;
     for (auto g : state.project.getGroups())
         if (g != current)
             groups.addItem (g->getName(), [this, t, grp = te::FolderTrack::Ptr (g), undoable] { undoable(); state.project.moveToGroup (*t, grp.get()); });
     if (groups.getNumItems() > 0)
-        m.addSubMenu ("Mover para o grupo", groups);
+        m.addSubMenu ("Mover para o grupo"_t, groups);
 
     if (current != nullptr)
     {
-        m.addItem ("Tirar do grupo " + current->getName(), [this, t, undoable] { undoable(); state.project.moveToGroup (*t, nullptr); });
-        m.addItem ("Desfazer o grupo " + current->getName(), [this, grp = te::FolderTrack::Ptr (current), undoable]
+        m.addItem ("Tirar do grupo "_t + current->getName(), [this, t, undoable] { undoable(); state.project.moveToGroup (*t, nullptr); });
+        m.addItem ("Desfazer o grupo "_t + current->getName(), [this, grp = te::FolderTrack::Ptr (current), undoable]
         {
             undoable();
             state.project.ungroup (*grp);
         });
-        m.addItem ("Efeitos do grupo " + current->getName(), [this, grp = te::FolderTrack::Ptr (current)] { state.selectGroup (grp.get()); });
+        m.addItem ("Efeitos do grupo "_t + current->getName(), [this, grp = te::FolderTrack::Ptr (current)] { state.selectGroup (grp.get()); });
     }
 
     m.addSeparator();
     if (getTrackKind (*track) != TrackKind::returnBus)
     {
         const bool frozen = state.project.isFrozen (*track);
-        m.addItem (frozen ? "Descongelar faixa" : "Congelar faixa (economiza CPU)", ! track->getClips().isEmpty() || frozen, frozen, [this, t, frozen]
+        m.addItem (frozen ? "Descongelar faixa"_t : "Congelar faixa (economiza CPU)"_t, ! track->getClips().isEmpty() || frozen, frozen, [this, t, frozen]
         {
             state.edit().getUndoManager().beginNewTransaction();
             auto r = state.project.setFrozen (*t, ! frozen);
             if (r.failed())
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Congelar faixa", r.getErrorMessage());
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Congelar faixa"_t, r.getErrorMessage());
             repaint();
             if (auto parent = getParentComponent()) parent->repaint();
         });
     }
-    m.addItem ("Apagar faixa", [this]
+    m.addItem ("Apagar faixa"_t, [this]
     {
         auto t = track;
         state.clearSelection();
@@ -538,7 +539,7 @@ void TrackLanes::paint (juce::Graphics& g)
     {
         g.setColour (Colours::textDim);
         g.setFont (juce::FontOptions (15.0f));
-        g.drawText ("Clique em \"+ Faixa\" para começar"_u, getLocalBounds(), juce::Justification::centred);
+        g.drawText ("Clique em \"+ Faixa\" para começar"_t, getLocalBounds(), juce::Justification::centred);
     }
 }
 
@@ -553,9 +554,9 @@ void TrackLanes::drawClip (juce::Graphics& g, te::Clip& clip, juce::Rectangle<fl
     g.fillRoundedRectangle (title.withHeight (title.getHeight() + 4.0f), 4.0f);
     g.setColour (juce::Colours::black.withAlpha (0.8f));
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    auto label = clip.isMuted() ? "(mudo) " + clip.getName() : clip.getName();
+    auto label = clip.isMuted() ? "(mudo) "_t + clip.getName() : clip.getName();
     if (auto numTakes = Takes::getNumTakes (clip); numTakes > 1)
-        label << "  [tomada " << (Takes::getCurrentTake (clip) + 1) << "/" << numTakes << "]";
+        label << "  [tomada "_t << (Takes::getCurrentTake (clip) + 1) << "/" << numTakes << "]";
     g.drawText (label, title.reduced (5.0f, 0.0f), juce::Justification::centredLeft, true);
 
     auto body = r.reduced (2.0f, 3.0f);
@@ -763,7 +764,7 @@ void TrackLanes::drawAutomation (juce::Graphics& g, te::AudioTrack& track, juce:
         g.drawHorizontalLine ((int) y, 0.0f, (float) getWidth());
         g.setColour (Colours::textDim);
         g.setFont (juce::FontOptions (11.0f));
-        g.drawText ("Clique para adicionar pontos de automação ("_u + Automation::getDisplayName (*param) + ")",
+        g.drawText ("Clique para adicionar pontos de automação ("_t + Automation::getDisplayName (*param) + ")",
                     lane.reduced (8, 2), juce::Justification::topLeft);
         return;
     }
@@ -868,8 +869,8 @@ void TrackLanes::mouseDown (const juce::MouseEvent& e)
             te::AutomatableParameter::Ptr keep = param;
             juce::PopupMenu m;
             if (index >= 0)
-                m.addItem ("Apagar ponto", [keep, index, um] { Automation::removePoint (*keep, index, um); });
-            m.addItem ("Limpar automação"_u, [keep, um] { Automation::clear (*keep, um); });
+                m.addItem ("Apagar ponto"_t, [keep, index, um] { Automation::removePoint (*keep, index, um); });
+            m.addItem ("Limpar automação"_t, [keep, um] { Automation::clear (*keep, um); });
             m.showMenuAsync ({});
             return;
         }
@@ -1125,39 +1126,39 @@ void TrackLanes::showClipMenu (te::Clip& clip)
     auto& state = view.state;
     te::Clip::Ptr c = &clip;
     juce::PopupMenu m;
-    m.addItem ("Abrir no editor", [this, c] { if (view.state.onClipOpened) view.state.onClipOpened (c.get()); });
+    m.addItem ("Abrir no editor"_t, [this, c] { if (view.state.onClipOpened) view.state.onClipOpened (c.get()); });
     if (dynamic_cast<te::WaveAudioClip*> (c.get()) != nullptr)
-        m.addItem (juce::String::fromUTF8 ("Editar afinação (voz)"), [this, c] { if (view.state.onPitchEditorOpened) view.state.onPitchEditorOpened (c.get()); });
+        m.addItem ("Editar afinação (voz)"_t, [this, c] { if (view.state.onPitchEditorOpened) view.state.onPitchEditorOpened (c.get()); });
     if (dynamic_cast<te::MidiClip*> (c.get()) != nullptr)
-        m.addItem ("Ver partitura", [this, c] { if (view.state.onScoreOpened) view.state.onScoreOpened (c.get()); });
-    m.addItem ("Clipe mudo", true, clip.isMuted(), [this, c]
+        m.addItem ("Ver partitura"_t, [this, c] { if (view.state.onScoreOpened) view.state.onScoreOpened (c.get()); });
+    m.addItem ("Clipe mudo"_t, true, clip.isMuted(), [this, c]
     {
         view.state.edit().getUndoManager().beginNewTransaction();
         c->setMuted (! c->isMuted());
         repaint();
     });
     const int numSelected = state.getSelectedClips().size();
-    auto many = [numSelected] (const char* one, const char* several)
+    auto many = [numSelected] (const juce::String& one, const juce::String& several)
     {
-        return numSelected > 1 ? juce::String::fromUTF8 (several).replace ("%", juce::String (numSelected)) : juce::String::fromUTF8 (one);
+        return numSelected > 1 ? several.replace ("%", juce::String (numSelected)) : one;
     };
     auto command = [&state] (const char* id) { return [&state, id] { if (state.runCommand) state.runCommand (id); }; };
-    m.addItem (many ("Duplicar", "Duplicar % clipes"), command ("duplicate"));
-    m.addItem (many ("Copiar", "Copiar % clipes"), command ("copy"));
-    m.addItem (many ("Recortar", "Recortar % clipes"), command ("cut"));
-    m.addItem ("Colar na agulha", state.hasClipboard, false, command ("paste"));
-    m.addItem ("Renderizar em áudio (nova faixa)"_u, command ("bounce"));
-    m.addItem ("Copiar para a Session View"_u, [this, c]
+    m.addItem (many ("Duplicar"_t, "Duplicar % clipes"_t), command ("duplicate"));
+    m.addItem (many ("Copiar"_t, "Copiar % clipes"_t), command ("copy"));
+    m.addItem (many ("Recortar"_t, "Recortar % clipes"_t), command ("cut"));
+    m.addItem ("Colar na agulha"_t, state.hasClipboard, false, command ("paste"));
+    m.addItem ("Renderizar em áudio (nova faixa)"_t, command ("bounce"));
+    m.addItem ("Copiar para a Session View"_t, [this, c]
     {
         view.state.edit().getUndoManager().beginNewTransaction();
         Session::copyClipToFirstFreeSlot (*c);
     });
-    m.addItem ("Renomear", [c]
+    m.addItem ("Renomear"_t, [c]
     {
-        auto w = std::make_shared<juce::AlertWindow> ("Renomear clipe", "", juce::MessageBoxIconType::NoIcon);
+        auto w = std::make_shared<juce::AlertWindow> ("Renomear clipe"_t, "", juce::MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", c->getName());
         w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-        w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->addButton ("Cancelar"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
         w->enterModalState (true, juce::ModalCallbackFunction::create ([w, c] (int r)
         {
             if (r == 1) c->setName (w->getTextEditorContents ("name"));
@@ -1165,13 +1166,13 @@ void TrackLanes::showClipMenu (te::Clip& clip)
     });
     m.addSeparator();
     const auto playhead = state.project.getTransport().getPosition();
-    m.addItem ("Dividir na agulha (S)", c->getPosition().time.contains (playhead), false, [&state, c, playhead]
+    m.addItem ("Dividir na agulha (S)"_t, c->getPosition().time.contains (playhead), false, [&state, c, playhead]
     {
         state.edit().getUndoManager().beginNewTransaction();
         if (auto right = ClipEdit::split (*c, playhead)) state.selectClip (right);
     });
     if (auto next = ClipEdit::getNextClip (*c); next != nullptr && ClipEdit::canJoin ({ c.get(), next }))
-        m.addItem (juce::String::fromUTF8 ("Juntar com o próximo (") + next->getName() + ")", [&state, c, n = te::Clip::Ptr (next)]
+        m.addItem ("Juntar com o próximo ("_t + next->getName() + ")", [&state, c, n = te::Clip::Ptr (next)]
         {
             state.edit().getUndoManager().beginNewTransaction();
             if (auto j = ClipEdit::join ({ c.get(), n.get() }, state.project.getAudioFolder())) state.selectClip (j);
@@ -1188,25 +1189,25 @@ void TrackLanes::showClipMenu (te::Clip& clip)
                 Takes::setCurrentTake (*c, i);
             });
         takes.addSeparator();
-        takes.addItem ("Ficar só com a tomada atual"_u, [&state, c]
+        takes.addItem ("Ficar só com a tomada atual"_t, [&state, c]
         {
             state.edit().getUndoManager().beginNewTransaction();
             Takes::keepOnlyCurrentTake (*c);
         });
-        takes.addItem ("Dica: divida o clipe (S) e escolha uma tomada para cada pedaço."_u, false, false, nullptr);
-        m.addSubMenu ("Tomadas (" + juce::String (numTakes) + ")", takes);
+        takes.addItem ("Dica: divida o clipe (S) e escolha uma tomada para cada pedaço."_t, false, false, nullptr);
+        m.addSubMenu ("Tomadas ("_t + juce::String (numTakes) + ")", takes);
     }
     if (auto wave = dynamic_cast<te::WaveAudioClip*> (c.get()))
     {
         te::WaveAudioClip::Ptr w (wave);
-        m.addItem ("Normalizar (pico em -0,3 dB)", [&state, w] { state.edit().getUndoManager().beginNewTransaction(); ClipEdit::normalise (*w); });
-        m.addItem ("Fades curtos (sem cliques)", [&state, w]
+        m.addItem ("Normalizar (pico em -0,3 dB)"_t, [&state, w] { state.edit().getUndoManager().beginNewTransaction(); ClipEdit::normalise (*w); });
+        m.addItem ("Fades curtos (sem cliques)"_t, [&state, w]
         {
             state.edit().getUndoManager().beginNewTransaction();
             w->setFadeIn (te::TimeDuration::fromSeconds (0.01));
             w->setFadeOut (te::TimeDuration::fromSeconds (0.03));
         });
-        m.addItem ("Tirar fades", [&state, w] { state.edit().getUndoManager().beginNewTransaction(); w->setFadeIn ({}); w->setFadeOut ({}); });
+        m.addItem ("Tirar fades"_t, [&state, w] { state.edit().getUndoManager().beginNewTransaction(); w->setFadeIn ({}); w->setFadeOut ({}); });
 
         auto toMidi = [&state, w] (AudioToMidi::Mode mode)
         {
@@ -1219,12 +1220,12 @@ void TrackLanes::showClipMenu (te::Clip& clip)
                 if (state.onClipOpened) state.onClipOpened (midi);
             }
             else
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Converter para MIDI", why);
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Converter para MIDI"_t, why);
         };
         juce::PopupMenu convert;
-        convert.addItem ("Melodia (voz, baixo, assobio, solo) → nova faixa de instrumento"_u, [toMidi] { toMidi (AudioToMidi::Mode::melody); });
-        convert.addItem ("Bateria (beatbox, loop de bateria) → nova faixa de bateria"_u, [toMidi] { toMidi (AudioToMidi::Mode::drums); });
-        m.addSubMenu ("Converter para MIDI", convert);
+        convert.addItem ("Melodia (voz, baixo, assobio, solo) → nova faixa de instrumento"_t, [toMidi] { toMidi (AudioToMidi::Mode::melody); });
+        convert.addItem ("Bateria (beatbox, loop de bateria) → nova faixa de bateria"_t, [toMidi] { toMidi (AudioToMidi::Mode::drums); });
+        m.addSubMenu ("Converter para MIDI"_t, convert);
 
         auto toPads = [&state, w] (LoopSlicer::Mode mode)
         {
@@ -1237,31 +1238,31 @@ void TrackLanes::showClipMenu (te::Clip& clip)
                 if (state.onClipOpened) state.onClipOpened (midi);
             }
             else
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Fatiar em pads", why);
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Fatiar em pads"_t, why);
         };
         juce::PopupMenu slices;
-        slices.addItem ("Nas batidas (transientes)", [toPads] { toPads (LoopSlicer::Mode::transients); });
-        slices.addItem ("A cada 1/8", [toPads] { toPads (LoopSlicer::Mode::eighths); });
-        slices.addItem ("A cada 1/16", [toPads] { toPads (LoopSlicer::Mode::sixteenths); });
-        m.addSubMenu ("Fatiar em pads", slices);
-        m.addItem ("Separar stems (IA): voz, bateria, baixo e resto"_u, [&state, w] { StemSeparationUI::separate (state, w); });
+        slices.addItem ("Nas batidas (transientes)"_t, [toPads] { toPads (LoopSlicer::Mode::transients); });
+        slices.addItem ("A cada 1/8"_t, [toPads] { toPads (LoopSlicer::Mode::eighths); });
+        slices.addItem ("A cada 1/16"_t, [toPads] { toPads (LoopSlicer::Mode::sixteenths); });
+        m.addSubMenu ("Fatiar em pads"_t, slices);
+        m.addItem ("Separar stems (IA): voz, bateria, baixo e resto"_t, [&state, w] { StemSeparationUI::separate (state, w); });
 
         juce::PopupMenu quantize;
         struct Grid { const char* label; double beats; };
         static const Grid grids[] = { { "1/4", 1.0 }, { "1/8", 0.5 }, { "1/16", 0.25 } };
         for (auto& g : grids)
-            quantize.addItem (juce::String ("Nas batidas de ") + g.label, [&state, w, grid = g.beats]
+            quantize.addItem ("Nas batidas de "_t + g.label, [&state, w, grid = g.beats]
             {
                 state.edit().getUndoManager().beginNewTransaction();
                 auto pieces = AudioQuantize::quantize (*w, grid);
                 if (pieces.size() <= 1)
-                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, juce::String::fromUTF8 ("Quantizar áudio"),
-                                                            juce::String::fromUTF8 ("Não achei batidas para alinhar neste clipe."));
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Quantizar áudio"_t,
+                                                            "Não achei batidas para alinhar neste clipe."_t);
             });
-        m.addSubMenu (juce::String::fromUTF8 ("Quantizar áudio"), quantize, ! w->isLooping() && ! w->getIsReversed());
+        m.addSubMenu ("Quantizar áudio"_t, quantize, ! w->isLooping() && ! w->getIsReversed());
     }
     m.addSeparator();
-    m.addItem (many ("Apagar", "Apagar % clipes"), command ("delete"));
+    m.addItem (many ("Apagar"_t, "Apagar % clipes"_t), command ("delete"));
     m.showMenuAsync ({});
 }
 
@@ -1554,10 +1555,10 @@ void TimeRuler::mouseDoubleClick (const juce::MouseEvent& e)
         if (b->kind == BadgeKind::marker)
         {
             auto m = b->marker;
-            auto w = std::make_shared<juce::AlertWindow> ("Renomear marcador", "", juce::MessageBoxIconType::NoIcon);
+            auto w = std::make_shared<juce::AlertWindow> ("Renomear marcador"_t, "", juce::MessageBoxIconType::NoIcon);
             w->addTextEditor ("name", m["name"].toString());
             w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-            w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            w->addButton ("Cancelar"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
             w->enterModalState (true, juce::ModalCallbackFunction::create ([w, m, &edit] (int r)
             {
                 if (r == 1) { edit.getUndoManager().beginNewTransaction(); Timeline::renameMarker (edit, m, w->getTextEditorContents ("name")); }
@@ -1574,13 +1575,13 @@ void TimeRuler::mouseDoubleClick (const juce::MouseEvent& e)
 void TimeRuler::askTempo (double beat, double current, bool ramp)
 {
     auto& edit = view.state.edit();
-    auto w = std::make_shared<juce::AlertWindow> ("Andamento a partir daqui",
-                                                  "Compasso " + juce::String (Timeline::getBarAt (edit, beat) + 1), juce::MessageBoxIconType::NoIcon);
+    auto w = std::make_shared<juce::AlertWindow> ("Andamento a partir daqui"_t,
+                                                  "Compasso "_t + juce::String (Timeline::getBarAt (edit, beat) + 1), juce::MessageBoxIconType::NoIcon);
     w->addTextEditor ("bpm", juce::String (current, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."), "BPM");
-    w->addComboBox ("tipo", { juce::String::fromUTF8 ("Muda de uma vez"), juce::String::fromUTF8 ("Vai mudando até a próxima mudança (rampa)") });
+    w->addComboBox ("tipo", { "Muda de uma vez"_t, "Vai mudando até a próxima mudança (rampa)"_t });
     if (auto box = w->getComboBoxComponent ("tipo")) box->setSelectedItemIndex (ramp ? 1 : 0);
     w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->addButton ("Cancelar"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
     w->enterModalState (true, juce::ModalCallbackFunction::create ([w, beat, &edit, this] (int r)
     {
         const double bpm = w->getTextEditorContents ("bpm").replaceCharacter (',', '.').getDoubleValue();
@@ -1599,14 +1600,14 @@ void TimeRuler::showStripMenu (double beat)
     const double barBeat = Timeline::snapToBar (edit, beat);
     const int targetBar = Timeline::getBarAt (edit, barBeat);
     juce::PopupMenu m;
-    m.addSectionHeader ("Compasso " + juce::String (targetBar + 1));
-    m.addItem ("Adicionar marcador de seção"_u, [&edit, barBeat, this]
+    m.addSectionHeader ("Compasso "_t + juce::String (targetBar + 1));
+    m.addItem ("Adicionar marcador de seção"_t, [&edit, barBeat, this]
     {
         edit.getUndoManager().beginNewTransaction();
         Timeline::addMarker (edit, barBeat, Timeline::suggestMarkerName (edit));
         repaint();
     });
-    m.addItem ("Mudar o andamento aqui...", [this, barBeat, &edit] { askTempo (barBeat, Timeline::getBpmAt (edit, barBeat), false); });
+    m.addItem ("Mudar o andamento aqui..."_t, [this, barBeat, &edit] { askTempo (barBeat, Timeline::getBpmAt (edit, barBeat), false); });
     juce::PopupMenu sig;
     const int current = Timeline::getBeatsPerBar (edit, barBeat);
     for (auto n : Timeline::getAllowedNumerators())
@@ -1616,7 +1617,7 @@ void TimeRuler::showStripMenu (double beat)
             Timeline::setTimeSig (edit, targetBar, n);
             view.repaint();
         });
-    m.addSubMenu (juce::String::fromUTF8 ("Fórmula de compasso daqui em diante"), sig);
+    m.addSubMenu ("Fórmula de compasso daqui em diante"_t, sig);
     juce::ignoreUnused (bar);
     m.showMenuAsync ({});
 }
@@ -1633,26 +1634,26 @@ void TimeRuler::showBadgeMenu (const Badge& b)
         const double songEnd = view.timeToBeat (te::TimePosition() + state.project.getSongLength());
         const auto section = Timeline::getSectionAt (edit, start + 1.0e-3, songEnd);
         m.addSectionHeader (marker["name"].toString());
-        m.addItem (juce::String::fromUTF8 ("Repetir esta seção (loop)"), ! section.isEmpty(), false, [&state, section, this]
+        m.addItem ("Repetir esta seção (loop)"_t, ! section.isEmpty(), false, [&state, section, this]
         {
             state.project.getTransport().setLoopRange ({ view.beatToTime (section.getStart()), view.beatToTime (section.getEnd()) });
             state.project.setLooping (true);
             view.repaint();
         });
-        m.addItem ("Renomear (dois cliques)", [this, b]
+        m.addItem ("Renomear (dois cliques)"_t, [this, b]
         {
             auto& ed = view.state.edit();
             auto mk = b.marker;
-            auto w = std::make_shared<juce::AlertWindow> ("Renomear marcador", "", juce::MessageBoxIconType::NoIcon);
+            auto w = std::make_shared<juce::AlertWindow> ("Renomear marcador"_t, "", juce::MessageBoxIconType::NoIcon);
             w->addTextEditor ("name", mk["name"].toString());
             w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-            w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            w->addButton ("Cancelar"_t, 0, juce::KeyPress (juce::KeyPress::escapeKey));
             w->enterModalState (true, juce::ModalCallbackFunction::create ([w, mk, &ed] (int r)
             {
                 if (r == 1) { ed.getUndoManager().beginNewTransaction(); Timeline::renameMarker (ed, mk, w->getTextEditorContents ("name")); }
             }));
         });
-        m.addItem ("Apagar marcador", [&edit, marker, this]
+        m.addItem ("Apagar marcador"_t, [&edit, marker, this]
         {
             edit.getUndoManager().beginNewTransaction();
             Timeline::removeMarker (edit, marker);
@@ -1665,15 +1666,15 @@ void TimeRuler::showBadgeMenu (const Badge& b)
         if (! juce::isPositiveAndBelow (b.index, (int) tempos.size())) return;
         const auto t = tempos[(size_t) b.index];
         m.addSectionHeader (juce::String (t.bpm, 1) + " BPM");
-        m.addItem ("Mudar...", [this, t] { askTempo (t.beat, t.bpm, t.ramp); });
-        m.addItem (juce::String::fromUTF8 ("Rampa até a próxima mudança"), true, t.ramp, [&edit, t, this]
+        m.addItem ("Mudar..."_t, [this, t] { askTempo (t.beat, t.bpm, t.ramp); });
+        m.addItem ("Rampa até a próxima mudança"_t, true, t.ramp, [&edit, t, this]
         {
             edit.getUndoManager().beginNewTransaction();
             Timeline::setTempoChange (edit, t.beat, t.bpm, ! t.ramp);
             view.repaint();
         });
         if (b.index > 0)
-            m.addItem ("Tirar esta mudança"_u, [&edit, index = b.index, this]
+            m.addItem ("Tirar esta mudança"_t, [&edit, index = b.index, this]
             {
                 edit.getUndoManager().beginNewTransaction();
                 Timeline::removeTempoChange (edit, index);
@@ -1682,7 +1683,7 @@ void TimeRuler::showBadgeMenu (const Badge& b)
     }
     else
     {
-        m.addItem (juce::String::fromUTF8 ("Tirar esta mudança de fórmula"), [&edit, index = b.index, this]
+        m.addItem ("Tirar esta mudança de fórmula"_t, [&edit, index = b.index, this]
         {
             edit.getUndoManager().beginNewTransaction();
             Timeline::removeTimeSig (edit, index);
@@ -1714,7 +1715,7 @@ ArrangementView::ArrangementView (AppState& s) : state (s)
     zoomSlider.setRange (3.0, 120.0);
     zoomSlider.setSkewFactorFromMidPoint (24.0);
     zoomSlider.setValue (state.arrangePixelsPerBeat, juce::dontSendNotification);
-    zoomSlider.setTooltip ("Zoom (Ctrl/Cmd + roda do mouse)");
+    zoomSlider.setTooltip ("Zoom (Ctrl/Cmd + roda do mouse)"_t);
     zoomSlider.onValueChange = [this] { setZoom (zoomSlider.getValue(), 0.0f); };
 
     state.addChangeListener (this);

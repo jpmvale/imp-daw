@@ -7,6 +7,7 @@
 #include "model/AudioWarp.h"
 #include "model/ClipEnvelopes.h"
 #include "ui/WarpView.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -33,18 +34,18 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
     addAndMakeVisible (titleLabel);
 
     emptyLabel.setText ("Selecione um clipe de áudio na linha do tempo ou na Session View.\n"
-                        "Para trazer um áudio, arraste um arquivo WAV/AIFF/FLAC/MP3 para uma faixa de áudio."_u,
+                        "Para trazer um áudio, arraste um arquivo WAV/AIFF/FLAC/MP3 para uma faixa de áudio."_t,
                         juce::dontSendNotification);
     emptyLabel.setJustificationType (juce::Justification::centred);
     emptyLabel.setColour (juce::Label::textColourId, Colours::textDim);
     addAndMakeVisible (emptyLabel);
 
-    setupLabel (bpmLabel, "BPM do áudio"_u);
-    setupLabel (transposeLabel, "Transpor");
-    setupLabel (gainLabel, "Ganho");
+    setupLabel (bpmLabel, "BPM do áudio"_t);
+    setupLabel (transposeLabel, "Transpor"_t);
+    setupLabel (gainLabel, "Ganho"_t);
     setupLabel (fadeInLabel, "Fade in");
     setupLabel (fadeOutLabel, "Fade out");
-    setupLabel (qualityLabel, "Qualidade");
+    setupLabel (qualityLabel, "Qualidade"_t);
     infoLabel.setColour (juce::Label::textColourId, Colours::textDim);
     infoLabel.setJustificationType (juce::Justification::centredRight);
 
@@ -52,7 +53,7 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
     bpmSlider.setIncDecButtonsMode (juce::Slider::incDecButtonsDraggable_Vertical);
     bpmSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 70, 24);
     bpmSlider.setRange (40.0, 250.0, 0.01);
-    bpmSlider.setTooltip ("Andamento original do arquivo. As linhas na forma de onda mostram as batidas.");
+    bpmSlider.setTooltip ("Andamento original do arquivo. As linhas na forma de onda mostram as batidas."_t);
 
     setupSlider (transposeSlider, -24.0, 24.0, 1.0, " st");
     setupSlider (gainSlider, -30.0, 12.0, 0.1, " dB");
@@ -61,17 +62,17 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
     transposeSlider.setDoubleClickReturnValue (true, 0.0);
     gainSlider.setDoubleClickReturnValue (true, 0.0);
 
-    detectButton.setButtonText ("Detectar");
-    detectButton.setTooltip ("Analisa o áudio e estima o BPM"_u);
-    halfButton.setTooltip ("Metade do BPM");
-    doubleButton.setTooltip ("Dobro do BPM");
+    detectButton.setButtonText ("Detectar"_t);
+    detectButton.setTooltip ("Analisa o áudio e estima o BPM"_t);
+    halfButton.setTooltip ("Metade do BPM"_t);
+    doubleButton.setTooltip ("Dobro do BPM"_t);
 
-    qualityBox.addItem ("Alta (Signalsmith)", 1);
-    qualityBox.addItem ("Leve (SoundTouch)", 2);
-    qualityBox.setTooltip ("Algoritmo usado para esticar e transpor: o leve usa menos processador");
+    qualityBox.addItem ("Alta (Signalsmith)"_t, 1);
+    qualityBox.addItem ("Leve (SoundTouch)"_t, 2);
+    qualityBox.setTooltip ("Algoritmo usado para esticar e transpor: o leve usa menos processador"_t);
 
-    followButton.setTooltip ("Estica o áudio para acompanhar o BPM do projeto sem mudar a altura (warp)"_u);
-    loopButton.setTooltip ("Ao aumentar o clipe na linha do tempo, o áudio se repete"_u);
+    followButton.setTooltip ("Estica o áudio para acompanhar o BPM do projeto sem mudar a altura (warp)"_t);
+    loopButton.setTooltip ("Ao aumentar o clipe na linha do tempo, o áudio se repete"_t);
 
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &bpmLabel, &transposeLabel, &gainLabel, &fadeInLabel, &fadeOutLabel, &qualityLabel, &infoLabel,
@@ -102,12 +103,12 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
     qualityBox.onChange = [this, edit] { edit ([this] (auto& c) { A::setQuality (c, qualityBox.getSelectedId() == 2 ? A::Quality::light : A::Quality::high); }); };
 
     setupLabel (selectionLabel, {});
-    cutButton.setTooltip (juce::String::fromUTF8 ("Tira o trecho selecionado e junta o resto"));
-    silenceButton.setTooltip (juce::String::fromUTF8 ("Tira o trecho selecionado e deixa o espaço vazio"));
-    keepButton.setTooltip (juce::String::fromUTF8 ("Fica só com o trecho selecionado"));
-    normaliseButton.setTooltip (juce::String::fromUTF8 ("Leva o pico do trecho a -0,3 dB"));
-    reverseRangeButton.setTooltip (juce::String::fromUTF8 ("Toca o trecho de trás para frente"));
-    stripButton.setTooltip (juce::String::fromUTF8 ("Corta as partes quietas do clipe inteiro (abaixo de -45 dB por mais de 0,3 s)"));
+    cutButton.setTooltip ("Tira o trecho selecionado e junta o resto"_t);
+    silenceButton.setTooltip ("Tira o trecho selecionado e deixa o espaço vazio"_t);
+    keepButton.setTooltip ("Fica só com o trecho selecionado"_t);
+    normaliseButton.setTooltip ("Leva o pico do trecho a -0,3 dB"_t);
+    reverseRangeButton.setTooltip ("Toca o trecho de trás para frente"_t);
+    stripButton.setTooltip ("Corta as partes quietas do clipe inteiro (abaixo de -45 dB por mais de 0,3 s)"_t);
     for (auto c : selectionControls())
         addChildComponent (c);
 
@@ -125,13 +126,13 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
         auto keep = clip;
         const int n = ClipEdit::removeSilences (*keep);
         if (n == 0)
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, juce::String::fromUTF8 ("Remover silêncios"),
-                                                    juce::String::fromUTF8 ("Não achei partes quietas neste clipe."));
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Remover silêncios"_t,
+                                                    "Não achei partes quietas neste clipe."_t);
         selection = {};
         setClip (keep->getParent() != nullptr ? keep.get() : nullptr);
     };
 
-    quantizeButton.setTooltip (juce::String::fromUTF8 ("Corta o clipe em cada batida e põe cada pedaço na grade"));
+    quantizeButton.setTooltip ("Corta o clipe em cada batida e põe cada pedaço na grade"_t);
     quantizeButton.onClick = [this]
     {
         if (clip == nullptr) return;
@@ -139,15 +140,15 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
         struct Grid { const char* label; double beats; };
         static const Grid grids[] = { { "1/4", 1.0 }, { "1/8", 0.5 }, { "1/16", 0.25 } };
         for (auto& g : grids)
-            m.addItem (juce::String ("Nas batidas de ") + g.label, [this, grid = g.beats]
+            m.addItem ("Nas batidas de "_t + g.label, [this, grid = g.beats]
             {
                 if (clip == nullptr) return;
                 state.edit().getUndoManager().beginNewTransaction();
                 te::WaveAudioClip::Ptr keep = clip;
                 auto pieces = AudioQuantize::quantize (*keep, grid);
                 if (pieces.size() <= 1)
-                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, juce::String::fromUTF8 ("Quantizar áudio"),
-                                                            juce::String::fromUTF8 ("Não achei batidas para alinhar neste clipe."));
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Quantizar áudio"_t,
+                                                            "Não achei batidas para alinhar neste clipe."_t);
                 refresh();
                 repaint();
             });
@@ -158,9 +159,9 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
     warpView = std::make_unique<WarpView> (state);
     addChildComponent (*warpView);
     warpButton.setClickingTogglesState (true);
-    warpButton.setTooltip ("Marcadores de warp: prenda cada batida do áudio no seu tempo e arraste para corrigir o ritmo sem cortar"_u);
+    warpButton.setTooltip ("Marcadores de warp: prenda cada batida do áudio no seu tempo e arraste para corrigir o ritmo sem cortar"_t);
     warpButton.onClick = [this] { setWarpMode (warpButton.getToggleState()); };
-    warpGridButton.setTooltip ("Põe um marcador em cada batida do áudio e puxa para a grade (quantizar esticando, sem cortes)"_u);
+    warpGridButton.setTooltip ("Põe um marcador em cada batida do áudio e puxa para a grade (quantizar esticando, sem cortes)"_t);
     warpGridButton.onClick = [this]
     {
         if (clip == nullptr) return;
@@ -169,7 +170,7 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
         static const Grid grids[] = { { "1/4", 1.0 }, { "1/8", 0.5 }, { "1/16", 0.25 } };
         for (auto& g : grids)
             for (float strength : { 1.0f, 0.5f })
-                m.addItem (juce::String ("Grade de ") + g.label + (strength < 1.0f ? juce::String::fromUTF8 (" (metade do caminho)") : juce::String()),
+                m.addItem ("Grade de "_t + g.label + (strength < 1.0f ? " (metade do caminho)"_t : juce::String()),
                            [this, grid = g.beats, strength]
                 {
                     if (clip == nullptr) return;
@@ -179,15 +180,15 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
                     const bool ok = AudioWarp::warpToGrid (*keep, grid, strength, state.project.getAudioFolder());
                     juce::MouseCursor::hideWaitCursor();
                     if (! ok)
-                        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Warp na grade",
-                                                                juce::String::fromUTF8 ("Não achei batidas para alinhar neste clipe."));
+                        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Warp na grade"_t,
+                                                                "Não achei batidas para alinhar neste clipe."_t);
                     warpView->syncFromClip();
                     refresh();
                     repaint();
                 });
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&warpGridButton));
     };
-    warpRevertButton.setTooltip ("Volta ao áudio original, sem marcadores"_u);
+    warpRevertButton.setTooltip ("Volta ao áudio original, sem marcadores"_t);
     warpRevertButton.onClick = [this]
     {
         if (clip == nullptr) return;
@@ -201,7 +202,7 @@ AudioClipEditor::AudioClipEditor (AppState& s) : state (s)
         addChildComponent (b);
 
     // Clip envelopes
-    envelopeBox.setTooltip ("Envelope do clipe: um movimento de volume, pan ou de um botão dos efeitos que fica dentro do clipe e anda com ele"_u);
+    envelopeBox.setTooltip ("Envelope do clipe: um movimento de volume, pan ou de um botão dos efeitos que fica dentro do clipe e anda com ele"_t);
     envelopeBox.onChange = [this]
     {
         const int i = envelopeBox.getSelectedId() - 1000;
@@ -261,7 +262,7 @@ void AudioClipEditor::refreshEnvelopeBox()
     const auto shown = envelopeTarget;
     envelopeBox.clear (juce::dontSendNotification);
     envelopeTargets.clear();
-    envelopeBox.addItem ("Envelope do clipe: nenhum"_u, 1);
+    envelopeBox.addItem ("Envelope do clipe: nenhum"_t, 1);
     if (clip != nullptr)
     {
         auto targets = ClipEnvelopes::getTargets (*clip);
@@ -338,7 +339,7 @@ void AudioClipEditor::paintEnvelope (juce::Graphics& g)
     {
         g.setColour (Colours::textDim);
         g.setFont (juce::FontOptions (10.5f));
-        g.drawText ("Escolha ao lado o que o envelope do clipe move (volume, pan, um efeito) e desenhe aqui"_u, lane.reduced (8, 4), juce::Justification::centredLeft);
+        g.drawText ("Escolha ao lado o que o envelope do clipe move (volume, pan, um efeito) e desenhe aqui"_t, lane.reduced (8, 4), juce::Justification::centredLeft);
         return;
     }
 
@@ -380,7 +381,7 @@ void AudioClipEditor::paintEnvelope (juce::Graphics& g)
 
     g.setColour (Colours::textDim);
     g.setFont (juce::FontOptions (10.0f));
-    g.drawText (has ? ClipEnvelopes::getName (*envelopeParam) : ClipEnvelopes::getName (*envelopeParam) + juce::String::fromUTF8 ("  (desenhe com o mouse; botão direito apaga)"),
+    g.drawText (has ? ClipEnvelopes::getName (*envelopeParam) : ClipEnvelopes::getName (*envelopeParam) + "  (desenhe com o mouse; botão direito apaga)"_t,
                 lane.reduced (6, 2), juce::Justification::topLeft);
 }
 
@@ -452,8 +453,8 @@ void AudioClipEditor::applyToSelection (std::function<te::WaveAudioClip* (te::Wa
     const auto range = selectionInEditTime();
     if (range.getLength().inSeconds() < 0.005)
     {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, juce::String::fromUTF8 ("Seleção"),
-                                                juce::String::fromUTF8 ("Arraste na forma de onda, dentro da parte que toca, para escolher um trecho."));
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Seleção"_t,
+                                                "Arraste na forma de onda, dentro da parte que toca, para escolher um trecho."_t);
         return;
     }
     state.edit().getUndoManager().beginNewTransaction();
@@ -560,12 +561,12 @@ void AudioClipEditor::refresh()
 {
     if (clip == nullptr)
     {
-        titleLabel.setText ("Clipe de áudio"_u, juce::dontSendNotification);
+        titleLabel.setText ("Clipe de áudio"_t, juce::dontSendNotification);
         return;
     }
 
     auto& c = *clip;
-    titleLabel.setText (("Áudio — "_u) + c.getName(), juce::dontSendNotification);
+    titleLabel.setText (("Áudio — "_t) + c.getName(), juce::dontSendNotification);
 
     const bool following = A::isFollowingTempo (c);
     followButton.setToggleState (following, juce::dontSendNotification);
@@ -588,7 +589,7 @@ void AudioClipEditor::refresh()
     const double secs = A::getSourceSeconds (c);
     juce::String info = juce::String (secs, 2) + " s";
     if (following && bpm > 0.0)
-        info << "  |  " << juce::String (secs * bpm / 60.0, 1) << " tempos  |  velocidade "
+        info << "  |  " << juce::String (secs * bpm / 60.0, 1) << " tempos  |  velocidade "_t
              << juce::String (A::getSourceSecondsPerEditSecond (c) * 100.0, 0) << " %";
     infoLabel.setText (info, juce::dontSendNotification);
 
@@ -603,13 +604,13 @@ void AudioClipEditor::refresh()
     warpRevertButton.setEnabled (AudioWarp::isWarped (c));
     juce::String sel;
     if (warpMode)
-        sel = juce::String::fromUTF8 ("Modo warp: desligue Warp para selecionar trechos");
+        sel = "Modo warp: desligue Warp para selecionar trechos"_t;
     else if (! selectable)
-        sel = juce::String::fromUTF8 ("Desligue Repetir e Tocar ao contrário para editar trechos");
+        sel = "Desligue Repetir e Tocar ao contrário para editar trechos"_t;
     else if (hasSelection)
-        sel = juce::String::fromUTF8 ("Seleção: ") + juce::String (selectionInEditTime().getLength().inSeconds(), 2) + " s";
+        sel = "Seleção: "_t + juce::String (selectionInEditTime().getLength().inSeconds(), 2) + " s";
     else
-        sel = juce::String::fromUTF8 ("Arraste na forma de onda para selecionar um trecho");
+        sel = "Arraste na forma de onda para selecionar um trecho"_t;
     selectionLabel.setText (sel, juce::dontSendNotification);
 }
 
@@ -679,7 +680,7 @@ void AudioClipEditor::paint (juce::Graphics& g)
     if (thumbnail->isGeneratingProxy())
     {
         g.setColour (Colours::textDim);
-        g.drawText ("Lendo o arquivo...", area, juce::Justification::centred);
+        g.drawText ("Lendo o arquivo..."_t, area, juce::Justification::centred);
     }
 
     if (envelopeOverWaveform())

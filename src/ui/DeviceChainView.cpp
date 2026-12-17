@@ -22,6 +22,7 @@
 #include "model/Spectrum.h"
 #include "ui/SpectrumView.h"
 #include "model/PluginSandbox.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -83,8 +84,8 @@ void ParamKnob::update()
     {
         learnStatus = status;
         learnText = text;
-        slider.setTooltip (status == MidiLearnUI::Status::mapped ? "MIDI: " + text + juce::String::fromUTF8 (" (botão direito para remover)")
-                                                                 : juce::String::fromUTF8 ("Botão direito: aprender MIDI"));
+        slider.setTooltip (status == MidiLearnUI::Status::mapped ? "MIDI: " + text + " (botão direito para remover)"_t
+                                                                 : "Botão direito: aprender MIDI"_t);
         repaint();
     }
 }
@@ -111,7 +112,7 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     enableButton.setClickingTogglesState (true);
     enableButton.setToggleState (p.isEnabled(), juce::dontSendNotification);
     enableButton.onClick = [this] { plugin->setEnabled (enableButton.getToggleState()); repaint(); };
-    removeButton.setTooltip ("Remover");
+    removeButton.setTooltip ("Remover"_t);
     removeButton.onClick = [this]
     {
         state.edit().getUndoManager().beginNewTransaction();
@@ -122,7 +123,7 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
         else
             plugin->deleteFromParent();
     };
-    editorButton.setTooltip ("Abrir a interface do plugin");
+    editorButton.setTooltip ("Abrir a interface do plugin"_t);
     editorButton.onClick = [this]
     {
         if (auto s = dynamic_cast<SandboxedPlugin*> (plugin.get()))
@@ -166,8 +167,8 @@ PluginCard::PluginCard (AppState& s, te::Plugin& p) : plugin (&p), state (s)
     if (auto s = dynamic_cast<SandboxedPlugin*> (&p))
     {
         // A crashed or hung plugin: the card says so and offers to reload it
-        reloadButton = std::make_unique<juce::TextButton> ("Recarregar");
-        reloadButton->setTooltip (juce::String::fromUTF8 ("Abre o plugin de novo num processo novo, com o último ajuste salvo"));
+        reloadButton = std::make_unique<juce::TextButton> ("Recarregar"_t);
+        reloadButton->setTooltip ("Abre o plugin de novo num processo novo, com o último ajuste salvo"_t);
         reloadButton->onClick = [this]
         {
             if (auto sp = dynamic_cast<SandboxedPlugin*> (plugin.get()))
@@ -249,14 +250,14 @@ void PluginCard::mouseDown (const juce::MouseEvent& e)
     if (auto rack = dynamic_cast<te::RackInstance*> (plugin.get()))
     {
         te::RackType::Ptr type = rack->type;
-        m.addItem ("Renomear rack", [type]
+        m.addItem ("Renomear rack"_t, [type]
         {
-            ModulationUI::askForName ("Renomear rack", type->rackName.get(), [type] (juce::String n) { if (n.isNotEmpty()) type->rackName = n; });
+            ModulationUI::askForName ("Renomear rack"_t, type->rackName.get(), [type] (juce::String n) { if (n.isNotEmpty()) type->rackName = n; });
         });
     }
     else if (! plugin->isInRack() && plugin->getOwnerTrack() != nullptr && te::RackType::isPluginAllowed (plugin))
     {
-        m.addItem (juce::String::fromUTF8 ("Colocar num rack (para somar outras cadeias em paralelo)"), [this]
+        m.addItem ("Colocar num rack (para somar outras cadeias em paralelo)"_t, [this]
         {
             state.edit().getUndoManager().beginNewTransaction();
             Racks::wrap (state.project, *plugin);
@@ -265,7 +266,7 @@ void PluginCard::mouseDown (const juce::MouseEvent& e)
     if (PluginSandbox::isThirdParty (*plugin) && plugin->getOwnerList() != nullptr)
     {
         const bool isolated = PluginSandbox::isIsolated (*plugin);
-        m.addItem (juce::String::fromUTF8 ("Rodar isolado (se o plugin travar, o Imp continua)"), true, isolated, [this, isolated]
+        m.addItem ("Rodar isolado (se o plugin travar, o Imp continua)"_t, true, isolated, [this, isolated]
         {
             state.edit().getUndoManager().beginNewTransaction();
             PluginSandbox::setIsolated (*plugin, ! isolated);
@@ -309,7 +310,7 @@ namespace
             {
                 g.setColour (Colours::textDim);
                 g.setFont (juce::FontOptions (11.5f));
-                g.drawFittedText ("Arraste um som do navegador ou do computador para cá"_u, getLocalBounds().reduced (6), juce::Justification::centred, 2);
+                g.drawFittedText ("Arraste um som do navegador ou do computador para cá"_t, getLocalBounds().reduced (6), juce::Justification::centred, 2);
                 return;
             }
 
@@ -340,8 +341,8 @@ namespace
 
             g.setColour (Colours::text);
             g.setFont (juce::FontOptions (10.5f));
-            g.drawText (s->isInstrument() ? s->getInstrumentName() + juce::String::fromUTF8 ("  (instrumento do Imp, Dó4)")
-                                          : s->getSoundFile().getFileName() + (s->loopOn.get() ? "  (loop)" : ""),
+            g.drawText (s->isInstrument() ? s->getInstrumentName() + "  (instrumento do Imp, Dó4)"_t
+                                          : s->getSoundFile().getFileName() + (s->loopOn.get() ? "  (loop)"_t : ""),
                         getLocalBounds().reduced (5, 2), juce::Justification::topLeft);
         }
 
@@ -398,7 +399,7 @@ namespace
             if (heard < 0.0f || target < 0)
             {
                 g.setColour (Colours::textDim);
-                g.drawText ("Esperando a voz..."_u, text, juce::Justification::centred);
+                g.drawText ("Esperando a voz..."_t, text, juce::Justification::centred);
                 return;
             }
 
@@ -406,7 +407,7 @@ namespace
             const int cents = juce::roundToInt ((heard - (float) heardNote) * 100.0f);
             auto name = [] (int n) { return juce::MidiMessage::getMidiNoteName (n, true, true, 4); };
             g.setColour (Colours::text);
-            g.drawText ("Ouvindo " + name (heardNote) + (cents >= 0 ? " +" : " ") + juce::String (cents) + " cents", text.removeFromTop (14), juce::Justification::left);
+            g.drawText ("Ouvindo "_t + name (heardNote) + (cents >= 0 ? " +" : " ") + juce::String (cents) + " cents", text.removeFromTop (14), juce::Justification::left);
             g.setColour (Colours::accent);
             g.drawText (juce::String::fromUTF8 ("→ ") + name (target), text.removeFromTop (14), juce::Justification::left);
 
@@ -432,11 +433,11 @@ namespace
     public:
         EqGraph (te::EqualiserPlugin& e, juce::UndoManager& u) : eq (&e), um (u)
         {
-            setTooltip ("Arraste os pontos; role para a largura (Q); duplo clique zera"_u);
+            setTooltip ("Arraste os pontos; role para a largura (Q); duplo clique zera"_t);
 
             // The spectrum of what comes out of the EQ, from an analyser right after it
             spectrumButton.setClickingTogglesState (true);
-            spectrumButton.setTooltip ("Mostrar o espectro da faixa atrás da curva (põe um analisador logo depois do EQ)"_u);
+            spectrumButton.setTooltip ("Mostrar o espectro da faixa atrás da curva (põe um analisador logo depois do EQ)"_t);
             spectrumButton.setToggleState (Spectrum::getAfter (e) != nullptr, juce::dontSendNotification);
             spectrumButton.onClick = [this]
             {
@@ -673,7 +674,7 @@ namespace
         te::Plugin::Ptr eq;
         juce::UndoManager& um;
         int dragging = -1, hovered = -1;
-        juce::TextButton spectrumButton { "Espectro" };
+        juce::TextButton spectrumButton { "Espectro"_t };
         Spectrum::Analyser analyser;
     };
 }
@@ -698,7 +699,7 @@ void PluginCard::addTunerControls (VocalTunerPlugin& tuner)
         l->setColour (juce::Label::textColourId, Colours::textDim);
         addAndMakeVisible (l);
     };
-    addCombo ("Tom", ChordPlugin::getKeyNames(), juce::roundToInt (tuner.keyParam->getCurrentValue()), [this, keep] (int i)
+    addCombo ("Tom"_t, ChordPlugin::getKeyNames(), juce::roundToInt (tuner.keyParam->getCurrentValue()), [this, keep] (int i)
     {
         if (auto t = dynamic_cast<VocalTunerPlugin*> (keep.get()); t != nullptr && i >= 0)
         {
@@ -706,7 +707,7 @@ void PluginCard::addTunerControls (VocalTunerPlugin& tuner)
             t->keyParam->setParameter ((float) i, juce::sendNotification);
         }
     });
-    addCombo ("Escala", PitchDetect::getScaleNames(), juce::roundToInt (tuner.scaleParam->getCurrentValue()), [this, keep] (int i)
+    addCombo ("Escala"_t, PitchDetect::getScaleNames(), juce::roundToInt (tuner.scaleParam->getCurrentValue()), [this, keep] (int i)
     {
         if (auto t = dynamic_cast<VocalTunerPlugin*> (keep.get()); t != nullptr && i >= 0)
         {
@@ -734,14 +735,14 @@ void PluginCard::addSamplerControls (SamplerInstrument& sampler)
         addAndMakeVisible (l);
     };
 
-    juce::StringArray instruments { "Som do arquivo" };
+    juce::StringArray instruments { "Som do arquivo"_t };
     int current = 0;
     for (auto& info : InstrumentLibrary::getInstruments())
     {
         instruments.add (info.name);
         if (sampler.isInstrument() && info.id == sampler.instrumentId.get()) current = instruments.size() - 1;
     }
-    addCombo ("Instrumento", instruments, current, [this, keep] (int i)
+    addCombo ("Instrumento"_t, instruments, current, [this, keep] (int i)
     {
         auto s = dynamic_cast<SamplerInstrument*> (keep.get());
         if (s == nullptr || i <= 0) return;
@@ -753,26 +754,26 @@ void PluginCard::addSamplerControls (SamplerInstrument& sampler)
     if (eqGraph != nullptr) eqGraph->repaint();
         for (auto k : knobs) k->update();
     });
-    combos.getLast()->setTooltip ("Os instrumentos do Imp (teclas, cordas, guitarras, baixos, sopros, coral e percussão melódica), ou o som que você carregar"_u);
+    combos.getLast()->setTooltip ("Os instrumentos do Imp (teclas, cordas, guitarras, baixos, sopros, coral e percussão melódica), ou o som que você carregar"_t);
 
-    addCombo ("Vozes", { "Poli", "Mono (glide)" }, sampler.voiceMode.get(), [keep] (int i)
+    addCombo ("Vozes"_t, { "Poli"_t, "Mono (glide)"_t }, sampler.voiceMode.get(), [keep] (int i)
     {
         if (auto s = dynamic_cast<SamplerInstrument*> (keep.get())) s->voiceMode = i;
     });
-    addCombo ("Loop", { "Desligado", "Ligado (entre início e fim)"_u }, sampler.loopOn.get() ? 1 : 0, [keep] (int i)
+    addCombo ("Loop", { "Desligado"_t, "Ligado (entre início e fim)"_t }, sampler.loopOn.get() ? 1 : 0, [keep] (int i)
     {
         if (auto s = dynamic_cast<SamplerInstrument*> (keep.get())) s->loopOn = i == 1;
     });
-    addCombo ("Nota raiz", noteNames(), sampler.rootNote.get(), [keep] (int i)
+    addCombo ("Nota raiz"_t, noteNames(), sampler.rootNote.get(), [keep] (int i)
     {
         if (auto s = dynamic_cast<SamplerInstrument*> (keep.get()); s != nullptr && i >= 0) s->rootNote = i;
     });
-    combos.getLast()->setTooltip ("A nota em que o som toca na altura original");
+    combos.getLast()->setTooltip ("A nota em que o som toca na altura original"_t);
 
-    loadSoundButton = std::make_unique<juce::TextButton> ("Carregar som...");
+    loadSoundButton = std::make_unique<juce::TextButton> ("Carregar som..."_t);
     loadSoundButton->onClick = [this, keep]
     {
-        chooser = std::make_shared<juce::FileChooser> ("Som para o sampler", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+        chooser = std::make_shared<juce::FileChooser> ("Som para o sampler"_t, juce::File::getSpecialLocation (juce::File::userMusicDirectory),
                                                        "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this, keep] (const juce::FileChooser& fc)
@@ -857,7 +858,7 @@ namespace
     public:
         explicit GranularView (GranularSynth& s) : synth (&s)
         {
-            setTooltip ("Arraste para mudar a posição; solte um som aqui para usá-lo"_u);
+            setTooltip ("Arraste para mudar a posição; solte um som aqui para usá-lo"_t);
         }
 
         void paint (juce::Graphics& g) override
@@ -965,7 +966,7 @@ namespace
             box.addItem (juce::File (current).getFileNameWithoutExtension(), id);
             selected = id;
         }
-        box.addItem ("Carregar arquivo WAV..."_u, 1000);
+        box.addItem ("Carregar arquivo WAV..."_t, 1000);
         box.setSelectedId (selected, juce::dontSendNotification);
     }
 
@@ -983,7 +984,7 @@ namespace
             box.addItem (s.getSoundName(), id);
             selected = id;
         }
-        box.addItem ("Carregar som..."_u, 1000);
+        box.addItem ("Carregar som..."_t, 1000);
         box.setSelectedId (selected, juce::dontSendNotification);
     }
 }
@@ -1001,7 +1002,7 @@ void PluginCard::addWavetableControls (WavetableSynth& synth)
 
     auto& preset = add ("Preset");
     preset.addItemList (WavetableSynth::getPresetNames(), 1);
-    preset.setTextWhenNothingSelected ("Escolher...");
+    preset.setTextWhenNothingSelected ("Escolher..."_t);
     preset.onChange = [this, keep, &preset]
     {
         if (auto w = dynamic_cast<WavetableSynth*> (keep.get()); w != nullptr && preset.getSelectedItemIndex() >= 0)
@@ -1014,9 +1015,9 @@ void PluginCard::addWavetableControls (WavetableSynth& synth)
 
     for (int osc = 0; osc < 2; ++osc)
     {
-        auto& box = add (osc == 0 ? "Tabela A" : "Tabela B");
+        auto& box = add (osc == 0 ? "Tabela A"_t : "Tabela B"_t);
         fillTableBox (box, osc == 0 ? synth.tableA.get() : synth.tableB.get());
-        box.setTooltip ("As tabelas do Imp, ou um WAV de wavetable (quadros de 2048 amostras, como os do Serum e do Vital)"_u);
+        box.setTooltip ("As tabelas do Imp, ou um WAV de wavetable (quadros de 2048 amostras, como os do Serum e do Vital)"_t);
         box.onChange = [this, keep, &box, osc]
         {
             auto w = dynamic_cast<WavetableSynth*> (keep.get());
@@ -1053,13 +1054,13 @@ void PluginCard::addWavetableControls (WavetableSynth& synth)
         };
     }
 
-    auto& filter = add ("Filtro");
+    auto& filter = add ("Filtro"_t);
     filter.addItemList (WavetableSynth::getFilterNames(), 1);
     filter.setSelectedItemIndex (synth.filterType.get(), juce::dontSendNotification);
     filter.onChange = [keep, &filter] { if (auto w = dynamic_cast<WavetableSynth*> (keep.get())) w->filterType = filter.getSelectedItemIndex(); };
 
-    auto& voices = add ("Vozes");
-    voices.addItemList ({ "Poli", "Mono (glide)" }, 1);
+    auto& voices = add ("Vozes"_t);
+    voices.addItemList ({ "Poli"_t, "Mono (glide)"_t }, 1);
     voices.setSelectedItemIndex (synth.voiceMode.get(), juce::dontSendNotification);
     voices.onChange = [keep, &voices] { if (auto w = dynamic_cast<WavetableSynth*> (keep.get())) w->voiceMode = voices.getSelectedItemIndex(); };
 
@@ -1080,7 +1081,7 @@ void PluginCard::addGranularControls (GranularSynth& synth)
 
     auto& preset = add ("Preset");
     preset.addItemList (GranularSynth::getPresetNames(), 1);
-    preset.setTextWhenNothingSelected ("Escolher...");
+    preset.setTextWhenNothingSelected ("Escolher..."_t);
     preset.onChange = [this, keep, &preset]
     {
         if (auto g = dynamic_cast<GranularSynth*> (keep.get()); g != nullptr && preset.getSelectedItemIndex() >= 0)
@@ -1093,9 +1094,9 @@ void PluginCard::addGranularControls (GranularSynth& synth)
         }
     };
 
-    auto& source = add ("Som");
+    auto& source = add ("Som"_t);
     fillSourceBox (source, synth);
-    source.setTooltip ("Os grãos saem deste som: um instrumento do Imp ou qualquer arquivo (solte um som no desenho)"_u);
+    source.setTooltip ("Os grãos saem deste som: um instrumento do Imp ou qualquer arquivo (solte um som no desenho)"_t);
     source.onChange = [this, keep, &source]
     {
         auto g = dynamic_cast<GranularSynth*> (keep.get());
@@ -1104,7 +1105,7 @@ void PluginCard::addGranularControls (GranularSynth& synth)
         if (id == 1000)
         {
             fillSourceBox (source, *g);
-            chooser = std::make_shared<juce::FileChooser> ("Som para o granular", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+            chooser = std::make_shared<juce::FileChooser> ("Som para o granular"_t, juce::File::getSpecialLocation (juce::File::userMusicDirectory),
                                                            "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
             chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                                   [this, keep] (const juce::FileChooser& fc)
@@ -1128,14 +1129,14 @@ void PluginCard::addGranularControls (GranularSynth& synth)
         }
     };
 
-    auto& root = add ("Nota base");
+    auto& root = add ("Nota base"_t);
     root.addItemList (noteNames(), 1);
     root.setSelectedItemIndex (synth.rootNote.get(), juce::dontSendNotification);
-    root.setTooltip ("A nota em que o som toca na altura original");
+    root.setTooltip ("A nota em que o som toca na altura original"_t);
     root.onChange = [keep, &root] { if (auto g = dynamic_cast<GranularSynth*> (keep.get()); g != nullptr && root.getSelectedItemIndex() >= 0) g->rootNote = root.getSelectedItemIndex(); };
 
-    auto& voices = add ("Vozes");
-    voices.addItemList ({ "Poli", "Mono (glide)" }, 1);
+    auto& voices = add ("Vozes"_t);
+    voices.addItemList ({ "Poli"_t, "Mono (glide)"_t }, 1);
     voices.setSelectedItemIndex (synth.voiceMode.get(), juce::dontSendNotification);
     voices.onChange = [keep, &voices] { if (auto g = dynamic_cast<GranularSynth*> (keep.get())) g->voiceMode = voices.getSelectedItemIndex(); };
 
@@ -1149,8 +1150,8 @@ void PluginCard::addSidechainControl()
 {
     const bool vocoder = dynamic_cast<VocoderPlugin*> (plugin.get()) != nullptr;
     sidechainBox = combos.add (new juce::ComboBox());
-    sidechainBox->setTooltip (vocoder ? juce::String::fromUTF8 ("Faixa que dá o som: ela \"fala\" com a voz desta faixa (ex.: um sintetizador tocando acordes)")
-                                      : juce::String ("Faixa que comanda o compressor: quando ela toca, esta faixa abaixa (ex.: o bumbo abaixando o baixo)"));
+    sidechainBox->setTooltip (vocoder ? "Faixa que dá o som: ela \"fala\" com a voz desta faixa (ex.: um sintetizador tocando acordes)"_t
+                                      : "Faixa que comanda o compressor: quando ela toca, esta faixa abaixa (ex.: o bumbo abaixando o baixo)"_t);
     sidechainBox->onChange = [this]
     {
         const int i = sidechainBox->getSelectedItemIndex();
@@ -1159,7 +1160,7 @@ void PluginCard::addSidechainControl()
     };
     addAndMakeVisible (sidechainBox);
 
-    auto l = comboLabels.add (new juce::Label ({}, vocoder ? "Portadora (faixa)" : "Sidechain"));
+    auto l = comboLabels.add (new juce::Label ({}, vocoder ? "Portadora (faixa)"_t : "Sidechain"));
     l->setFont (juce::FontOptions (10.5f));
     l->setColour (juce::Label::textColourId, Colours::textDim);
     addAndMakeVisible (l);
@@ -1170,7 +1171,7 @@ void PluginCard::addConvolutionControls (ConvolutionReverbPlugin& conv)
 {
     te::Plugin::Ptr keep = &conv;
     roomBox = combos.add (new juce::ComboBox());
-    roomBox->setTooltip (juce::String::fromUTF8 ("O espaço da reverb. \"Carregar IR...\" usa a resposta de impulso de um lugar real (arquivo wav/aiff/flac)"));
+    roomBox->setTooltip ("O espaço da reverb. \"Carregar IR...\" usa a resposta de impulso de um lugar real (arquivo wav/aiff/flac)"_t);
     roomBox->onChange = [this, keep]
     {
         auto c = dynamic_cast<ConvolutionReverbPlugin*> (keep.get());
@@ -1189,7 +1190,7 @@ void PluginCard::addConvolutionControls (ConvolutionReverbPlugin& conv)
         if (id == 100)
         {
             refreshConvolutionBox();   // keep showing the current space while the file chooser is open
-            chooser = std::make_shared<juce::FileChooser> ("Resposta de impulso (IR)", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+            chooser = std::make_shared<juce::FileChooser> ("Resposta de impulso (IR)"_t, juce::File::getSpecialLocation (juce::File::userMusicDirectory),
                                                            "*.wav;*.aif;*.aiff;*.flac");
             chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                                   [this, keep] (const juce::FileChooser& fc)
@@ -1200,14 +1201,14 @@ void PluginCard::addConvolutionControls (ConvolutionReverbPlugin& conv)
                 state.edit().getUndoManager().beginNewTransaction();
                 if (! cr->setIrFile (fc.getResult()))
                     juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Reverb",
-                                                            juce::String::fromUTF8 ("Não deu para ler esse arquivo como resposta de impulso."));
+                                                            "Não deu para ler esse arquivo como resposta de impulso."_t);
                 refreshConvolutionBox();
             });
         }
     };
     addAndMakeVisible (roomBox);
 
-    auto l = comboLabels.add (new juce::Label ({}, juce::String::fromUTF8 ("Espaço")));
+    auto l = comboLabels.add (new juce::Label ({}, "Espaço"_t));
     l->setFont (juce::FontOptions (10.5f));
     l->setColour (juce::Label::textColourId, Colours::textDim);
     addAndMakeVisible (l);
@@ -1223,7 +1224,7 @@ void PluginCard::refreshConvolutionBox()
     const auto rooms = ConvolutionReverbPlugin::getRoomNames();
     const auto file = c->getIrFile();
     const juce::String fileText = file == juce::File() ? juce::String()
-                                : file.getFileNameWithoutExtension() + (c->isIrFileMissing() ? juce::String::fromUTF8 (" (não encontrado)") : juce::String());
+                                : file.getFileNameWithoutExtension() + (c->isIrFileMissing() ? " (não encontrado)"_t : juce::String());
     const int fileItems = fileText.isNotEmpty() ? 1 : 0;
     if (roomBox->getNumItems() != rooms.size() + 1 + fileItems || (fileItems > 0 && roomBox->getItemText (rooms.size()) != fileText))
     {
@@ -1232,7 +1233,7 @@ void PluginCard::refreshConvolutionBox()
             roomBox->addItem (rooms[i], i + 1);
         if (fileItems > 0)
             roomBox->addItem (fileText, 99);
-        roomBox->addItem ("Carregar IR...", 100);
+        roomBox->addItem ("Carregar IR..."_t, 100);
     }
     roomBox->setSelectedId (c->getRoom() >= 0 ? c->getRoom() + 1 : 99, juce::dontSendNotification);
 }
@@ -1255,8 +1256,8 @@ void PluginCard::refreshSidechainBox()
     {
         sidechainTracks = candidates;
         sidechainBox->clear (juce::dontSendNotification);
-        sidechainBox->addItem (dynamic_cast<VocoderPlugin*> (plugin.get()) != nullptr ? juce::String::fromUTF8 ("Nenhuma (serra ou ruído)")
-                                                                                     : juce::String ("Nenhum (normal)"), 1);
+        sidechainBox->addItem (dynamic_cast<VocoderPlugin*> (plugin.get()) != nullptr ? "Nenhuma (serra ou ruído)"_t
+                                                                                     : "Nenhum (normal)"_t, 1);
         for (int i = 0; i < candidates.size(); ++i)
             sidechainBox->addItem (candidates[i]->getName(), i + 2);
     }
@@ -1283,7 +1284,7 @@ void PluginCard::addFourOscControls (te::FourOscPlugin& synth)
         return c;
     };
 
-    auto presetBox = addCombo ("Preset", SynthPresets::getNames(), -1, [this, keep] (int i)
+    auto presetBox = addCombo ("Preset", Language::translateAll (SynthPresets::getNames()), -1, [this, keep] (int i)
     {
         if (i < 0) return;
         state.edit().getUndoManager().beginNewTransaction();
@@ -1292,7 +1293,7 @@ void PluginCard::addFourOscControls (te::FourOscPlugin& synth)
         // Refresh the other combos
         juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PluginCard> (this)] { if (sp != nullptr) sp->update(); });
     });
-    presetBox->setTextWhenNothingSelected ("Escolher...");
+    presetBox->setTextWhenNothingSelected ("Escolher..."_t);
 
     for (int i = 0; i < synth.oscParams.size(); ++i)
         addCombo ("Osc " + juce::String (i + 1), SynthPresets::getWaveNames(), synth.oscParams[i]->waveShapeValue.get(), [keep, i] (int v)
@@ -1300,17 +1301,17 @@ void PluginCard::addFourOscControls (te::FourOscPlugin& synth)
             if (auto s = dynamic_cast<te::FourOscPlugin*> (keep.get())) s->oscParams[i]->waveShapeValue = v;
         });
 
-    addCombo ("Filtro", SynthPresets::getFilterNames(), synth.filterTypeValue.get(), [keep] (int v)
+    addCombo ("Filtro"_t, SynthPresets::getFilterNames(), synth.filterTypeValue.get(), [keep] (int v)
     {
         if (auto s = dynamic_cast<te::FourOscPlugin*> (keep.get())) s->filterTypeValue = v;
     });
-    addCombo ("Vozes", { "Mono", "Legato", "Poli" }, synth.voiceModeValue.get(), [keep] (int v)
+    addCombo ("Vozes"_t, { "Mono", "Legato", "Poli"_t }, synth.voiceModeValue.get(), [keep] (int v)
     {
         if (auto s = dynamic_cast<te::FourOscPlugin*> (keep.get())) s->voiceModeValue = v;
     });
 
     // Built-in effects of the synth as toggles
-    juce::StringArray fx { juce::String::fromUTF8 ("Nenhum"), juce::String::fromUTF8 ("Reverb"), juce::String::fromUTF8 ("Delay"), juce::String::fromUTF8 ("Chorus"), juce::String::fromUTF8 ("Distorção") };
+    juce::StringArray fx { "Nenhum"_t, juce::String::fromUTF8 ("Reverb"), juce::String::fromUTF8 ("Delay"), juce::String::fromUTF8 ("Chorus"), "Distorção"_t };
     juce::ignoreUnused (fx);
 }
 
@@ -1342,7 +1343,7 @@ void PluginCard::paint (juce::Graphics& g)
         {
             g.setColour (Colours::textDim);
             g.setFont (juce::FontOptions (12.0f));
-            g.drawFittedText (juce::String::fromUTF8 ("Abrindo o plugin num processo próprio..."), body, juce::Justification::centred, 2);
+            g.drawFittedText ("Abrindo o plugin num processo próprio..."_t, body, juce::Justification::centred, 2);
             return;
         }
         if (running)
@@ -1355,7 +1356,7 @@ void PluginCard::paint (juce::Graphics& g)
             {
                 g.setColour (Colours::textDim);
                 g.setFont (juce::FontOptions (11.0f));
-                g.drawText (juce::String::fromUTF8 ("Isolado: se travar, o Imp continua"), body.removeFromBottom (14), juce::Justification::centredLeft);
+                g.drawText ("Isolado: se travar, o Imp continua"_t, body.removeFromBottom (14), juce::Justification::centredLeft);
             }
         }
         else
@@ -1372,7 +1373,7 @@ void PluginCard::paint (juce::Graphics& g)
     {
         g.setColour (Colours::textDim);
         g.setFont (juce::FontOptions (12.0f));
-        g.drawText ("Sem parâmetros"_u, getLocalBounds().withTrimmedTop (30), juce::Justification::centred);
+        g.drawText ("Sem parâmetros"_t, getLocalBounds().withTrimmedTop (30), juce::Justification::centred);
     }
 }
 
@@ -1520,7 +1521,7 @@ DeviceChainView::DeviceChainView (AppState& s) : state (s)
 
     addButton.onClick = [this] { showAddMenu(); };
     addAndMakeVisible (addButton);
-    addLfoButton.setTooltip (juce::String::fromUTF8 ("Um LFO livre: move qualquer knob desta faixa (volume, filtro, macros…) em ciclos"));
+    addLfoButton.setTooltip ("Um LFO livre: move qualquer knob desta faixa (volume, filtro, macros…) em ciclos"_t);
     addLfoButton.onClick = [this]
     {
         if (track == nullptr) return;
@@ -1533,12 +1534,12 @@ DeviceChainView::DeviceChainView (AppState& s) : state (s)
     title.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     addAndMakeVisible (title);
 
-    emptyLabel.setText ("Selecione uma faixa para ver o instrumento e os efeitos dela."_u, juce::dontSendNotification);
+    emptyLabel.setText ("Selecione uma faixa para ver o instrumento e os efeitos dela."_t, juce::dontSendNotification);
     emptyLabel.setJustificationType (juce::Justification::centred);
     emptyLabel.setColour (juce::Label::textColourId, Colours::textDim);
     addChildComponent (emptyLabel);
     cpuLabel.setFont (juce::FontOptions (12.0f));
-    cpuLabel.setTooltip ("Quanto esta faixa usa do processador; o número em cada efeito mostra qual pesa mais"_u);
+    cpuLabel.setTooltip ("Quanto esta faixa usa do processador; o número em cada efeito mostra qual pesa mais"_t);
     addAndMakeVisible (cpuLabel);
 
     watcher.onChange = [this] { rebuild(); };
@@ -1577,7 +1578,7 @@ void DeviceChainView::rebuild()
     }
 
     watcher.watch (track->pluginList.state);
-    title.setText (dynamic_cast<te::FolderTrack*> (track.get()) != nullptr ? "Grupo: " + track->getName() : track->getName(),
+    title.setText (dynamic_cast<te::FolderTrack*> (track.get()) != nullptr ? "Grupo: "_t + track->getName() : track->getName(),
                    juce::dontSendNotification);
 
     auto plugins = state.project.getUserPlugins (*track);
@@ -1676,27 +1677,27 @@ void DeviceChainView::showAddMenu()
         bool hasChain = false;
         for (auto p : at->pluginList.getPlugins()) hasChain = hasChain || VocalChains::isChainPlugin (*p);
         chains.addSeparator();
-        chains.addItem (juce::String::fromUTF8 ("Tirar a cadeia de voz"), hasChain, false, [this, at = te::AudioTrack::Ptr (at)]
+        chains.addItem ("Tirar a cadeia de voz"_t, hasChain, false, [this, at = te::AudioTrack::Ptr (at)]
         {
             state.edit().getUndoManager().beginNewTransaction();
             VocalChains::remove (state.project, *at);
         });
         m.addSeparator();
-        m.addSubMenu ("Cadeia de voz pronta", chains);
+        m.addSubMenu ("Cadeia de voz pronta"_t, chains);
     }
 
     // Ducking: a compressor already wired to another track
     juce::PopupMenu sidechain;
     for (auto source : state.project.getTracks())
         if (source != t.get() && getTrackKind (*source) != TrackKind::returnBus)
-            sidechain.addItem ("Abaixar quando " + source->getName() + " tocar", [this, t, src = te::AudioTrack::Ptr (source)]
+            sidechain.addItem ("Abaixar quando "_t + source->getName() + " tocar"_t, [this, t, src = te::AudioTrack::Ptr (source)]
             {
                 state.edit().getUndoManager().beginNewTransaction();
                 state.project.addSidechainCompressor (*t, *src);
             });
     if (sidechain.getNumItems() == 0)
-        sidechain.addItem ("Crie outra faixa primeiro (ex.: a bateria)", false, false, nullptr);
-    m.addSubMenu ("Compressor com sidechain", sidechain);
+        sidechain.addItem ("Crie outra faixa primeiro (ex.: a bateria)"_t, false, false, nullptr);
+    m.addSubMenu ("Compressor com sidechain"_t, sidechain);
 
     // Racks: chains side by side, with macros
     {
@@ -1713,17 +1714,17 @@ void DeviceChainView::showAddMenu()
                                Racks::createPreset (state.project, *t, preset);
                            });
         }
-        m.addSubMenu ("Rack (cadeias em paralelo, macros)", racks);
+        m.addSubMenu ("Rack (cadeias em paralelo, macros)"_t, racks);
     }
 
     juce::PopupMenu instruments;
-    instruments.addItem ("Sintetizador 4OSC", [this, t]
+    instruments.addItem ("Sintetizador 4OSC"_t, [this, t]
     {
         state.edit().getUndoManager().beginNewTransaction();
         if (auto p = state.edit().getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}))
             t->pluginList.insertPlugin (p, 0, nullptr);
     });
-    instruments.addItem ("Wavetable (tabelas de onda que se transformam)", [this, t]
+    instruments.addItem ("Wavetable (tabelas de onda que se transformam)"_t, [this, t]
     {
         state.edit().getUndoManager().beginNewTransaction();
         if (auto p = state.edit().getPluginCache().createNewPlugin (WavetableSynth::xmlTypeName, {}))
@@ -1732,13 +1733,13 @@ void DeviceChainView::showAddMenu()
             if (auto w = dynamic_cast<WavetableSynth*> (p.get())) w->applyPreset (1);
         }
     });
-    instruments.addItem (juce::String::fromUTF8 ("Granular (nuvem de grãos de um som)"), [this, t]
+    instruments.addItem ("Granular (nuvem de grãos de um som)"_t, [this, t]
     {
         state.edit().getUndoManager().beginNewTransaction();
         if (auto p = state.edit().getPluginCache().createNewPlugin (GranularSynth::xmlTypeName, {}))
             t->pluginList.insertPlugin (p, 0, nullptr);
     });
-    instruments.addItem ("Sampler (um som no teclado)", [this, t]
+    instruments.addItem ("Sampler (um som no teclado)"_t, [this, t]
     {
         state.edit().getUndoManager().beginNewTransaction();
         if (auto p = state.edit().getPluginCache().createNewPlugin (SamplerInstrument::xmlTypeName, {}))
@@ -1747,24 +1748,24 @@ void DeviceChainView::showAddMenu()
     if (isAudioTrack)
     {
         juce::PopupMenu midiFx;
-        midiFx.addItem (juce::String::fromUTF8 ("Arpejador (segure um acorde, ele toca nota a nota)"), [this, t]
+        midiFx.addItem ("Arpejador (segure um acorde, ele toca nota a nota)"_t, [this, t]
         {
             state.edit().getUndoManager().beginNewTransaction();
             state.project.addEffect (*t, ArpeggiatorPlugin::xmlTypeName);
         });
-        midiFx.addItem (juce::String::fromUTF8 ("Acordes (cada nota vira um acorde)"), [this, t]
+        midiFx.addItem ("Acordes (cada nota vira um acorde)"_t, [this, t]
         {
             state.edit().getUndoManager().beginNewTransaction();
             state.project.addEffect (*t, ChordPlugin::xmlTypeName);
         });
-        midiFx.addItem (juce::String::fromUTF8 ("Faixa de notas (só deixa passar um trecho do teclado)"), [this, t]
+        midiFx.addItem ("Faixa de notas (só deixa passar um trecho do teclado)"_t, [this, t]
         {
             state.edit().getUndoManager().beginNewTransaction();
             state.project.addEffect (*t, NoteRangePlugin::xmlTypeName);
         });
         m.addSeparator();
-        m.addSubMenu ("Efeitos MIDI", midiFx);
-        m.addSubMenu ("Instrumentos internos", instruments);
+        m.addSubMenu ("Efeitos MIDI"_t, midiFx);
+        m.addSubMenu ("Instrumentos internos"_t, instruments);
     }
 
     // Third-party plugins found by the scanner
@@ -1791,8 +1792,8 @@ void DeviceChainView::showAddMenu()
         });
 
     if (external.getNumItems() == 0)
-        external.addItem ("Nenhum plugin encontrado. Use o menu Plugins > Procurar plugins.", false, false, nullptr);
-    m.addSubMenu ("Plugins VST3/AU", external);
+        external.addItem ("Nenhum plugin encontrado. Use o menu Plugins > Procurar plugins."_t, false, false, nullptr);
+    m.addSubMenu ("Plugins VST3/AU"_t, external);
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (addButton));
 }
@@ -1803,7 +1804,7 @@ void DeviceChainView::timerCallback()
     {
         cpuTicks = 0;
         const double usage = track != nullptr ? CpuUsage::ofTrack (*track) : 0.0;
-        const auto text = usage > 0.0 ? "CPU da faixa: "_u + CpuUsage::describe (usage) : juce::String();
+        const auto text = usage > 0.0 ? "CPU da faixa: "_t + CpuUsage::describe (usage) : juce::String();
         if (cpuLabel.getText() != text)
             cpuLabel.setText (text, juce::dontSendNotification);
         cpuLabel.setColour (juce::Label::textColourId, cpuColour (usage));

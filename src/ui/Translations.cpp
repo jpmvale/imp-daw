@@ -1,4 +1,5 @@
 #include "ui/Translations.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -81,9 +82,29 @@ void installTranslations()
         { "Size", "Tamanho" },
     };
 
-    juce::String text ("language: Portuguese\n");
-    for (auto& p : pairs)
-        text << "\"" << p[0] << "\" = \"" << juce::String::fromUTF8 (p[1]) << "\"\n";
+    // In English, Tracktion's own names stay, except the plugins the Imp names differently
+    // (its "Reverb" is the Imp's own reverb). Other languages translate the Portuguese.
+    static const char* english[][2] =
+    {
+        { "4-Band Equaliser", "Equalizer" },
+        { "Compressor/Limiter", "Compressor" },
+        { "Reverb", "Simple reverb" },
+        { "Pitch Shifter", "Pitch shift" },
+        { "Low/High-Pass Filter", "Filter" },
+    };
+
+    const auto language = Language::getCurrent();
+    juce::String text ("language: " + language + "\n");
+    auto add = [&text] (const char* from, const juce::String& to)
+    {
+        text << "\"" << from << "\" = \"" << to.replace ("\"", "\\\"") << "\"\n";
+    };
+    if (language == "en")
+        for (auto& p : english)
+            add (p[0], p[1]);
+    else
+        for (auto& p : pairs)
+            add (p[0], Language::translate (juce::String::fromUTF8 (p[1])));
     juce::LocalisedStrings::setCurrentMappings (new juce::LocalisedStrings (text, false));
 }
 }

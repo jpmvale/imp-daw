@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "ui/AppState.h"
 #include "ui/EditWatcher.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -35,7 +36,7 @@ namespace imp
         juce::OwnedArray<ParamKnob> macroKnobs;
         juce::OwnedArray<ChainRow> rows;
         juce::OwnedArray<PluginCard> cards;
-        juce::TextButton addChainButton { "+ Cadeia" }, addPluginButton { "+ Na cadeia" };
+        juce::TextButton addChainButton { "+ Cadeia"_t }, addPluginButton { "+ Na cadeia"_t };
         juce::Label emptyLabel;
 
         static constexpr int macroW = 58, macroH = 78, chainsW = 230, rowH = 30, addW = 96;

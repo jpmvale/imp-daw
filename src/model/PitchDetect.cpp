@@ -1,5 +1,6 @@
 #include "model/PitchDetect.h"
 #include <array>
+#include "model/Language.h"
 
 namespace imp::PitchDetect
 {
@@ -67,10 +68,10 @@ float detect (const float* x, int n, double sr, float minHz, float maxHz, float 
 
 juce::StringArray getScaleNames()
 {
-    return { juce::String::fromUTF8 ("Cromática (todas as notas)"), "Maior", "Menor",
-             juce::String::fromUTF8 ("Pentatônica maior"), juce::String::fromUTF8 ("Pentatônica menor"), "Blues",
-             juce::String::fromUTF8 ("Dórica"), juce::String::fromUTF8 ("Frígia"), juce::String::fromUTF8 ("Lídia"),
-             juce::String::fromUTF8 ("Mixolídia"), juce::String::fromUTF8 ("Menor harmônica"), juce::String::fromUTF8 ("Menor melódica") };
+    return { "Cromática (todas as notas)"_t, "Maior"_t, "Menor"_t,
+             "Pentatônica maior"_t, "Pentatônica menor"_t, "Blues",
+             "Dórica"_t, "Frígia"_t, "Lídia"_t,
+             "Mixolídia"_t, "Menor harmônica"_t, "Menor melódica"_t };
 }
 
 const std::vector<int>& getScaleSteps (int scale)

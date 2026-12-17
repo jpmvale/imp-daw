@@ -1,4 +1,5 @@
 #include "model/MixEffects.h"
+#include "model/Language.h"
 
 namespace imp
 {
@@ -44,26 +45,26 @@ UtilityPlugin::UtilityPlugin (te::PluginCreationInfo info) : te::Plugin (info)
     phaseValue.referTo (state, "phase", um, 0.0f);
     channelsValue.referTo (state, "channels", um, 0.0f);
 
-    gainParam = addParam ("gain", "Ganho", { -36.0f, 24.0f }, db, parse);
-    balanceParam = addParam ("balance", juce::String::fromUTF8 ("Balanço"), { -1.0f, 1.0f }, [] (float v)
+    gainParam = addParam ("gain", "Ganho"_t, { -36.0f, 24.0f }, db, parse);
+    balanceParam = addParam ("balance", "Balanço"_t, { -1.0f, 1.0f }, [] (float v)
     {
         const int p = juce::roundToInt (std::abs (v) * 100.0f);
-        return p == 0 ? juce::String ("Centro") : (v < 0.0f ? "E " : "D ") + juce::String (p) + "%";
+        return p == 0 ? "Centro"_t : (v < 0.0f ? "E " : "D ") + juce::String (p) + "%";
     }, parse);
-    widthParam = addParam ("width", "Largura", { 0.0f, 2.0f }, [] (float v)
+    widthParam = addParam ("width", "Largura"_t, { 0.0f, 2.0f }, [] (float v)
     {
         return v < 0.005f ? juce::String ("Mono") : percent (v);
     }, parse);
-    monoBelowParam = addParam ("monoBelow", "Mono abaixo de", { 0.0f, 500.0f, 0.0f, 0.5f }, [] (float v)
+    monoBelowParam = addParam ("monoBelow", "Mono abaixo de"_t, { 0.0f, 500.0f, 0.0f, 0.5f }, [] (float v)
     {
-        return v < 20.0f ? juce::String ("Desligado") : hz (v);
+        return v < 20.0f ? "Desligado"_t : hz (v);
     }, parse);
-    phaseParam = addParam ("phase", "Fase", { 0.0f, 3.0f, 1.0f }, [] (float v)
+    phaseParam = addParam ("phase", "Fase"_t, { 0.0f, 3.0f, 1.0f }, [] (float v)
     {
         static const char* names[] = { "Normal", "Inverter E", "Inverter D", "Inverter os dois" };
         return juce::String (names[juce::jlimit (0, 3, juce::roundToInt (v))]);
     }, parse);
-    channelsParam = addParam ("channels", "Canais", { 0.0f, 3.0f, 1.0f }, [] (float v)
+    channelsParam = addParam ("channels", "Canais"_t, { 0.0f, 3.0f, 1.0f }, [] (float v)
     {
         static const char* names[] = { "Estéreo", "Só esquerdo", "Só direito", "Trocar E/D" };
         return juce::String::fromUTF8 (names[juce::jlimit (0, 3, juce::roundToInt (v))]);
@@ -191,9 +192,9 @@ TransientPlugin::TransientPlugin (te::PluginCreationInfo info) : te::Plugin (inf
     sustainValue.referTo (state, "sustain", um, 0.0f);
     outputValue.referTo (state, "output", um, 0.0f);
 
-    attackParam = addParam ("attack", "Ataque", { -1.0f, 1.0f }, signedPercent, parse);
-    sustainParam = addParam ("sustain", juce::String::fromUTF8 ("Sustentação"), { -1.0f, 1.0f }, signedPercent, parse);
-    outputParam = addParam ("output", juce::String::fromUTF8 ("Saída"), { -24.0f, 12.0f }, db, parse);
+    attackParam = addParam ("attack", "Ataque"_t, { -1.0f, 1.0f }, signedPercent, parse);
+    sustainParam = addParam ("sustain", "Sustentação"_t, { -1.0f, 1.0f }, signedPercent, parse);
+    outputParam = addParam ("output", "Saída"_t, { -24.0f, 12.0f }, db, parse);
 
     attackParam->attachToCurrentValue (attackValue);
     sustainParam->attachToCurrentValue (sustainValue);
@@ -310,17 +311,17 @@ MultibandPlugin::MultibandPlugin (te::PluginCreationInfo info) : te::Plugin (inf
     for (int b = 0; b < numBands; ++b)
         bandGainValue[b].referTo (state, bandIds[b], um, 0.0f);
 
-    depthParam = addParam ("depth", "Profundidade", { 0.0f, 1.0f }, percent, parse);
-    timeParam = addParam ("time", "Tempo", { 0.0f, 1.0f }, [] (float v)
+    depthParam = addParam ("depth", "Profundidade"_t, { 0.0f, 1.0f }, percent, parse);
+    timeParam = addParam ("time", "Tempo"_t, { 0.0f, 1.0f }, [] (float v)
     {
-        return v < 0.3f ? juce::String::fromUTF8 ("Rápido ") + percent (v) : v > 0.7f ? "Lento " + percent (v) : percent (v);
+        return v < 0.3f ? "Rápido "_t + percent (v) : v > 0.7f ? "Lento "_t + percent (v) : percent (v);
     }, parse);
-    upParam = addParam ("up", "Para cima", { 0.0f, 1.0f }, percent, parse);
-    downParam = addParam ("down", "Para baixo", { 0.0f, 1.0f }, percent, parse);
-    inputParam = addParam ("input", "Entrada", { -24.0f, 24.0f }, db, parse);
-    outputParam = addParam ("output", juce::String::fromUTF8 ("Saída"), { -24.0f, 24.0f }, db, parse);
-    lowSplitParam = addParam ("lowSplit", "Corte graves", { 40.0f, 600.0f, 0.0f, 0.5f }, hz, parse);
-    highSplitParam = addParam ("highSplit", "Corte agudos", { 1000.0f, 10000.0f, 0.0f, 0.5f }, hz, parse);
+    upParam = addParam ("up", "Para cima"_t, { 0.0f, 1.0f }, percent, parse);
+    downParam = addParam ("down", "Para baixo"_t, { 0.0f, 1.0f }, percent, parse);
+    inputParam = addParam ("input", "Entrada"_t, { -24.0f, 24.0f }, db, parse);
+    outputParam = addParam ("output", "Saída"_t, { -24.0f, 24.0f }, db, parse);
+    lowSplitParam = addParam ("lowSplit", "Corte graves"_t, { 40.0f, 600.0f, 0.0f, 0.5f }, hz, parse);
+    highSplitParam = addParam ("highSplit", "Corte agudos"_t, { 1000.0f, 10000.0f, 0.0f, 0.5f }, hz, parse);
     for (int b = 0; b < numBands; ++b)
         bandGainParam[b] = addParam (bandIds[b], juce::String::fromUTF8 (bandNames[b]), { -24.0f, 24.0f }, db, parse);
 

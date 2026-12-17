@@ -3,6 +3,7 @@
 #include "model/Exporter.h"
 #include "model/LimiterPlugin.h"
 #include "model/Surround.h"
+#include "model/Language.h"
 
 namespace imp::Mastering
 {
@@ -70,7 +71,7 @@ juce::Result master (Project& project, const Loudness::Target& target, Report* r
     project.setMasterLimiterEnabled (true);
     auto limiter = dynamic_cast<LimiterPlugin*> (project.getMasterLimiter());
     if (limiter == nullptr)
-        return juce::Result::fail ("Limiter do master indisponível.");
+        return juce::Result::fail ("Limiter do master indisponível."_t);
     limiter->ceilingParam->setParameter (target.ceilingDb, juce::sendNotification);
     limiter->gainParam->setParameter (0.0f, juce::sendNotification);
     // The fader comes after the limiter: at 0 dB the ceiling is what the file peaks at
@@ -84,7 +85,7 @@ juce::Result master (Project& project, const Loudness::Target& target, Report* r
         return r;
     info.mixLufs = Loudness::measureIntegrated (mix, sr);
     if (info.mixLufs <= -70.0f)
-        return juce::Result::fail (juce::String::fromUTF8 ("A música está em silêncio: não há o que masterizar."));
+        return juce::Result::fail ("A música está em silêncio: não há o que masterizar."_t);
 
     // 2. Tonal balance: nudge the lows and highs towards a typical finished mix (gently, at most 3 dB).
     // In surround only the limiter (linked over every speaker) goes on: the EQ and the

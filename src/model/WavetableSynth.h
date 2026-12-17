@@ -108,7 +108,7 @@ namespace imp
                                       attackParam, decayParam, sustainParam, releaseParam, lfoRateParam, lfoAmountParam, glideParam, gainParam;
 
         //==============================================================================
-        struct Preset { const char* name; std::function<void (WavetableSynth&)> apply; };
+        struct Preset { juce::String name; std::function<void (WavetableSynth&)> apply; };
         static const std::vector<Preset>& getPresets();
         static juce::StringArray getPresetNames();
         void applyPreset (int index);

@@ -2,10 +2,10 @@
 #include "model/Project.h"
 #include "model/Exporter.h"
 #include "model/Surround.h"
+#include "model/Language.h"
 
 namespace imp::Atmos
 {
-static juce::String tr (const char* utf8)   { return juce::String::fromUTF8 (utf8); }
 
 static juce::String hex (juce::int64 v, int digits)
 {
@@ -246,11 +246,11 @@ juce::Result exportMaster (Project& project, const juce::File& destIn, Report* r
     auto& edit = project.getEdit();
     Report info;
     if (! Surround::isOn (edit))
-        return juce::Result::fail (tr ("O master Atmos usa a posição de cada faixa na sala: escolha um formato surround na aba Master primeiro."));
+        return juce::Result::fail ("O master Atmos usa a posição de cada faixa na sala: escolha um formato surround na aba Master primeiro."_t);
 
     auto tracks = Export::getStemTracks (project);
     if (tracks.isEmpty())
-        return juce::Result::fail (tr ("Nenhuma faixa tem clipes para exportar."));
+        return juce::Result::fail ("Nenhuma faixa tem clipes para exportar."_t);
 
     edit.getTransport().stop (false, true);
     const bool wasChanged = edit.hasChangedSinceSaved();
@@ -259,7 +259,7 @@ juce::Result exportMaster (Project& project, const juce::File& destIn, Report* r
     // has fallen silent: all objects need the same length
     const auto songLength = project.getSongLength();
     if (songLength.inSeconds() <= 0.0)
-        return juce::Result::fail (tr ("O projeto está vazio."));
+        return juce::Result::fail ("O projeto está vazio."_t);
     const te::TimeRange range { te::TimePosition(), songLength + te::TimeDuration::fromSeconds (10.0) };
 
     // The panners step aside: each track renders in stereo, before the room
@@ -401,14 +401,14 @@ juce::Result exportMaster (Project& project, const juce::File& destIn, Report* r
     }
 
     if (objects.empty())
-        return juce::Result::fail (tr ("Nenhuma faixa para exportar."));
+        return juce::Result::fail ("Nenhuma faixa para exportar."_t);
 
     // The file: header and metadata, then the objects' audio, a block at a time
     auto dest = destIn.withFileExtension (".wav");
     dest.deleteFile();
     std::unique_ptr<juce::FileOutputStream> out (dest.createOutputStream());
     if (out == nullptr || ! out->openedOk())
-        return juce::Result::fail (tr ("Não foi possível escrever ") + dest.getFullPathName());
+        return juce::Result::fail ("Não foi possível escrever "_t + dest.getFullPathName());
 
     const int numChannels = (int) objects.size();
     Writer writer (*out, numChannels, frames, buildChna (numChannels),
