@@ -15,7 +15,7 @@ namespace imp
 
         std::function<void (Templates::Kind, int variant)> onTemplate;
         std::function<void (const juce::File&)> onOpenRecent;
-        std::function<void()> onOpen, onClose;
+        std::function<void()> onOpen, onClose, onLearn;
         std::function<void (bool)> onShowOnStartupChanged;
 
         void paint (juce::Graphics&) override;
@@ -30,7 +30,7 @@ namespace imp
         juce::StringArray recent;
         juce::Image icon;
         juce::String tip;
-        juce::TextButton openButton { "Abrir projeto..."_t }, closeButton { "Fechar"_t };
+        juce::TextButton openButton { "Abrir projeto..."_t }, closeButton { "Fechar"_t }, learnButton { "Aprender o básico"_t };
         juce::ToggleButton showToggle { "Mostrar ao abrir o Imp"_t };
         juce::Rectangle<int> panel() const;
     };

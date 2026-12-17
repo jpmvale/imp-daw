@@ -56,6 +56,7 @@
 #include "model/PluginGuard.h"
 #include "model/Language.h"
 #include "model/SampleLibrary.h"
+#include "model/Manual.h"
 #include "model/MixEffects.h"
 #include "model/ModEffects.h"
 #include "model/ConvolutionReverb.h"
@@ -3071,6 +3072,86 @@ namespace
             }
         }
         return texts;
+    }
+
+    void testManual (te::Engine&)
+    {
+        std::cout << "Manual" << std::endl;
+        namespace M = imp::Manual;
+        auto pt = M::parse (M::getText ("pt"));
+        auto en = M::parse (M::getText ("en"));
+        check (pt.size() >= 12 && pt.size() == en.size(), "manual em portugues e ingles com os mesmos capitulos ("
+               + juce::String ((int) pt.size()) + " e " + juce::String ((int) en.size()) + ")");
+
+        // Every chapter has text, the same kinds of blocks in both languages and balanced marks
+        juce::StringArray problems;
+        for (size_t c = 0; c < std::min (pt.size(), en.size()); ++c)
+        {
+            if (pt[c].blocks.size() < 2)
+                problems.add ("capitulo curto: " + pt[c].title);
+            std::map<int, int> kindsPt, kindsEn;
+            for (auto& b : pt[c].blocks) ++kindsPt[(int) b.type];
+            for (auto& b : en[c].blocks) ++kindsEn[(int) b.type];
+            if (kindsPt != kindsEn)
+                problems.add ("blocos diferentes: " + pt[c].title + " / " + en[c].title);
+            for (auto* chapters : { &pt, &en })
+                for (auto& b : (*chapters)[c].blocks)
+                {
+                    const auto t = b.text;
+                    if ((t.length() - t.replace ("**", {}).length()) % 4 != 0 || (t.length() - t.replace ("`", {}).length()) % 2 != 0)
+                        problems.add ("marca sem par: " + t.substring (0, 40));
+                }
+        }
+        check (problems.isEmpty(), "capitulos completos e iguais nas duas linguas" + (problems.isEmpty() ? juce::String() : ": " + problems.joinIntoString ("; ")));
+
+        // The shortcuts table: a header and a row for each default shortcut it lists
+        const M::Chapter* keys = nullptr;
+        for (auto& c : pt)
+            if (c.title == "Atalhos")
+                keys = &c;
+        int rows = 0, headers = 0;
+        if (keys != nullptr)
+            for (auto& b : keys->blocks)
+            {
+                rows += b.type == M::Block::Type::tableRow ? 1 : 0;
+                headers += b.type == M::Block::Type::tableHeader ? 1 : 0;
+            }
+        check (headers == 1 && rows >= 15, "tabela de atalhos (" + juce::String (rows) + " linhas)");
+        check (keys != nullptr && keys->blocks[1].cells.size() == 2 && keys->blocks[1].cells[0] == juce::String::fromUTF8 ("Espaço"),
+               "celulas da tabela");
+
+        // Lists and numbered steps
+        int bullets = 0, numbered = 0;
+        for (auto& c : pt)
+            for (auto& b : c.blocks)
+            {
+                bullets += b.type == M::Block::Type::bullet ? 1 : 0;
+                numbered += b.type == M::Block::Type::numbered && b.number >= 1 ? 1 : 0;
+            }
+        check (bullets > 40 && numbered >= 3, "listas e passos numerados");
+
+        // Search: accents and case ignored, the chapter with the words first, the block that has them
+        auto first = [] (const std::vector<M::Chapter>& chapters, const char* query) -> juce::String
+        {
+            auto hits = M::search (chapters, juce::String::fromUTF8 (query));
+            return hits.empty() ? juce::String() : chapters[(size_t) hits[0].chapter].title;
+        };
+        check (first (pt, "biblioteca") == "Biblioteca de sons", "buscar 'biblioteca': " + first (pt, "biblioteca"));
+        check (first (pt, "exportar mp3") == "Exportar", "buscar 'exportar mp3': " + first (pt, "exportar mp3"));
+        check (first (pt, "sessao") == "Session View", "busca sem acento: " + first (pt, "sessao"));
+        check (first (en, "export mp3") == "Exporting", "em ingles: " + first (en, "export mp3"));
+        check (M::search (pt, "palavra-que-nao-existe").empty(), "busca sem resultado");
+        auto hits = M::search (pt, "808 glide");
+        check (! hits.empty() && hits[0].block >= 0
+                 && M::plain (pt[(size_t) hits[0].chapter].blocks[(size_t) hits[0].block].text).containsIgnoreCase ("glide"),
+               "a busca aponta o paragrafo");
+        check (M::plain ("Aperte **Play** e `F1`") == "Aperte Play e F1", "texto sem marcas");
+
+        // The manual follows the interface's language
+        imp::Language::setCurrent ("en");
+        check (! M::get().empty() && M::get()[0].title == "Getting started", "em ingles o manual e o ingles");
+        imp::Language::setCurrent ("pt");
+        check (! M::get().empty() && M::get()[0].title == "Primeiros passos", "em portugues, o portugues");
     }
 
     void testSampleLibrary (te::Engine&)
@@ -8426,6 +8507,8 @@ int main (int argc, char** argv)
             testLanguage (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "library")
             testSampleLibrary (engine);
+        else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "manual")
+            testManual (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "reverse")
         {
             for (int round = 0; round < juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ROUNDS", "1").getIntValue(); ++round)
@@ -8460,6 +8543,7 @@ int main (int argc, char** argv)
             testPluginSandbox (engine);
             testLanguage (engine);
             testSampleLibrary (engine);
+            testManual (engine);
             testReverseToggle (engine);
         }
     }

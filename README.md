@@ -29,6 +29,9 @@ Imp é um DAW (estação de produção musical) de código aberto para **macOS e
 - **Ableton Link** (botão Link na barra): toca no mesmo andamento e na mesma batida que outros apps e aparelhos na mesma rede (Live, Bitwig, Traktor, apps de celular, outro Imp). O botão mostra quantos estão conectados; mudar o andamento muda para todos. Botão direito: play e stop juntos com os outros (ligado por padrão). O Imp lembra se o Link estava ligado.
 - **Áudio no andamento (warp)**: loops importados são detectados (BPM pelo nome ou por análise) e passam a seguir o BPM do projeto sem mudar a altura. Na aba Áudio: BPM de origem (detectar, /2, x2), transpor ±24 semitons, ganho, fades, repetir, tocar ao contrário e qualidade do algoritmo (Signalsmith ou SoundTouch).
 - **Navegador de sons** (tecla B): pastas de sons (kit do Imp, Música, Downloads ou qualquer pasta), clique para ouvir, arraste para uma faixa ou um slot da Session View, clique duplo adiciona à faixa selecionada.
+- **Biblioteca de sons** (aba Biblioteca do navegador): 151 sons feitos pelo próprio Imp (CC0) e as suas pastas, com busca por nome, categoria, BPM e tom ("808 c#", "loop 90"), filtros, favoritos e prévia dos loops no andamento do projeto.
+- **Manual e tutoriais** (Ajuda > Manual, F1): o manual inteiro dentro do app, com busca, e tutoriais passo a passo que apontam onde clicar (primeira batida, melodia, loop da biblioteca, mixar e exportar).
+- **Português e inglês**: a interface e o manual seguem a língua do sistema; Arquivo > Idioma / Language troca. Outras línguas entram com uma tabela de tradução (veja o CHANGELOG).
 - **Importar MIDI** (.mid): arraste para uma faixa de instrumento ou use Arquivo > Importar.
 - **Faixas de retorno** (reverb, delay ou chorus compartilhados): botão "+ Retorno" no mixer; cada faixa ganha um knob de envio (A, B...). O projeto de exemplo já vem com um retorno de reverb.
 - **Mixer** com volume, pan, mute, solo e medidores por faixa e no master.

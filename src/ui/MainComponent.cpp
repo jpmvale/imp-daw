@@ -164,6 +164,7 @@ void MainComponent::showWelcome()
         });
     };
     welcome->onOpen = [this] { hideWelcome(); openProject(); };
+    welcome->onLearn = [this] { startTutorial ("beat"); };
     welcome->onOpenRecent = [this] (const juce::File& f)
     {
         hideWelcome();
@@ -197,6 +198,7 @@ MainComponent::~MainComponent()
     project.onEditChanged = nullptr;
     project.onEditAboutToChange = nullptr;
     historyWindow = nullptr;
+    manualWindow = nullptr;
     releaseViews();
     state = nullptr;
     controllers = nullptr;
@@ -206,6 +208,7 @@ MainComponent::~MainComponent()
 void MainComponent::releaseViews()
 {
     // Views keep pointers to the Edit's tracks and plugins: they go before the Edit does
+    tutorial = nullptr;
     keyboard = nullptr;
     tabs = nullptr;
     browser = nullptr;
@@ -331,6 +334,7 @@ void MainComponent::paint (juce::Graphics& g)
 void MainComponent::resized()
 {
     if (welcome != nullptr) welcome->setBounds (getLocalBounds());
+    if (tutorial != nullptr) tutorial->setBounds (getLocalBounds());
     if (transport == nullptr) return;
     auto r = getLocalBounds();
     transport->setBounds (r.removeFromTop (60));
@@ -570,6 +574,7 @@ bool MainComponent::runCommand (const juce::String& id)
     else if (id == "undo")       project.getUndoManager().undo();
     else if (id == "redo")       project.getUndoManager().redo();
     else if (id == "history")    showUndoHistory();
+    else if (id == "manual")     showManual();
     else if (id == "duplicate")  duplicateSelection();
     else if (id == "copy")       copySelection (false);
     else if (id == "cut")        copySelection (true);
@@ -832,6 +837,12 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
     }
     else if (index == 5)
     {
+        item ("Manual"_t, shortcuts.describe ("manual"), [this] { showManual(); });
+        juce::PopupMenu tours;
+        for (auto& t : getTutorials())
+            tours.addItem (t.title, [this, id = t.id] { startTutorial (id); });
+        m.addSubMenu ("Tutoriais"_t, tours);
+        m.addSeparator();
         item ("Tela de boas-vindas"_t, {}, [this] { showWelcome(); });
         item ("Atalhos do teclado (mudar)..."_t, {}, [this] { showShortcutEditor(); });
         item ("Dicas de uso"_t, {}, []

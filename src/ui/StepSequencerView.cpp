@@ -110,6 +110,8 @@ StepSequencerView::StepSequencerView (AppState& s) : state (s)
 
     for (auto* b : { &clearButton, &randomButton, &newPatternButton, &grooveButton, &feelButton, &humanButton })
         addAndMakeVisible (b);
+    setComponentID ("stepSequencer");   // tutorial targets
+    grooveButton.setComponentID ("drumPatterns");
 
     titleLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     addAndMakeVisible (titleLabel);

@@ -17,6 +17,8 @@ static juce::Path makeTriangle()
 TransportBar::TransportBar (AppState& s) : state (s)
 {
     playButton.setButtonText ("Play");
+    playButton.setComponentID ("play");        // tutorial targets
+    bpmSlider.setComponentID ("bpm");
     stopButton.setButtonText ("Stop");
     recordButton.setButtonText ("Gravar"_t);
     recordMenuButton.setButtonText (juce::String::fromUTF8 ("\xe2\x96\xbe"));

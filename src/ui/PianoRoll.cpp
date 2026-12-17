@@ -991,6 +991,7 @@ void PianoKeys::mouseUp (const juce::MouseEvent&)
 //==============================================================================
 PianoRoll::PianoRoll (AppState& s) : state (s)
 {
+    grid.setComponentID ("noteGrid");   // tutorial target
     addAndMakeVisible (grid);
     addAndMakeVisible (keys);
     addAndMakeVisible (hScroll);

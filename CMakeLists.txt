@@ -139,6 +139,7 @@ set(CORE_SOURCES
     src/model/Takes.cpp
     src/model/Language.cpp
     src/model/SampleLibrary.cpp
+    src/model/Manual.cpp
     src/model/ClipOps.cpp
     src/model/ProjectFiles.cpp
     src/model/PluginGuard.cpp
@@ -200,6 +201,9 @@ set(UI_SOURCES
     src/ui/AudioClipEditor.cpp
     src/ui/BrowserPanel.cpp
     src/ui/SampleLibraryView.cpp
+    src/ui/ManualView.cpp
+    src/ui/Tutorial.cpp
+    src/ui/Tutorials.cpp
     src/ui/PianoRoll.cpp
     src/ui/StepSequencerView.cpp
     src/ui/MixerView.cpp
@@ -229,7 +233,8 @@ juce_add_gui_app(Imp
     PLUGINHOST_AU TRUE)
 
 juce_generate_juce_header(Imp)
-juce_add_binary_data(ImpAssets SOURCES resources/icon.png resources/fonts/Bravura.otf resources/lang/en.txt)
+juce_add_binary_data(ImpAssets SOURCES resources/icon.png resources/fonts/Bravura.otf resources/lang/en.txt
+                     resources/manual/manual-pt.md resources/manual/manual-en.md)
 target_sources(Imp PRIVATE ${CORE_SOURCES} ${UI_SOURCES})
 target_link_libraries(Imp PRIVATE ImpAssets)
 imp_configure(Imp)

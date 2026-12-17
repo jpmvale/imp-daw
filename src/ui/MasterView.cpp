@@ -47,6 +47,7 @@ MasterView::MasterView (AppState& s) : state (s)
                              "até a música chegar na meta escolhida."_t);
     masterButton.onClick = [this] { runMastering(); };
     addAndMakeVisible (masterButton);
+    masterButton.setComponentID ("masterize");   // tutorial target
 
     removeButton.setButtonText ("Tirar masterização"_t);
     removeButton.onClick = [this]

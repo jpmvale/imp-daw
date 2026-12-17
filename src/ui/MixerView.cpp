@@ -393,6 +393,7 @@ void ChannelStrip::showGroupMenu()
 //==============================================================================
 MixerView::MixerView (AppState& s) : state (s)
 {
+    setComponentID ("mixer");   // tutorial target
     viewport.setViewedComponent (&content, false);
     viewport.setScrollBarsShown (false, true);
     addAndMakeVisible (viewport);

@@ -113,11 +113,13 @@ WelcomeScreen::WelcomeScreen (const juce::StringArray& recentFiles, bool showOnS
     }
 
     openButton.onClick = [this] { if (onOpen) onOpen(); };
+    learnButton.onClick = [this] { if (onLearn) onLearn(); };
+    learnButton.setTooltip ("Um tutorial passo a passo: sua primeira batida em 2 minutos (outros em Ajuda > Tutoriais)"_t);
     closeButton.onClick = [this] { if (onClose) onClose(); };
     closeButton.setTooltip ("Continuar com o projeto aberto (Esc)"_t);
     showToggle.setToggleState (showOnStartup, juce::dontSendNotification);
     showToggle.onClick = [this] { if (onShowOnStartupChanged) onShowOnStartupChanged (showToggle.getToggleState()); };
-    for (auto c : std::initializer_list<juce::Component*> { &openButton, &closeButton, &showToggle })
+    for (auto c : std::initializer_list<juce::Component*> { &openButton, &closeButton, &learnButton, &showToggle })
         addAndMakeVisible (c);
 }
 
@@ -220,6 +222,8 @@ void WelcomeScreen::resized()
     closeButton.setBounds (bottom.removeFromRight (110));
     bottom.removeFromRight (10);
     openButton.setBounds (bottom.removeFromRight (150));
+    bottom.removeFromRight (10);
+    learnButton.setBounds (bottom.removeFromRight (170));
     showToggle.setBounds (bottom.removeFromLeft (240));
 }
 

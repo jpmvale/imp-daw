@@ -75,6 +75,11 @@
 - **Favoritos**: clique na estrela de um som; o botão ★ mostra só os favoritos.
 - **Prévia no andamento**: com **No andamento** ligado, os loops tocam na prévia no BPM do projeto, sem mudar o tom. Arrastados para o arranjo, eles também seguem o andamento.
 
+### Manual e tutoriais
+- **Manual dentro do app** (Ajuda > Manual, ou **F1**): 15 capítulos, de Primeiros passos a Problemas comuns, em português e em inglês (segue a língua da interface). A busca ignora acentos, abre o capítulo certo e marca os trechos com as palavras.
+- **Tutoriais passo a passo** (Ajuda > Tutoriais, no manual ou em **Aprender o básico** na tela de boas-vindas): Sua primeira batida, Uma melodia no piano roll, Um loop da biblioteca e Mixar e exportar. Cada passo aponta onde clicar e segue sozinho quando você faz o que ele pede.
+- Outras línguas podem ter o seu manual: um arquivo manual-<código>.md na pasta "idiomas".
+
 ### Web
 - No **Imp LITE** os sons do kit também tocam inteiros e os chimbais se cortam, como no app.
 

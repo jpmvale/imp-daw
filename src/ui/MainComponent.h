@@ -17,6 +17,8 @@
 #include "ui/DeviceChainView.h"
 #include "ui/WelcomeScreen.h"
 #include "ui/UndoHistoryPanel.h"
+#include "ui/ManualView.h"
+#include "ui/Tutorial.h"
 
 namespace imp
 {
@@ -93,6 +95,16 @@ namespace imp
     public:
         void showWelcome();
         void hideWelcome();
+
+        /** Ajuda > Manual (F1) and the guided tutorials (src/ui/Tutorials.cpp). */
+        void showManual();
+        void startTutorial (const juce::String& id);
+        std::vector<Tutorial> getTutorials();
+        TutorialOverlay* getTutorialOverlay() const   { return tutorial.get(); }
+    private:
+        std::unique_ptr<ManualWindow> manualWindow;
+        std::unique_ptr<TutorialOverlay> tutorial;
+    public:
     private:
         bool shouldShowWelcomeOnStartup() const;
 

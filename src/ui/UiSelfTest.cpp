@@ -19,6 +19,7 @@
 #include "model/PluginSandbox.h"
 #include "model/SandboxOS.h"
 #include "model/Language.h"
+#include "model/Manual.h"
 
 namespace imp
 {
@@ -877,6 +878,121 @@ void UiSelfTest::build()
         v.searchBox.setText ({}, false);
         v.update();
         snapshot ("26-biblioteca-lista");
+    } });
+
+    // The manual (F1): chapters, search, and a tutorial started from it and followed to the end
+    steps.push_back ({ "manual", [this]
+    {
+        main.runCommand ("manual");
+        auto* w = main.manualWindow.get();
+        check (w != nullptr && w->isVisible(), "F1 abre o manual");
+        if (w == nullptr)
+            return;
+        auto& v = w->getView();
+        v.searchBox.setText ({}, false);
+        v.updateSearch();
+        check (v.getNumListed() >= 12 && v.tutorialButtons.size() == 4, "o manual lista " + juce::String (v.getNumListed())
+               + " capitulos e " + juce::String (v.tutorialButtons.size()) + " tutoriais");
+        v.searchBox.setText (Language::isSource() ? "biblioteca" : "library", false);
+        v.updateSearch();
+        const auto& chapters = Manual::get();
+        const auto shown = juce::isPositiveAndBelow (v.getChapterIndex(), (int) chapters.size()) ? chapters[(size_t) v.getChapterIndex()].title : juce::String();
+        check (v.getNumListed() >= 1 && shown == (Language::isSource() ? juce::String ("Biblioteca de sons") : juce::String ("Sound library")),
+               "buscar no manual abre o capitulo: " + shown);
+        {
+            auto image = w->getContentComponent()->createComponentSnapshot (w->getContentComponent()->getLocalBounds(), true, 1.0f);
+            auto file = folder.getChildFile ("27-manual.png");
+            file.deleteFile();
+            juce::FileOutputStream out (file);
+            juce::PNGImageFormat png;
+            check (out.openedOk() && png.writeImageToStream (image, out), "tela 27-manual desenhada");
+        }
+        if (! Language::isSource())
+        {
+            juce::StringArray portuguese;
+            for (auto& c : chapters)
+            {
+                if (looksPortuguese (c.title)) portuguese.add (c.title);
+                for (auto& b : c.blocks)
+                    if (looksPortuguese (Manual::plain (b.text).replace ("Idioma / Language", {})))
+                        portuguese.add (Manual::plain (b.text).substring (0, 60));
+            }
+            for (auto* b : v.tutorialButtons)
+                if (looksPortuguese (b->getButtonText()) || looksPortuguese (b->getTooltip()))
+                    portuguese.add (b->getButtonText());
+            check (portuguese.isEmpty(), "manual em " + Language::getDisplayName (Language::getCurrent()) + ": "
+                   + juce::String (portuguese.size()) + " trechos em portugues" + (portuguese.isEmpty() ? juce::String() : ": " + portuguese.joinIntoString (" | ").substring (0, 800)));
+        }
+        v.searchBox.setText ({}, false);
+        v.updateSearch();
+
+        v.tutorialButtons[0]->onClick();
+        auto* t = main.getTutorialOverlay();
+        check (t != nullptr && t->isVisible() && ! w->isVisible() && t->getTutorial().id == "beat", "o tutorial da batida comeca e o manual sai da frente");
+        check (t != nullptr && t->getStep() == 0 && t->getTargetArea() == main.getLocalArea (&main.arrangement->addTrackButton, main.arrangement->addTrackButton.getLocalBounds()),
+               "o primeiro passo aponta + Faixa");
+    } });
+
+    auto tutorialStep = [this] (int expected, const juce::String& what, std::function<void()> action)
+    {
+        steps.push_back ({ "tutorial: " + what, [this, expected, what, action]
+        {
+            auto* t = main.getTutorialOverlay();
+            check (t != nullptr && t->getStep() == expected, "tutorial no passo " + juce::String (expected + 1) + " (" + what + "): "
+                   + (t != nullptr ? juce::String (t->getStep() + 1) + " " + t->getStepText().substring (0, 50) : juce::String ("fechado")));
+            if (t == nullptr)
+                return;
+            if (! Language::isSource())
+                check (! looksPortuguese (t->getStepText()), "passo em " + Language::getCurrent() + ": " + t->getStepText());
+            action();
+            waitBeforeNextStep ([this, expected] { auto* o = main.getTutorialOverlay(); return o == nullptr || o->getStep() > expected; }, 15);
+        } });
+    };
+    tutorialStep (0, "faixa de bateria", [&project, &state]
+    {
+        project.getUndoManager().beginNewTransaction();
+        state.selectTrack (project.addDrumTrack());
+    });
+    tutorialStep (1, "aba do step sequencer", [this] { main.tabs->setCurrentTabIndex (MainComponent::stepSeqTab); });
+    tutorialStep (2, "passos", [this, &state]
+    {
+        auto track = state.getSelectedTrack();
+        for (auto* c : track != nullptr ? track->getClips() : juce::Array<te::Clip*>())
+            if (auto s = dynamic_cast<te::StepClip*> (c))
+            {
+                auto pattern = s->getPattern (0);
+                for (int i = 0; i < 4; ++i)
+                    pattern.setNote (0, i * 4 + 1, true);   // off the 1st step, in case the clip has a beat already
+                break;
+            }
+    });
+    tutorialStep (3, "play", [&project] { project.getTransport().play (false); });
+    tutorialStep (4, "bpm", [&project, shared]
+    {
+        auto& tempo = *project.getEdit().tempoSequence.getTempo (0);
+        (*shared)["bpm"] = tempo.getBpm();
+        tempo.setBpm (tempo.getBpm() + 10.0);
+    });
+    steps.push_back ({ "tutorial: fim", [this, &project, &state, shared]
+    {
+        auto* t = main.getTutorialOverlay();
+        check (t != nullptr && t->getStep() == t->getNumSteps() - 1 && t->bubble.nextButton.getButtonText() == "Terminar"_t,
+               "o ultimo passo tem Terminar");
+        snapshot ("28-tutorial");
+        if (t != nullptr)
+            t->bubble.nextButton.onClick();
+
+        project.getTransport().stop (false, false);
+        project.getEdit().tempoSequence.getTempo (0)->setBpm ((*shared)["bpm"]);
+        if (auto track = state.getSelectedTrack(); track != nullptr && getTrackKind (*track) == TrackKind::drums)
+            project.deleteTrack (*track);
+        if (main.manualWindow != nullptr)
+            main.manualWindow->setVisible (false);
+        waitBeforeNextStep ([this] { return main.getTutorialOverlay() == nullptr; }, 10);
+    } });
+    steps.push_back ({ "tutorial fechado", [this]
+    {
+        check (main.getTutorialOverlay() == nullptr, "Terminar fecha o tutorial");
     } });
 
     steps.push_back ({ "fim", [this] { finish(); } });

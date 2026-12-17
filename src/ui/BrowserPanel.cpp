@@ -47,6 +47,9 @@ BrowserPanel::BrowserPanel (AppState& s) : state (s)
     };
     library->onChange = [this] { libraryView->update(); };
     addChildComponent (*libraryView);
+    libraryTab.setComponentID ("libraryTab");   // tutorial targets
+    libraryView->searchBox.setComponentID ("librarySearch");
+    libraryView->list.setComponentID ("libraryList");
     library->refresh();
 
     tempoButton.setButtonText ("No andamento"_t);

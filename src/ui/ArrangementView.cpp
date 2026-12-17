@@ -1701,6 +1701,8 @@ ArrangementView::ArrangementView (AppState& s) : state (s)
     addAndMakeVisible (hScroll);
     addAndMakeVisible (vScroll);
     addAndMakeVisible (addTrackButton);
+    addTrackButton.setComponentID ("addTrack");   // tutorial targets
+    lanes.setComponentID ("lanes");
     addAndMakeVisible (zoomSlider);
 
     hScroll.addListener (this);
