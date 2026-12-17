@@ -572,7 +572,7 @@ namespace
                         break;
                 }
             }
-            x /= (double) juce::jmax<size_t> (1, freqs.size());
+            x /= (double) std::max<size_t> (1, freqs.size());
             const double end = seconds - 0.25;
             double env = t < end ? 1.0 : std::exp (-(t - end) * 18.0);
             if (voice == 0)      { env *= std::exp (-t * 3.0);   x = filter.process ((float) x, 900.0 + 5000.0 * std::exp (-t * 8.0), 1.0); }
