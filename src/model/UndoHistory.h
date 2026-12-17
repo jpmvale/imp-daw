@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include <map>
 
 namespace imp
 {
@@ -35,6 +36,10 @@ namespace imp
         /** The name a step without a name gets. */
         static juce::String unnamed();
 
+        /** Keeps what changed in steps that get no name (the interface test, to see why). */
+        static void setLogging (bool shouldLog)   { logging = shouldLog; }
+        juce::String getUnnamedChanges (int step) const;
+
     private:
         // In order of importance: the most important change in a step names it
         // (a tempo change moves every clip in time, so it outranks clip changes)
@@ -52,6 +57,7 @@ namespace imp
         };
 
         void record (Kind, const juce::ValueTree&, const juce::String& detail = {});
+        void logChange (const juce::String&);
         void nameOpenTransaction (bool sameStepAsBefore);
         void startStep();
         void add (const Event&);
@@ -63,6 +69,8 @@ namespace imp
         void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override;
         void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
+        static bool logging;
+        std::map<int, juce::StringArray> otherChanges;   // by step index, when logging
         te::Edit& edit;
         juce::UndoManager& undoManager;
         juce::ValueTree root;

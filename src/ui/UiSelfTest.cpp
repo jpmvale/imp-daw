@@ -85,6 +85,7 @@ UiSelfTest::UiSelfTest (MainComponent& m, const juce::File& f) : main (m), folde
 {
     folder.createDirectory();
     started = juce::Time::getCurrentTime();
+    UndoHistory::setLogging (true);
     build();
     startTimer (400);
 }
@@ -543,9 +544,16 @@ void UiSelfTest::build()
         const auto names = history.getSteps();
         const int effectsStep = names.indexOf ("% efeitos adicionados"_t.replace ("%", "8"));
         int unnamedSteps = 0;
-        for (auto& n : names) if (n == UndoHistory::unnamed()) ++unnamedSteps;
+        juce::StringArray unnamedChanges;
+        for (int i = 0; i < names.size(); ++i)
+            if (names[i] == UndoHistory::unnamed())
+            {
+                ++unnamedSteps;
+                unnamedChanges.add (juce::String (i + 1) + ": " + history.getUnnamedChanges (i));
+            }
         check (panel.getNumSteps() == names.size() && names.size() >= 5 && unnamedSteps * 2 < names.size(),
-               "a lista tem os passos do teste com nomes (" + juce::String (names.size()) + " passos, " + juce::String (unnamedSteps) + " sem nome)");
+               "a lista tem os passos do teste com nomes (" + juce::String (names.size()) + " passos, " + juce::String (unnamedSteps) + " sem nome)"
+               + " [" + unnamedChanges.joinIntoString (" | ") + "]");
         check (effectsStep > history.getCurrentIndex(), "os efeitos desfeitos aparecem adiante, para refazer");
         std::cout << "    passos: " << names.joinIntoString (" | ") << std::endl;
 

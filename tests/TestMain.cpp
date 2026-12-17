@@ -2444,6 +2444,12 @@ namespace
         check (last() == "Clipe movido", "mover o clipe (" + last() + ")");
 
         um.beginNewTransaction();
+        clip->setMuted (true);
+        check (last() == "Clipe editado", "silenciar um clipe e um passo com nome (" + last() + ")");
+        um.undo();
+        check (! clip->isMuted(), "desfazer tira o mudo do clipe");
+
+        um.beginNewTransaction();
         auto other = p.addInstrumentTrack ("Teclas");
         check (last() == "Nova faixa: Teclas", "segunda faixa (" + last() + ")");
         um.beginNewTransaction();

@@ -6,6 +6,8 @@ namespace imp
 {
 namespace IDs = te::IDs;
 
+bool UndoHistory::logging = false;
+
 UndoHistory::UndoHistory (te::Edit& e)
     : edit (e), undoManager (e.getUndoManager()), root (e.state)
 {
@@ -168,9 +170,23 @@ static bool isNotUndoable (const juce::Identifier& id)
     return false;
 }
 
+void UndoHistory::logChange (const juce::String& what)
+{
+    if (! logging)
+        return;
+    const auto thread = juce::MessageManager::existsAndIsCurrentThread() ? "" : " (outra thread)";
+    const int actions = undoManager.getNumActionsInCurrentTransaction();
+    auto& log = otherChanges[undoManager.getUndoDescriptions().size() - (actions > 0 ? 1 : 0)];
+    if (log.size() < 10)
+        log.addIfNotAlreadyThere (what + thread + (actions > 0 ? "" : " (sem passo aberto)")
+                                  + (undoManager.isPerformingUndoRedo() ? " (desfazendo)" : ""));
+}
+
 void UndoHistory::valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id)
 {
-    if (isTransport (v) || isNotUndoable (id))
+    logChange (v.getType().toString() + "." + id.toString());
+    // A clip's mute is a step (a track's isn't)
+    if (isTransport (v) || (isNotUndoable (id) && ! (id == IDs::mute && te::Clip::isClipState (v))))
         return;
     if (v.hasType (IDs::MARKERCLIP))                    record (Kind::marker, v);
     else if (isInAutomation (v))                        record (Kind::automation, v);
@@ -197,11 +213,12 @@ void UndoHistory::valueTreePropertyChanged (juce::ValueTree& v, const juce::Iden
     }
     else if (v.hasType (IDs::TEMPO))                    record (Kind::tempo, v);
     else if (v.hasType (IDs::TIMESIG))                  record (Kind::timeSig, v);
-    else                                                record (Kind::other, v);
+    else                                                record (Kind::other, v, id.toString());
 }
 
 void UndoHistory::valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& child)
 {
+    logChange ("+" + child.getType().toString() + " em " + parent.getType().toString());
     if (isTransport (parent))
         return;
     if (te::TrackList::isTrack (child))                 record (Kind::trackAdded, child);
@@ -213,11 +230,12 @@ void UndoHistory::valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree&
     else if (isSteps (parent))                          record (Kind::steps, child);
     else if (child.hasType (IDs::TEMPO))                record (Kind::tempo, child);
     else if (child.hasType (IDs::TIMESIG))              record (Kind::timeSig, child);
-    else                                                record (Kind::other, child);
+    else                                                record (Kind::other, child, "+ " + parent.getType().toString());
 }
 
 void UndoHistory::valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree& child, int)
 {
+    logChange ("-" + child.getType().toString() + " de " + parent.getType().toString());
     if (isTransport (parent))
         return;
     if (te::TrackList::isTrack (child))                 record (Kind::trackRemoved, child);
@@ -229,7 +247,13 @@ void UndoHistory::valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTre
     else if (isSteps (parent))                          record (Kind::steps, child);
     else if (child.hasType (IDs::TEMPO))                record (Kind::tempo, child);
     else if (child.hasType (IDs::TIMESIG))              record (Kind::timeSig, child);
-    else                                                record (Kind::other, child);
+    else                                                record (Kind::other, child, "- " + parent.getType().toString());
+}
+
+juce::String UndoHistory::getUnnamedChanges (int step) const
+{
+    auto it = otherChanges.find (step);
+    return it != otherChanges.end() ? it->second.joinIntoString (", ") : juce::String();
 }
 
 void UndoHistory::changeListenerCallback (juce::ChangeBroadcaster*)
