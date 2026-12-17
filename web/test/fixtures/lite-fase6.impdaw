@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<EDIT appVersion="Imp LITE" projectID="0/1" impGrooveAmount="0.5">
+  <TEMPOSEQUENCE>
+    <TEMPO startBeat="0.0" bpm="120" curve="1.0"/>
+    <TIMESIG numerator="4" denominator="4" startBeat="0.0"/>
+  </TEMPOSEQUENCE>
+  <IMPGROOVES>
+    <GROOVE id="cweb001" name="Groove da web" stepsPerBeat="4" timing="0 0.24 0 0.24 0 0.24 0 0.24 0 0.24 0 0.24 0 0.24 0 0.24" accent="1.2958 0.9014 0.9014 0.9014 1.2958 0.9014 0.9014 0.9014 1.2958 0.9014 0.9014 0.9014 1.2958 0.9014 0.9014 0.9014"/>
+  </IMPGROOVES>
+  <TRACK id="2000" name="Bateria" impKind="drums" colour="ffff7a59" impKit="acustico">
+    <IMPPADS>
+      <PAD note="36" name="Bumbo"/>
+      <PAD note="38" name="Caixa" gain="-6" pan="-1" tune="-12"/>
+      <PAD note="39" name="Palmas" gated="1"/>
+      <PAD note="42" name="Chimbal" choke="1"/>
+      <PAD note="46" name="Chimbal aberto" choke="1"/>
+      <PAD note="45" name="Tom" choke="3"/>
+      <PAD note="49" name="Prato (808)" sample="impkit:808/crash.wav"/>
+      <PAD note="37" name="cowbell" sample="lite-fase6 - áudio/cowbell (k3f9).wav"/>
+    </IMPPADS>
+    <PLUGIN type="volume" id="2001" enabled="1" volume="0.740818"/>
+    <STEPCLIP name="Padrão" start="0" length="4" offset="0.0" id="2002" impGroove="sw16-66" sequence="0" loopStartBeats="0.0" loopLengthBeats="4">
+      <CHANNELS>
+        <CHANNEL channel="1" note="36" velocity="96" name="Bumbo"/>
+        <CHANNEL channel="1" note="38" velocity="96" name="Caixa"/>
+        <CHANNEL channel="1" note="39" velocity="96" name="Palmas"/>
+        <CHANNEL channel="1" note="42" velocity="96" name="Chimbal"/>
+        <CHANNEL channel="1" note="46" velocity="96" name="Chimbal aberto"/>
+        <CHANNEL channel="1" note="45" velocity="96" name="Tom"/>
+        <CHANNEL channel="1" note="49" velocity="96" name="Prato (808)"/>
+        <CHANNEL channel="1" note="37" velocity="96" name="cowbell"/>
+      </CHANNELS>
+      <PATTERNS>
+        <PATTERN numNotes="16" noteLength="0.25">
+          <CHANNEL/>
+          <CHANNEL pattern="1000000000"/>
+          <CHANNEL/>
+          <CHANNEL pattern="10000"/>
+          <CHANNEL pattern="1"/>
+          <CHANNEL/>
+          <CHANNEL/>
+          <CHANNEL/>
+        </PATTERN>
+      </PATTERNS>
+    </STEPCLIP>
+  </TRACK>
+  <TRACK id="2003" name="Teclado" impKind="instrument" colour="ff4fc3f7" impPreset="Pad suave">
+    <PLUGIN type="volume" id="2004" enabled="1" volume="0.740818"/>
+    <MIDICLIP name="MIDI" start="0" length="2" offset="0.0" id="2005" impGroove="cweb001" sync="0" speed="1.0">
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="0" l="0.15" v="115" c="0"/>
+        <NOTE p="61" b="0.31" l="0.15" v="80" c="0"/>
+        <NOTE p="62" b="0.5" l="0.15" v="80" c="0"/>
+        <NOTE p="63" b="0.81" l="0.15" v="80" c="0"/>
+        <NOTE p="64" b="1" l="0.15" v="115" c="0"/>
+        <NOTE p="65" b="1.31" l="0.15" v="80" c="0"/>
+        <NOTE p="66" b="1.5" l="0.15" v="80" c="0"/>
+        <NOTE p="67" b="1.81" l="0.15" v="80" c="0"/>
+        <NOTE p="60" b="2" l="0.15" v="115" c="0"/>
+        <NOTE p="61" b="2.31" l="0.15" v="80" c="0"/>
+        <NOTE p="62" b="2.5" l="0.15" v="80" c="0"/>
+        <NOTE p="63" b="2.81" l="0.15" v="80" c="0"/>
+        <NOTE p="64" b="3" l="0.15" v="115" c="0"/>
+        <NOTE p="65" b="3.31" l="0.15" v="80" c="0"/>
+        <NOTE p="66" b="3.5" l="0.15" v="80" c="0"/>
+        <NOTE p="67" b="3.81" l="0.15" v="80" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="MIDI" start="2" length="2" offset="0.0" id="2006" impGroove="boombap" sync="0" speed="1.0">
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="67" b="0" l="0.125" v="105" c="0"/>
+        <NOTE p="69" b="0.25" l="0.2375" v="84" c="0"/>
+        <NOTE p="66" b="0.5" l="0.375" v="83" c="0"/>
+        <NOTE p="64" b="1.25" l="0.95" v="83" c="0"/>
+        <NOTE p="64" b="2.25" l="0.7125" v="83" c="0"/>
+        <NOTE p="62" b="3" l="0.125" v="103" c="0"/>
+        <NOTE p="66" b="3.25" l="0.125" v="88" c="0"/>
+        <NOTE p="69" b="3.5" l="0.475" v="89" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+  </TRACK>
+</EDIT>

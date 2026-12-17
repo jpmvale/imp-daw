@@ -1,6 +1,7 @@
 // The "Instrumento" tab: what the selected track plays (a synth preset, an Imp instrument, the
 // app's Wavetable or Granular synth, or layers of them in a rack), its macros and its LFOs.
 import type { App } from './ui-context';
+import { changeKit } from './drumpads';
 import { el, noteName, select } from './ui-context';
 import type { Layer, Rack, Track } from './project';
 import { presetNames } from './sound';
@@ -108,7 +109,7 @@ export function renderDevice (app: App, body: HTMLElement) {
   // What the track plays
   const head = el ('div', { class: 'dev-row' }, el ('b', { text: t.name }));
   if (t.kind === 'drums') {
-    head.append (select (kits.map (k => [k.id, `Kit ${k.name}`]), t.kit ?? 'eletronico', v => edit (() => { t.kit = v; }), 'Kit de bateria'));
+    head.append (select (kits.map (k => [k.id, `Kit ${k.name}`]), t.kit ?? 'eletronico', v => edit (() => changeKit (t, v)), 'Kit de bateria'));
   } else {
     head.append (el ('span', { class: 'dim', text: 'Som' }), soundSelect (t, true, t.rack, v => edit (() => {
       if (v.startsWith ('rack:')) { if (v !== 'rack:current') t.rack = makeRack (t, v === 'rack:split' ? 'split' : 'layers'); }

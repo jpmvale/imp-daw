@@ -149,6 +149,19 @@ button:disabled { opacity: 0.5; cursor: default; }
 .menu { position: fixed; z-index: 20; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; box-shadow: 0 6px 20px rgba(0,0,0,0.5); }
 .menu button { border: none; background: transparent; text-align: left; padding: 5px 10px; }
 .menu button:hover { background: var(--panel2); }
+.menu { max-height: calc(100vh - 8px); overflow-y: auto; min-width: 160px; }
+.menu button { padding-left: 24px; position: relative; white-space: nowrap; font-size: 13px; }
+.menu button:disabled { color: var(--dim); background: transparent; cursor: default; }
+.menu button.checked::before { content: '✓'; position: absolute; left: 8px; color: var(--accent); }
+.menu button.has-sub::after { content: '▸'; float: right; margin-left: 16px; color: var(--dim); }
+.menu .header { padding: 5px 10px 3px; font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.04em; }
+.menu .sep { height: 1px; background: var(--line); margin: 4px 2px; }
+.steps .label { display: flex; align-items: center; gap: 4px; }
+.steps .label .pname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.steps .label .choke { font-size: 10px; font-weight: 700; padding: 0 4px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.steps .label .more { padding: 0 5px; font-size: 12px; line-height: 16px; background: transparent; border: none; color: var(--dim); }
+.steps .label.drop { outline: 2px solid var(--accent); }
+.steps .label.missing .pname { color: #e57373; }
 .follow { display: inline-flex; align-items: center; gap: 4px; font-weight: 400; }
 .follow select, .follow input { padding: 2px 4px; font-size: 12px; }
 input.num { width: 56px; }

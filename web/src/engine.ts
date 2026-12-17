@@ -3,7 +3,8 @@
 // by its send); instrument racks give a strip per layer. The bus goes through the master chain
 // (master.ts): live inside an audio worklet, in exports on the rendered mix. The app's Wavetable
 // and Granular synths run in the 'imp-synth' worklet; LFOs and macros move controls on time.
-import { AudioClip, Clip, Layer, MasterSettings, NoteExpr, PlayEvent, Project, Track, clipEvents, dbToGain, defaultMaster, eventsBetween, songLength } from './project';
+import { clipFeel } from './grooves';
+import { AudioClip, Clip, Layer, MasterSettings, NoteExpr, Pad, PlayEvent, Project, Track, clipEvents, dbToGain, defaultMaster, eventsBetween, kitSound, padFor, padsOf, songLength } from './project';
 import { ExprKey, ExprTimeline, Release, exprTimeline, playSynthNote, stepParam } from './sound';
 import { bufferFor, loadInstrument, loadKit, loadWavetable, readyInstrument, readyKit, readyWavetable } from './samples';
 import type { InstrumentSound } from './dsp';
@@ -48,13 +49,24 @@ function soundReady (s: Sound): boolean {
   return true;
 }
 
+/** The kits and sound files a drum track's pads play. */
+function drumSounds (t: Track): { kits: string[]; files: string[] } {
+  const kits = new Set ([kitOf (t)]), files = new Set<string>();
+  for (const pad of padsOf (t))
+    if (pad.sample) { const k = kitSound (pad.sample); if (k) kits.add (k.kit); else files.add (pad.sample); }
+  return { kits: [...kits], files: [...files] };
+}
+
+const loadDrums = (t: Track) => { const d = drumSounds (t); return [...d.kits.map (loadKit), ...d.files.map (loadAudio)]; };
+const drumsReady = (t: Track) => { const d = drumSounds (t); return d.kits.every (k => !!readyKit (k)) && d.files.every (f => !!readyAudio (f) || isMissing (f)); };
+
 /** Makes every sample and table the project plays (library instruments, drum kits, wavetables). */
 export async function prepareSounds (p: Project): Promise<void> {
-  await Promise.all ([...p.tracks.flatMap (t => (t.kind === 'drums' ? [loadKit (kitOf (t))] : soundsOf (t).map (loadSound))),
+  await Promise.all ([...p.tracks.flatMap (t => (t.kind === 'drums' ? loadDrums (t) : soundsOf (t).map (loadSound))),
                       ...audioClips (p).map (c => loadAudio (c.source))]);
 }
 
-export const soundsReady = (p: Project) => p.tracks.every (t => (t.kind === 'drums' ? !!readyKit (kitOf (t)) : soundsOf (t).every (soundReady)))
+export const soundsReady = (p: Project) => p.tracks.every (t => (t.kind === 'drums' ? drumsReady (t) : soundsOf (t).every (soundReady)))
   && audioClips (p).every (c => !!readyAudio (c.source) || isMissing (c.source));
 
 /** The arrangement's audio clips. */
@@ -135,7 +147,7 @@ interface Chain {
   mute: GainNode;
   send: GainNode;
   noteStarts: number[];      // recent note starts (context seconds), for LFOs that restart on each note
-  hat?: DrumVoice;           // the hi-hat still ringing: the next hi-hat chokes it, as in the app
+  drums: DrumVoice[];        // drum hits that may still be ringing (chokes and gated pads stop them)
 }
 
 interface Mixer { bus: GainNode; chains: Map<string, Chain>; nodes: AudioNode[]; offline: boolean; key: string; sources: AudioBufferSourceNode[] }
@@ -192,7 +204,7 @@ function buildMixer (ctx: BaseAudioContext, p: Project, out: AudioNode, offline:
     const strip = makeStrip (ctx, layered ? {} : trackSound (t), t.volume, t.pan ?? 0, mute, offline, synths && t.kind === 'instrument' && !layered, nodes);
     if (t.kind === 'audio' && t.vocal) insertVocalChain (ctx, strip, nodes);
     const layers = layered ? t.rack!.layers.map (l => makeStrip (ctx, l, l.volume, l.pan, strip.input, offline, synths, nodes)) : [];
-    chains.set (t.id, { track: t, strip, layers, mute, send, noteStarts: [] });
+    chains.set (t.id, { track: t, strip, layers, mute, send, noteStarts: [], drums: [] });
   }
   return { bus, chains, nodes, offline, key: mixerKey (p), sources: [] };
 }
@@ -364,23 +376,48 @@ function playSample (ctx: BaseAudioContext, out: AudioNode, key: string, s: Inst
   return release;
 }
 
-/** A drum hit that may still be ringing. */
-interface DrumVoice { src: AudioBufferSourceNode; gain: GainNode; level: number; end: number; }
+/** A drum hit that may still be ringing. open: plays to its end whatever comes (one-shot, no choke group). */
+interface DrumVoice { src: AudioBufferSourceNode; gain: GainNode; level: number; start: number; end: number; note: number; group: number; open: boolean }
 
-/** Hi-hats (closed, pedal, open) choke each other, like the app's default choke group. */
-export const chokesHat = (pitch: number) => pitch === 42 || pitch === 44 || pitch === 46;
+/** The sound a pad plays: the track kit's, another kit's, or a sound file. */
+function padBuffer (ctx: BaseAudioContext, t: Track, pad: Pad): AudioBuffer | null {
+  if (!pad.sample) { const d = readyKit (kitOf (t))?.get (pad.note); return d ? bufferFor (ctx, d) : null; }
+  const k = kitSound (pad.sample);
+  if (k) { const d = readyKit (k.kit)?.get (k.note); return d ? bufferFor (ctx, d) : null; }
+  const a = readyAudio (pad.sample);
+  return a ? audioBuffer (ctx, a) : null;
+}
 
-/** One drum hit: plays the whole sound (one-shot), as the app's pads do. */
-function playDrum (ctx: BaseAudioContext, out: AudioNode, data: Float32Array, velocity: number, when: number): DrumVoice {
+/** One drum hit, as the app's sampler plays a pad: velocity and the pad's volume, its pan (linear
+    law), its tuning (faster or slower). */
+function playDrum (ctx: BaseAudioContext, out: AudioNode, buffer: AudioBuffer, pad: Pad, velocity: number, when: number): DrumVoice {
   const src = ctx.createBufferSource();
-  src.buffer = bufferFor (ctx, data);
+  src.buffer = buffer;
+  const rate = Math.pow (2, (pad.tune ?? 0) / 12);
+  src.playbackRate.value = rate;
   const g = ctx.createGain();
-  const level = dbToGain (-20 * (1 - Math.max (0, Math.min (1, velocity / 127))));
+  const level = dbToGain ((pad.gain ?? 0) - 20 * (1 - Math.max (0, Math.min (1, velocity / 127))));
   g.gain.setValueAtTime (level, when);
-  src.connect (g).connect (out);
+  src.connect (g);
+  const pan = Math.max (-1, Math.min (1, pad.pan ?? 0));
+  if (pan) {
+    const merger = ctx.createChannelMerger (2), left = ctx.createGain(), right = ctx.createGain();
+    left.gain.value = 1 - pan; right.gain.value = 1 + pan;
+    if (buffer.numberOfChannels > 1) {
+      const split = ctx.createChannelSplitter (2);
+      g.connect (split);
+      split.connect (left, 0); split.connect (right, 1);
+    } else {
+      g.connect (left); g.connect (right);
+    }
+    left.connect (merger, 0, 0); right.connect (merger, 0, 1);
+    merger.connect (out);
+  } else {
+    g.connect (out);
+  }
   src.start (when);
-  const end = when + data.length / ctx.sampleRate;
-  return { src, gain: g, level, end };
+  const group = pad.choke ?? 0;
+  return { src, gain: g, level, start: when, end: when + buffer.duration / rate, note: pad.note, group, open: !pad.gated && group === 0 };
 }
 
 /** Stops a ringing hit at a time, with a few milliseconds of fade. */
@@ -436,14 +473,20 @@ function trigger (ctx: BaseAudioContext, chain: Chain, pitch: number, velocity: 
   chain.noteStarts.push (when);
   if (chain.noteStarts.length > 64) chain.noteStarts.splice (0, 32);
   if (track.kind === 'drums') {
-    const data = readyKit (kitOf (track))?.get (pitch);
-    if (data) {
-      const hat = chokesHat (pitch);
-      if (hat && chain.hat) chokeDrum (chain.hat, when);
-      const voice = playDrum (ctx, chain.strip.input, data, velocity, when);
-      if (hat) chain.hat = voice;
-    }
-    return () => {};
+    const pad = padFor (track, pitch);
+    const buffer = pad ? padBuffer (ctx, track, pad) : null;
+    if (!pad || !buffer) return () => {};
+    // As in the app: a hit stops the same pad still ringing unless it plays to its end on its own,
+    // and the other pads of its choke group (the closed hi-hat cuts the open one)
+    const group = pad.choke ?? 0;
+    chain.drums = chain.drums.filter (v => v.end > when);
+    for (const v of chain.drums)
+      if (v.start <= when && (v.note === pitch ? !v.open : group > 0 && v.group === group)) chokeDrum (v, when);
+    const voice = playDrum (ctx, chain.strip.input, buffer, pad, velocity, when);
+    chain.drums.push (voice);
+    if (!pad.gated) return () => {};
+    if (Number.isFinite (seconds)) chokeDrum (voice, when + Math.max (seconds, 0.005));
+    return (at) => chokeDrum (voice, Math.max (at, when + 0.005));
   }
   if (track.kind !== 'instrument') return () => {};
   const timeline = expr ? exprTimeline (expr, when, secondsPerBeat, Number.isFinite (seconds) ? seconds / secondsPerBeat : 1e9) : null;
@@ -749,7 +792,8 @@ export class Player {
       // Session View: launched clips, on the unwrapped timeline
       for (const piece of this.session.advance (from, to))
         if (!piece.track.muted)
-          clipEvents (piece.track, piece.clip, piece.origin, piece.to, loopLength (piece.clip), piece.from, piece.to, events);
+          clipEvents (piece.track, piece.clip, piece.origin, piece.to, loopLength (piece.clip), piece.from, piece.to, events,
+                      piece.clip.type === 'audio' ? null : clipFeel (this.project, piece.clip));
       events.sort ((a, b) => a.time - b.time);
       for (const e of events) {
         const chain = mixer.chains.get (e.track.id);
@@ -811,7 +855,7 @@ export class Player {
   async preview (track: Track, pitch: number, velocity = 100) {
     const ctx = await this.ensureContext();
     await ctx.resume();
-    if (track.kind === 'drums') await loadKit (kitOf (track));
+    if (track.kind === 'drums') await Promise.all (loadDrums (track));
     else await Promise.all (soundsOf (track).map (loadSound));
     this.refreshSynths();
     const held = this.noteOn (track, pitch, velocity);

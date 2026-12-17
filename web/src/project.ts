@@ -1,6 +1,8 @@
 // The song: tracks and clips, in beats. Reads and writes the desktop app's .impdaw files
 // (Tracktion Edit XML), keeping the parts the web version understands.
 import type { Scale } from './scales';
+import type { Groove } from './grooves';
+import { applyGroove, clipFeel } from './grooves';
 import { SynthSettings, newSynth, paramsOf } from './synths';
 
 export type TrackKind = 'instrument' | 'drums' | 'audio';
@@ -18,15 +20,23 @@ export interface StepRow { note: number; name: string; steps: boolean[]; vel?: n
 /** Session View follow action: what a launched clip does after playing a while (Tracktion's names). */
 export interface Follow { action: string; other?: string; chance: number; inLoops: boolean; amount: number }   // amount: loops, or bars
 
-export interface MidiClip { type: 'midi'; id: string; name: string; start: number; length: number; notes: Note[]; mpe?: boolean; follow?: Follow }
+/** groove: the id of a groove of the pool (grooves.ts) the clip plays with. */
+export interface MidiClip { type: 'midi'; id: string; name: string; start: number; length: number; notes: Note[]; mpe?: boolean; follow?: Follow; groove?: string }
 
-export interface StepClip { type: 'step'; id: string; name: string; start: number; length: number; numSteps: number; stepLength: number; rows: StepRow[]; follow?: Follow }
+export interface StepClip { type: 'step'; id: string; name: string; start: number; length: number; numSteps: number; stepLength: number; rows: StepRow[]; follow?: Follow; groove?: string }
 
 /** A recording or a sound file. source: the path the app reads (the browser finds the file by its name);
     offset: seconds into the file where the clip starts; gain in dB. Plays at its own speed. */
 export interface AudioClip { type: 'audio'; id: string; name: string; start: number; length: number; source: string; offset?: number; gain?: number; follow?: Follow }
 
 export type Clip = MidiClip | StepClip | AudioClip;
+
+/** A drum pad, as the app keeps it (one sound of the kit's sampler): the note it plays on, a
+    sound (absent: the track kit's sound for that note; "impkit:<kit>/<file>": a sound of one of
+    the built-in kits; else a sound file, found by its name like an audio clip's), volume in dB,
+    pan -1..1, tune in semitones, choke group (1-8: a hit stops the other pads of its group still
+    ringing) and gated (stops at the end of the step instead of playing the whole sound). */
+export interface Pad { note: number; name: string; sample?: string; gain?: number; pan?: number; tune?: number; choke?: number; gated?: boolean }
 
 export interface Track {
   id: string;
@@ -38,6 +48,7 @@ export interface Track {
   preset: string;   // synth preset name (instrument tracks)
   instrument?: string;   // a library instrument (or '808') instead of the synth
   kit?: string;          // drum kit (drum tracks)
+  pads?: Pad[];          // drum tracks: the pads, when they differ from the kit's (defaultPads)
   reverb?: number;       // send to the reverb, in dB (absent = off)
   vocal?: string;        // an audio track ready for singing: the app puts this vocal chain on it ('pop')
   pan?: number;          // -1..1
@@ -86,6 +97,8 @@ export interface Project {
   scale?: Scale;             // the song's key and scale (the piano roll's)
   scenes?: string[];         // Session View scene names
   launchQ?: number;          // launch quantisation in bars (0 = none; absent = 1)
+  grooves?: Groove[];        // grooves extracted in this song (the built-ins are always there)
+  grooveAmount?: number;     // how strongly every groove is felt, 0..1 (absent = 1)
 }
 
 /** Step velocity as the app plays it: the step's own velocity scaled by the channel's (96). */
@@ -98,6 +111,57 @@ export const drumRows: { note: number; name: string }[] = [
   { note: 42, name: 'Chimbal' }, { note: 46, name: 'Chimbal aberto' }, { note: 45, name: 'Tom' },
   { note: 37, name: 'Aro' }, { note: 49, name: 'Prato' },
 ];
+
+// ---------------------------------------------------------------- drum pads
+
+/** The sound files of the app's kits, in the order of drumRows. */
+export const kitFiles = ['kick.wav', 'snare.wav', 'clap.wav', 'hat_closed.wav', 'hat_open.wav', 'tom.wav', 'rim.wav', 'crash.wav'];
+const kitIds = ['eletronico', 'acustico', '808', 'lofi'];
+
+/** The pads of a new kit: one-shots, the hi-hats choking each other (as the app's applyDefaults). */
+export const defaultPads = (): Pad[] => drumRows.map (r => (r.note === 42 || r.note === 44 || r.note === 46 ? { ...r, choke: 1 } : { ...r }));
+export const padsOf = (t: Track): Pad[] => t.pads ?? defaultPads();
+export const padFor = (t: Track, note: number): Pad | undefined => padsOf (t).find (p => p.note === note);
+
+/** "impkit:<kit>/<file>" for a sound of the app's kits, from the path the app wrote (its kit folder
+    is ".../Imp/DrumKit", the electronic kit there and the others in a folder each). */
+export function kitSource (path: string): string | null {
+  if (path.startsWith ('impkit:')) return path;
+  const m = /(?:^|[\\/])DrumKit[\\/](?:(acustico|808|lofi)[\\/])?(kick|snare|clap|hat_closed|hat_open|tom|rim|crash)\.wav$/i.exec (path);
+  return m ? `impkit:${(m[1] ?? 'eletronico').toLowerCase()}/${m[2].toLowerCase()}.wav` : null;
+}
+
+/** The kit and note a kit sound is (null for other files). */
+export function kitSound (source: string): { kit: string; note: number } | null {
+  const m = /^impkit:([a-z0-9]+)\/([a-z_]+\.wav)$/.exec (kitSource (source) ?? '');
+  const i = m ? kitFiles.indexOf (m[2]) : -1;
+  return m && i >= 0 && kitIds.includes (m[1]) ? { kit: m[1], note: drumRows[i].note } : null;
+}
+
+export const kitSoundSource = (kit: string, note: number) => {
+  const i = drumRows.findIndex (r => r.note === note);
+  return i >= 0 ? `impkit:${kit}/${kitFiles[i]}` : null;
+};
+
+const samePads = (a: Pad[], b: Pad[]) => a.length === b.length && a.every ((p, i) => {
+  const q = b[i];
+  return p.note === q.note && p.name === q.name && (p.sample ?? '') === (q.sample ?? '') && (p.gain ?? 0) === (q.gain ?? 0)
+    && (p.pan ?? 0) === (q.pan ?? 0) && (p.tune ?? 0) === (q.tune ?? 0) && (p.choke ?? 0) === (q.choke ?? 0) && !!p.gated === !!q.gated;
+});
+export const isDefaultPads = (pads: Pad[]) => samePads (pads, defaultPads());
+
+/** Every sound file the song plays (audio clips, pads with a sample of their own): its name, and
+    a way to change it (a sound renamed when it came into this browser). */
+export function soundFiles (p: Project): { source: string; set: (s: string) => void }[] {
+  const out: { source: string; set: (s: string) => void }[] = [];
+  for (const t of p.tracks) {
+    for (const c of [...t.clips, ...Object.values (t.slots ?? {})])
+      if (c.type === 'audio') out.push ({ source: c.source, set: s => (c.source = s) });
+    for (const pad of t.kind === 'drums' ? t.pads ?? [] : [])
+      if (pad.sample && !kitSound (pad.sample)) out.push ({ source: pad.sample, set: s => (pad.sample = s) });
+  }
+  return out;
+}
 
 const palette = ['#ff7a59', '#4fc3f7', '#9ccc65', '#ffca28', '#ba68c8', '#4db6ac', '#f06292', '#7986cb'];
 
@@ -218,6 +282,61 @@ function soundOf (p: Element): { preset?: string; instrument?: string; synth?: S
   return null;
 }
 
+const flag = (e: Element, attr: string) => { const v = e.getAttribute (attr); return v === '1' || v === 'true'; };
+
+/** A drum track's pads: what the web wrote (IMPPADS), or the app's sampler sounds and choke groups. */
+function readPads (t: Element, kit: string): Pad[] | null {
+  const lite = kids (t, 'IMPPADS')[0];
+  if (lite)
+    return kids (lite, 'PAD').map (e => {
+      const p: Pad = { note: num (e, 'note', 36), name: e.getAttribute ('name') ?? '' };
+      const sample = e.getAttribute ('sample');
+      if (sample) p.sample = kitSource (sample) ?? sample;
+      if (num (e, 'gain') !== 0) p.gain = num (e, 'gain');
+      if (num (e, 'pan') !== 0) p.pan = num (e, 'pan');
+      if (num (e, 'tune') !== 0) p.tune = num (e, 'tune');
+      if (num (e, 'choke') > 0) p.choke = num (e, 'choke');
+      if (flag (e, 'gated')) p.gated = true;
+      return p;
+    });
+  const sampler = plugin (t, 'sampler');
+  if (!sampler) return null;
+  // A kit from before pads had modes: the app makes its own sounds one-shot and the hi-hats a choke group
+  const old = !flag (t, 'impPads');
+  const choke = new Map<number, number>();
+  for (const token of (plugin (t, 'impChoke')?.getAttribute ('pads') ?? '').split (' ')) {
+    const [note, group] = token.split (':').map (Number);
+    if (Number.isInteger (note) && group >= 1 && group <= 8) choke.set (note, group);
+  }
+  return kids (sampler, 'SOUND').map (e => {
+    const note = num (e, 'minNote', 36);
+    const p: Pad = { note, name: e.getAttribute ('name') ?? '' };
+    const source = e.getAttribute ('source') ?? '';
+    const ks = kitSource (source), sound = kitSound (source);
+    if (!(sound && sound.kit === kit && sound.note === note)) p.sample = ks ?? source;
+    const gain = Math.round (num (e, 'gainDb') * 100) / 100, pan = Math.round (num (e, 'pan') * 1000) / 1000;
+    if (gain !== 0) p.gain = gain;
+    if (pan !== 0) p.pan = pan;
+    const tune = note - num (e, 'keyNote', note);
+    if (tune !== 0) p.tune = tune;
+    if (choke.has (note)) p.choke = choke.get (note);
+    else if (old && (note === 42 || note === 44 || note === 46)) p.choke = 1;
+    const oneShot = e.hasAttribute ('impOneShot') ? flag (e, 'impOneShot') : (old && !!ks) || flag (e, 'openEnded');
+    if (!oneShot) p.gated = true;
+    return p;
+  });
+}
+
+/** The song's grooves (the app's IMPGROOVES). */
+function readGrooves (edit: Element): Groove[] {
+  const floats = (v: string | null) => (v ?? '').trim().split (/\s+/).filter (x => x).map (Number).filter (Number.isFinite);
+  return Array.from (edit.querySelectorAll (':scope > IMPGROOVES > GROOVE')).map (g => ({
+    id: g.getAttribute ('id') ?? '', name: g.getAttribute ('name') ?? 'Groove',
+    stepsPerBeat: Math.max (1, Math.min (8, num (g, 'stepsPerBeat', 4))),
+    timing: floats (g.getAttribute ('timing')), accent: floats (g.getAttribute ('accent')),
+  })).filter (g => g.id);
+}
+
 /** Where a modulation link lands, from the plugin that holds it. */
 type TargetOf = (p: Element, paramID: string) => string | null;
 
@@ -311,6 +430,8 @@ function readClip (c: Element, secToBeats: (s: number) => number, inSlot: boolea
   }
   const follow = clip && inSlot ? readFollow (c) : undefined;
   if (clip && follow) clip.follow = follow;
+  const groove = c.getAttribute ('impGroove');
+  if (clip && clip.type !== 'audio' && groove) clip.groove = groove;
   return clip;
 }
 
@@ -415,7 +536,11 @@ export function parseImpdaw (xml: string, name = 'Projeto'): Project {
       readLinks ([volumePlugin], (_, param) => (param === 'volume' || param === 'pan' ? param : null), sourceOf, links);
     }
     if (links.length) track.links = links;
-    if (kind === 'drums') track.kit = t.getAttribute ('impKit') || 'eletronico';
+    if (kind === 'drums') {
+      track.kit = t.getAttribute ('impKit') || 'eletronico';
+      const pads = readPads (t, track.kit);
+      if (pads && !isDefaultPads (pads)) track.pads = pads;
+    }
     if (kind === 'audio' && t.getAttribute ('impVocalChain')) track.vocal = t.getAttribute ('impVocalChain')!;
 
     const ownSend = t.getAttribute ('impReverbSend');
@@ -477,6 +602,10 @@ export function parseImpdaw (xml: string, name = 'Projeto'): Project {
     const q = num (edit, 'launchQuantisation', 1);
     if (Math.abs (q - 1) > 1e-6) project.launchQ = q;
   }
+  const grooves = readGrooves (edit);
+  if (grooves.length) project.grooves = grooves;
+  if (edit.hasAttribute ('impGrooveAmount') && Math.abs (num (edit, 'impGrooveAmount', 1) - 1) > 1e-6)
+    project.grooveAmount = Math.round (Math.max (0, Math.min (1, num (edit, 'impGrooveAmount', 1))) * 1e4) / 1e4;
   const scenes = Array.from (edit.querySelectorAll (':scope > SCENES > SCENE')).map (s => s.getAttribute ('name') ?? '');
   const used = Math.max (0, ...project.tracks.map (t => (t.slots ? Math.max (-1, ...Object.keys (t.slots).map (Number)) + 1 : 0)));
   if (scenes.length || used) {
@@ -544,6 +673,7 @@ export function toImpdaw (p: Project, opts: { source?: (source: string) => strin
   const targetAttr = p.loudnessTarget !== undefined ? ` impLoudnessTarget="${p.loudnessTarget}"` : '';
   const scaleAttr = p.scale && p.scale.scale > 0 ? ` impScaleKey="${p.scale.key}" impScale="${p.scale.scale}"` : '';
   const launchAttr = p.launchQ !== undefined && Math.abs (p.launchQ - 1) > 1e-9 ? ` launchQuantisation="${fmt (p.launchQ)}"` : '';
+  const grooveAttr = p.grooveAmount !== undefined && Math.abs (p.grooveAmount - 1) > 1e-9 ? ` impGrooveAmount="${fmt (p.grooveAmount)}"` : '';
   const numScenes = Math.max (p.scenes?.length ?? 0, ...p.tracks.map (t => (t.slots ? Math.max (-1, ...Object.keys (t.slots).map (Number)) + 1 : 0)));
 
   // Racks and their ids first: the tracks point at them, links at their macros
@@ -580,13 +710,20 @@ export function toImpdaw (p: Project, opts: { source?: (source: string) => strin
     inner.length ? [`${indent}<PLUGIN ${attrs}>`, ...inner, `${indent}</PLUGIN>`] : [`${indent}<PLUGIN ${attrs}/>`];
 
   out.push ('<?xml version="1.0" encoding="UTF-8"?>');
-  out.push (`<EDIT appVersion="Imp LITE" projectID="0/1"${targetAttr}${masterAttr}${scaleAttr}${launchAttr}>`);
+  out.push (`<EDIT appVersion="Imp LITE" projectID="0/1"${targetAttr}${masterAttr}${scaleAttr}${launchAttr}${grooveAttr}>`);
   if (p.loop)
     out.push (`  <TRANSPORT loopPoint1="${fmt (beatsToSec (p.loop.from))}" loopPoint2="${fmt (beatsToSec (p.loop.to))}" looping="${p.loop.on ? 1 : 0}"/>`);
   out.push ('  <TEMPOSEQUENCE>');
   out.push (`    <TEMPO startBeat="0.0" bpm="${fmt (p.bpm)}" curve="1.0"/>`);
   out.push ('    <TIMESIG numerator="4" denominator="4" startBeat="0.0"/>');
   out.push ('  </TEMPOSEQUENCE>');
+  if (p.grooves?.length) {
+    // The song's grooves, as the app keeps them (the clips name them in impGroove)
+    out.push ('  <IMPGROOVES>');
+    for (const g of p.grooves)
+      out.push (`    <GROOVE id="${esc (g.id)}" name="${esc (g.name)}" stepsPerBeat="${g.stepsPerBeat}" timing="${g.timing.map (x => fmt (x)).join (' ')}" accent="${g.accent.map (x => fmt (x)).join (' ')}"/>`);
+    out.push ('  </IMPGROOVES>');
+  }
 
   if (rackIds.size) {
     // Instrument racks in Tracktion's format; the app wires the chains again when it opens them (impLite)
@@ -627,7 +764,8 @@ export function toImpdaw (p: Project, opts: { source?: (source: string) => strin
     const loopAttrs = inSlot && c.type !== 'step' ? ` loopStartBeats="0.0" loopLengthBeats="${fmt (c.length)}"` : '';
     const follow = inSlot && c.follow ? followAttrs (c.follow) : '';
     const offset = c.type === 'audio' && c.offset ? fmt (c.offset) : '0.0';
-    const common = `name="${esc (c.name)}" start="${fmt (beatsToSec (inSlot ? 0 : c.start))}" length="${fmt (beatsToSec (c.length))}" offset="${offset}" id="${id++}"`;
+    const groove = c.type !== 'audio' && c.groove ? ` impGroove="${esc (c.groove)}"` : '';
+    const common = `name="${esc (c.name)}" start="${fmt (beatsToSec (inSlot ? 0 : c.start))}" length="${fmt (beatsToSec (c.length))}" offset="${offset}" id="${id++}"${groove}`;
     if (c.type === 'midi') {
       out.push (`${indent}<MIDICLIP ${common} sync="0" speed="1.0"${c.mpe ? ' mpeMode="1"' : ''}${loopAttrs}${follow}>`);
       out.push (`${indent}  <SEQUENCE ver="1" channelNumber="1">`);
@@ -676,6 +814,21 @@ export function toImpdaw (p: Project, opts: { source?: (source: string) => strin
     if (t.reverb !== undefined) attrs.push (`impReverbSend="${fmt (t.reverb)}"`);
     if (t.kind === 'audio' && t.vocal) attrs.push (`impVocalChain="${esc (t.vocal)}"`);
     out.push (`  <TRACK ${attrs.join (' ')}>`);
+    if (t.kind === 'drums' && t.pads) {
+      // The pads as the web set them: the app builds its kit and applies these when it opens the song
+      out.push ('    <IMPPADS>');
+      for (const pad of t.pads) {
+        const a = [`note="${pad.note}"`, `name="${esc (pad.name)}"`];
+        if (pad.sample) a.push (`sample="${esc (pad.sample.startsWith ('impkit:') || !opts.source ? pad.sample : opts.source (pad.sample))}"`);
+        if (pad.gain) a.push (`gain="${fmt (pad.gain)}"`);
+        if (pad.pan) a.push (`pan="${fmt (pad.pan)}"`);
+        if (pad.tune) a.push (`tune="${pad.tune}"`);
+        if (pad.choke) a.push (`choke="${pad.choke}"`);
+        if (pad.gated) a.push ('gated="1"');
+        out.push (`      <PAD ${a.join (' ')}/>`);
+      }
+      out.push ('    </IMPPADS>');
+    }
     if (t.lfos?.length) {
       out.push ('    <MODIFIERS>');
       for (const l of t.lfos)
@@ -722,9 +875,12 @@ export function toImpdaw (p: Project, opts: { source?: (source: string) => strin
 export interface PlayEvent { track: Track; time: number; pitch: number; velocity: number; length: number; expr?: NoteExpr }
 
 /** The notes of a clip between two song beats. origin: song beat of the clip's beat 0; the clip
-    ends at `end`; loop > 0 repeats its content every `loop` beats (Session View clips). */
-export function clipEvents (track: Track, c: Clip, origin: number, end: number, loop: number, from: number, to: number, out: PlayEvent[]) {
+    ends at `end`; loop > 0 repeats its content every `loop` beats (Session View clips). feel: the
+    clip's groove (clipFeel), which moves where its notes sound (picked by where they are written). */
+export function clipEvents (track: Track, c: Clip, origin: number, end: number, loop: number, from: number, to: number, out: PlayEvent[],
+                            feel?: { g: Groove; amount: number } | null) {
   if (end <= from || origin >= to) return;
+  const start = out.length;
   if (c.type === 'midi') {
     const span = loop > 0 ? loop : c.length;
     const first = loop > 0 ? Math.max (0, Math.floor ((from - origin) / loop)) : 0;
@@ -749,6 +905,13 @@ export function clipEvents (track: Track, c: Clip, origin: number, end: number, 
           out.push ({ track, time: at, pitch: row.note, velocity: stepVelocity (row, st), length: c.stepLength });
       }));
   }
+  if (feel)
+    for (let i = start; i < out.length; ++i) {
+      const e = out[i];
+      const t0 = applyGroove (feel.g, e.time, feel.amount), t1 = applyGroove (feel.g, e.time + e.length, feel.amount);
+      e.time = t0;
+      e.length = Math.max (1e-3, t1 - t0);
+    }
 }
 
 /** Every note that sounds between two beats (step clips repeat their pattern along the clip).
@@ -757,7 +920,7 @@ export function eventsBetween (p: Project, from: number, to: number, skip?: (t: 
   const events: PlayEvent[] = [];
   for (const track of p.tracks) {
     if (track.muted || skip?.(track)) continue;
-    for (const c of track.clips) clipEvents (track, c, c.start, c.start + c.length, 0, from, to, events);
+    for (const c of track.clips) clipEvents (track, c, c.start, c.start + c.length, 0, from, to, events, c.type === 'audio' ? null : clipFeel (p, c));
   }
   return events.sort ((a, b) => a.time - b.time);
 }

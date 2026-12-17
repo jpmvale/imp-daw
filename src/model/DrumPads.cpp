@@ -1,4 +1,5 @@
 #include "model/DrumPads.h"
+#include <set>
 #include "model/DrumKit.h"
 #include "model/Grooves.h"
 
@@ -374,6 +375,74 @@ void setOneShot (te::AudioTrack& t, int note, bool oneShot)
             soundTree (*s, i).setProperty (oneShotId, oneShot, s->getUndoManager());
             updateOpenEnded (t, note);
         }
+}
+
+void applyLitePads (te::AudioTrack& t, const juce::ValueTree& pads, const juce::File& songFile)
+{
+    auto s = getSampler (t);
+    if (s == nullptr || ! pads.isValid())
+        return;
+    s->flushPendingUpdates();
+
+    // Sounds the web took out of the kit
+    std::set<int> notes;
+    for (auto pad : pads)
+        notes.insert (juce::jlimit (0, 127, (int) pad.getProperty ("note", 36)));
+    for (int i = s->getNumSounds(); --i >= 0;)
+        if (notes.count (s->getMinKey (i)) == 0)
+        {
+            if (auto choke = getChoke (t, false))
+                choke->setGroup (s->getMinKey (i), 0);
+            s->removeSound (i);
+        }
+
+    for (auto pad : pads)
+    {
+        const int note = juce::jlimit (0, 127, (int) pad.getProperty ("note", 36));
+        const auto sample = pad["sample"].toString();
+        juce::File file;
+        if (sample.startsWith ("impkit:"))
+        {
+            const auto rest = sample.fromFirstOccurrenceOf ("impkit:", false, false);
+            const auto kit = rest.upToFirstOccurrenceOf ("/", false, false), name = rest.fromFirstOccurrenceOf ("/", false, false);
+            if (DrumKit::getKitIds().contains (kit))
+                for (auto& snd : DrumKit::getOrCreate (DrumKit::getDefaultDirectory(), kit))
+                    if (snd.file.getFileName() == name)
+                        file = snd.file;
+        }
+        else if (sample.isNotEmpty())
+        {
+            file = juce::File::isAbsolutePath (sample) ? juce::File (sample) : songFile.getSiblingFile (sample);
+        }
+
+        int i = findSound (*s, note);
+        if (file != juce::File())
+        {
+            // A file that isn't there stays named, so the song keeps it (the missing-files dialog finds it)
+            if (i >= 0)
+                s->setSoundMedia (i, file.getFullPathName());
+            else
+            {
+                s->addSound (file.getFullPathName(), {}, 0.0, 0.0, 0.0f);
+                i = s->getNumSounds() - 1;
+            }
+        }
+        if (i < 0)
+            continue;   // a kit note the kit has no sound for
+
+        auto v = soundTree (*s, i);
+        if (pad.hasProperty ("name"))
+            v.setProperty (te::IDs::name, pad["name"].toString(), nullptr);
+        s->setSoundGains (i, (float) pad.getProperty ("gain", 0.0), (float) pad.getProperty ("pan", 0.0));
+        s->setSoundParams (i, note - juce::jlimit (-24, 24, (int) pad.getProperty ("tune", 0)), note, note);
+        v.setProperty (oneShotId, ! (bool) pad.getProperty ("gated", false), nullptr);
+        const int group = juce::jlimit (0, ChokePlugin::maxGroups, (int) pad.getProperty ("choke", 0));
+        if (auto choke = getChoke (t, group > 0))
+            choke->setGroup (note, group);
+        updateOpenEnded (t, note);
+    }
+    s->flushPendingUpdates();
+    t.state.setProperty (padsMarkId, true, nullptr);
 }
 
 void applyDefaults (te::AudioTrack& t)

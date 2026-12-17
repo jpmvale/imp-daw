@@ -104,5 +104,11 @@ namespace imp
 
         /** Is it a sound file the sampler can play? */
         bool isAudioFile (const juce::File&);
+
+        /** The pads a song from the Imp LITE describes (an IMPPADS tree: PAD note, name, sample,
+            gain, pan, tune, choke, gated): the kit's sampler gets exactly these sounds and
+            settings. A sample is "impkit:<kit>/<file>" (a sound of the built-in kits), a path
+            relative to the song's file, or a full path. */
+        void applyLitePads (te::AudioTrack&, const juce::ValueTree& pads, const juce::File& songFile);
     }
 }

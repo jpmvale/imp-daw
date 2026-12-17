@@ -1,0 +1,478 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<EDIT appVersion="Unknown" projectID="0/397b514" creationTime="1797514105972"
+      lastSignificantChange="1a28430956e" impGrooveAmount="0.75" modifiedBy="root">
+  <TRANSPORT endToEnd="1" start="0.0" loopPoint1="0.0" loopPoint2="0.0"/>
+  <PITCHSEQUENCE>
+    <PITCH startBeat="0.0" pitch="60"/>
+  </PITCHSEQUENCE>
+  <TEMPOSEQUENCE>
+    <TEMPO startBeat="0.0" bpm="100.0" curve="1.0"/>
+    <TIMESIG numerator="4" denominator="4" startBeat="0.0"/>
+  </TEMPOSEQUENCE>
+  <VIDEO/>
+  <CLICKTRACK level="0.6000000238418579" emphasiseBars="1"/>
+  <MASTERVOLUME>
+    <PLUGIN type="volume" volume="0.740818202495575" id="1001" enabled="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+  </MASTERVOLUME>
+  <RACKS/>
+  <MASTERPLUGINS>
+    <PLUGIN type="impLimiter" id="1010" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="level" id="1011" enabled="1" remapOnTempoChange="1"/>
+    <PLUGIN type="impLoudness" id="1012" enabled="1" remapOnTempoChange="1"/>
+  </MASTERPLUGINS>
+  <INPUTDEVICES/>
+  <TRACKCOMPS/>
+  <ARRANGERTRACK name="Arranger" id="1006"/>
+  <CHORDTRACK name="Chord" id="1008"/>
+  <MARKERTRACK id="1002" name="Marker"/>
+  <TEMPOTRACK name="Global" id="1007">
+    <MODIFIERS/>
+  </TEMPOTRACK>
+  <MASTERTRACK name="Master" id="1009">
+    <MODIFIERS/>
+  </MASTERTRACK>
+  <TRACK id="1013" name="Bateria" impKind="drums" colour="ffff7a59" impPads="1"
+         impKit="808">
+    <MODIFIERS/>
+    <OUTPUTDEVICES>
+      <DEVICE name="(default audio output)"/>
+    </OUTPUTDEVICES>
+    <CLIPSLOTS>
+      <CLIPSLOT id="1014"/>
+      <CLIPSLOT id="1015"/>
+      <CLIPSLOT id="1016"/>
+      <CLIPSLOT id="1017"/>
+      <CLIPSLOT id="1018"/>
+      <CLIPSLOT id="1019"/>
+      <CLIPSLOT id="1020"/>
+      <CLIPSLOT id="1021"/>
+    </CLIPSLOTS>
+    <PLUGIN type="impChoke" id="1026" enabled="1" remapOnTempoChange="1"
+            pads="42:1 45:2 46:1 49:2"/>
+    <PLUGIN type="sampler" id="1025" enabled="1" remapOnTempoChange="1">
+      <SOUND source="/root/.config/Imp/DrumKit/808/kick.wav" name="Bumbo"
+             startTime="0.0" length="0.0" keyNote="36" minNote="36" maxNote="36"
+             gainDb="0.0" pan="0.0" impOneShot="1" openEnded="1"/>
+      <SOUND source="/root/.config/Imp/DrumKit/808/snare.wav" name="Caixa"
+             startTime="0.0" length="0.0" keyNote="36" minNote="38" maxNote="38"
+             gainDb="-3.0" pan="0.5" impOneShot="1" openEnded="1"/>
+      <SOUND source="/root/.config/Imp/DrumKit/808/clap.wav" name="Palmas"
+             startTime="0.0" length="0.0" keyNote="39" minNote="39" maxNote="39"
+             gainDb="0.0" pan="0.0" impOneShot="0" openEnded="0"/>
+      <SOUND source="/root/.config/Imp/DrumKit/808/hat_closed.wav" name="Chimbal"
+             startTime="0.0" length="0.0" keyNote="42" minNote="42" maxNote="42"
+             gainDb="0.0" pan="0.0" impOneShot="1" openEnded="0"/>
+      <SOUND source="/root/.config/Imp/DrumKit/808/hat_open.wav" name="Chimbal aberto"
+             startTime="0.0" length="0.0" keyNote="46" minNote="46" maxNote="46"
+             gainDb="0.0" pan="0.0" impOneShot="1" openEnded="0"/>
+      <SOUND source="/root/.config/Imp/DrumKit/808/tom.wav" name="Tom" startTime="0.0"
+             length="0.0" keyNote="45" minNote="45" maxNote="45" gainDb="0.0"
+             pan="0.0" impOneShot="1" openEnded="0"/>
+      <SOUND source="/root/.config/Imp/DrumKit/acustico/snare.wav" name="snare"
+             startTime="0.0" length="0.0" keyNote="37" minNote="37" maxNote="37"
+             gainDb="0.0" pan="0.0" impOneShot="1" openEnded="1"/>
+      <SOUND source="/root/.config/Imp/DrumKit/808/crash.wav" name="Prato"
+             startTime="0.0" length="0.0" keyNote="49" minNote="49" maxNote="49"
+             gainDb="0.0" pan="0.0" impOneShot="1" openEnded="0"/>
+      <SOUND source="/tmp/imp-fase6/cowbell.wav" name="cowbell" startTime="0.0"
+             length="0.0" keyNote="40" minNote="40" maxNote="40" gainDb="0.0"
+             pan="0.0" impOneShot="1" openEnded="1"/>
+    </PLUGIN>
+    <PLUGIN type="volume" id="1022" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="level" id="1023" enabled="1"/>
+    <STEPCLIP name="Padr&#227;o" start="0.0" length="9.6" offset="0.0" id="1024"
+              sequence="0" colour="ffff3300" impGroove="boombap">
+      <AUTOMATIONCURVES/>
+      <CHANNELS>
+        <CHANNEL channel="1" note="36" velocity="96" name="Bumbo" groove="imp:boombap"
+                 grooveStrength="0.75"/>
+        <CHANNEL channel="1" note="38" velocity="96" name="Caixa" groove="imp:boombap"
+                 grooveStrength="0.75"/>
+        <CHANNEL channel="1" note="39" velocity="96" name="Palmas" groove="imp:boombap"
+                 grooveStrength="0.75"/>
+        <CHANNEL channel="1" note="42" velocity="96" name="Chimbal" groove="imp:boombap"
+                 grooveStrength="0.75"/>
+        <CHANNEL channel="1" note="46" velocity="96" name="Chimbal aberto" groove="imp:boombap"
+                 grooveStrength="0.75"/>
+        <CHANNEL channel="1" note="45" velocity="96" name="Tom" groove="imp:boombap"
+                 grooveStrength="0.75"/>
+        <CHANNEL channel="1" note="37" velocity="96" name="snare" groove="imp:boombap"
+                 grooveStrength="0.75"/>
+        <CHANNEL channel="1" note="49" velocity="96" name="Prato" groove="imp:boombap"
+                 grooveStrength="0.75"/>
+        <CHANNEL channel="1" note="40" velocity="96" name="cowbell" groove="imp:boombap"
+                 grooveStrength="0.75"/>
+      </CHANNELS>
+      <PATTERNS>
+        <PATTERN numNotes="16" noteLength="0.25">
+          <CHANNEL pattern="100000001"/>
+          <CHANNEL pattern="1000000010000"/>
+          <CHANNEL/>
+          <CHANNEL pattern="101010101010101"/>
+        </PATTERN>
+      </PATTERNS>
+    </STEPCLIP>
+  </TRACK>
+  <TRACK id="1027" name="Teclado" impKind="instrument" colour="ff4fc3f7">
+    <MODIFIERS/>
+    <OUTPUTDEVICES>
+      <DEVICE name="(default audio output)"/>
+    </OUTPUTDEVICES>
+    <CLIPSLOTS>
+      <CLIPSLOT id="1028"/>
+      <CLIPSLOT id="1029"/>
+      <CLIPSLOT id="1030"/>
+      <CLIPSLOT id="1031"/>
+      <CLIPSLOT id="1032"/>
+      <CLIPSLOT id="1033"/>
+      <CLIPSLOT id="1034"/>
+      <CLIPSLOT id="1035"/>
+    </CLIPSLOTS>
+    <PLUGIN type="4osc" id="1038" enabled="1" remapOnTempoChange="1" waveShape1="3"
+            voices1="1" tune1="0.0" fineTune1="0.0" level1="0.0" detune1="0.0"
+            spread1="0.0" pan1="0.0" pulseWidth1="0.5" waveShape2="3" voices2="1"
+            tune2="0.0" fineTune2="12.0" level2="-3.0" detune2="0.0" spread2="0.0"
+            pan2="0.0" pulseWidth2="0.5" waveShape3="1" voices3="1" tune3="-12.0"
+            fineTune3="0.0" level3="-8.0" detune3="0.0" spread3="0.0" pan3="0.0"
+            pulseWidth3="0.5" waveShape4="0" voices4="1" tune4="0.0" fineTune4="0.0"
+            level4="0.0" detune4="0.0" spread4="0.0" pan4="0.0" pulseWidth4="0.5"
+            voiceMode="2" filterType="1" distortionOn="0" reverbOn="1" delayOn="0"
+            chorusOn="0" ampAttack="0.3499999940395355" ampDecay="0.300000011920929"
+            ampSustain="90.0" ampRelease="1.200000047683716" filterFreq="88.0"
+            filterResonance="15.0" filterAmount="0.0" masterLevel="-10.0"
+            impPreset="Pad suave" reverbMix="0.300000011920929" reverbSize="0.699999988079071">
+      <MODIFIERASSIGNMENTS/>
+      <MODMATRIX/>
+    </PLUGIN>
+    <PLUGIN type="volume" id="1036" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="level" id="1037" enabled="1"/>
+    <MIDICLIP name="Tocado" start="0.0" length="2.4" offset="0.0" id="1039"
+              sync="0" currentTake="0" speed="1.0" colour="ff00b0ff" impGroove="sw16-62"
+              grooveStrength="0.75">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE current="imp:sw16-62"/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="0.0" l="0.2" v="110" c="0"/>
+        <NOTE p="61" b="0.29" l="0.2" v="75" c="0"/>
+        <NOTE p="62" b="0.5" l="0.2" v="75" c="0"/>
+        <NOTE p="63" b="0.79" l="0.2" v="75" c="0"/>
+        <NOTE p="64" b="1.0" l="0.2" v="110" c="0"/>
+        <NOTE p="60" b="1.29" l="0.2" v="75" c="0"/>
+        <NOTE p="61" b="1.5" l="0.2" v="75" c="0"/>
+        <NOTE p="62" b="1.79" l="0.2" v="75" c="0"/>
+        <NOTE p="63" b="2.0" l="0.2" v="110" c="0"/>
+        <NOTE p="64" b="2.29" l="0.2" v="75" c="0"/>
+        <NOTE p="60" b="2.5" l="0.2" v="75" c="0"/>
+        <NOTE p="61" b="2.79" l="0.2" v="75" c="0"/>
+        <NOTE p="62" b="3.0" l="0.2" v="110" c="0"/>
+        <NOTE p="63" b="3.29" l="0.2" v="75" c="0"/>
+        <NOTE p="64" b="3.5" l="0.2" v="75" c="0"/>
+        <NOTE p="60" b="3.79" l="0.2" v="75" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+  </TRACK>
+  <TRACK id="1040" name="Ferramentas" impKind="instrument" colour="ff9ccc65">
+    <MODIFIERS/>
+    <OUTPUTDEVICES>
+      <DEVICE name="(default audio output)"/>
+    </OUTPUTDEVICES>
+    <CLIPSLOTS>
+      <CLIPSLOT id="1041"/>
+      <CLIPSLOT id="1042"/>
+      <CLIPSLOT id="1043"/>
+      <CLIPSLOT id="1044"/>
+      <CLIPSLOT id="1045"/>
+      <CLIPSLOT id="1046"/>
+      <CLIPSLOT id="1047"/>
+      <CLIPSLOT id="1048"/>
+    </CLIPSLOTS>
+    <PLUGIN type="4osc" id="1051" enabled="1" remapOnTempoChange="1" waveShape1="3"
+            voices1="1" tune1="0.0" fineTune1="0.0" level1="0.0" detune1="0.0"
+            spread1="0.0" pan1="0.0" pulseWidth1="0.5" waveShape2="3" voices2="1"
+            tune2="0.0" fineTune2="12.0" level2="-3.0" detune2="0.0" spread2="0.0"
+            pan2="0.0" pulseWidth2="0.5" waveShape3="1" voices3="1" tune3="-12.0"
+            fineTune3="0.0" level3="-8.0" detune3="0.0" spread3="0.0" pan3="0.0"
+            pulseWidth3="0.5" waveShape4="0" voices4="1" tune4="0.0" fineTune4="0.0"
+            level4="0.0" detune4="0.0" spread4="0.0" pan4="0.0" pulseWidth4="0.5"
+            voiceMode="2" filterType="1" distortionOn="0" reverbOn="1" delayOn="0"
+            chorusOn="0" ampAttack="0.3499999940395355" ampDecay="0.300000011920929"
+            ampSustain="90.0" ampRelease="1.200000047683716" filterFreq="88.0"
+            filterResonance="15.0" filterAmount="0.0" masterLevel="-10.0"
+            impPreset="Pad suave" reverbMix="0.300000011920929" reverbSize="0.699999988079071">
+      <MODIFIERASSIGNMENTS/>
+      <MODMATRIX/>
+    </PLUGIN>
+    <PLUGIN type="volume" id="1049" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="level" id="1050" enabled="1"/>
+    <MIDICLIP name="humanizar 7" start="0.0" length="2.4" offset="0.0" id="1052"
+              sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="0.0" l="0.4814179259585217" v="106" c="0"/>
+        <NOTE p="64" b="0.5084076159129229" l="0.5331770991596083" v="87" c="0"/>
+        <NOTE p="67" b="0.9820398417301476" l="0.5063389292530095" v="83" c="0"/>
+        <NOTE p="72" b="1.487104888054698" l="0.2470693686123316" v="110" c="0"/>
+        <NOTE p="65" b="2.233296411581493" l="0.5119479891378432" v="69" c="0"/>
+        <NOTE p="62" b="3.00252431591507" l="0.9715320314435909" v="95" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="humanizar grande" start="2.4" length="2.4" offset="0.0"
+              id="1053" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="0.0" l="0.5502107029780745" v="107" c="0"/>
+        <NOTE p="64" b="0.4853813661867752" l="0.5189384054159746" v="87" c="0"/>
+        <NOTE p="67" b="0.9891713830898516" l="0.4780528525495902" v="73" c="0"/>
+        <NOTE p="72" b="1.502269413059112" l="0.2305474893935025" v="113" c="0"/>
+        <NOTE p="65" b="2.242721744016744" l="0.5500121911522001" v="80" c="0"/>
+        <NOTE p="62" b="2.988304799969774" l="1.03132872977294" v="90" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="velocity 9" start="4.8" length="2.399999999999999" offset="0.0"
+              id="1054" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="0.0" l="0.5" v="60" c="0"/>
+        <NOTE p="64" b="0.5" l="0.5" v="95" c="0"/>
+        <NOTE p="67" b="1.0" l="0.5" v="91" c="0"/>
+        <NOTE p="72" b="1.5" l="0.25" v="118" c="0"/>
+        <NOTE p="65" b="2.25" l="0.5" v="74" c="0"/>
+        <NOTE p="62" b="3.0" l="1.0" v="93" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="variar 11" start="7.199999999999999" length="2.4" offset="0.0"
+              id="1055" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="59" b="0.0" l="0.5" v="100" c="0"/>
+        <NOTE p="65" b="0.5" l="0.5" v="90" c="0"/>
+        <NOTE p="65" b="1.0" l="0.5" v="80" c="0"/>
+        <NOTE p="72" b="1.5" l="0.25" v="110" c="0"/>
+        <NOTE p="65" b="2.25" l="0.5" v="70" c="0"/>
+        <NOTE p="62" b="3.0" l="1.0" v="95" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="variar 12" start="9.6" length="2.4" offset="0.0" id="1056"
+              sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="61" b="0.0" l="0.5" v="100" c="0"/>
+        <NOTE p="63" b="0.5" l="0.5" v="90" c="0"/>
+        <NOTE p="67" b="1.25" l="0.5" v="80" c="0"/>
+        <NOTE p="72" b="1.5" l="0.25" v="110" c="0"/>
+        <NOTE p="65" b="2.25" l="0.5" v="70" c="0"/>
+        <NOTE p="63" b="3.0" l="1.0" v="95" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="melodia 5" start="12.0" length="2.399999999999999" offset="0.0"
+              id="1057" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="72" b="0.0" l="0.475" v="108" c="0"/>
+        <NOTE p="76" b="0.5" l="0.2375" v="88" c="0"/>
+        <NOTE p="71" b="0.75" l="0.125" v="84" c="0"/>
+        <NOTE p="65" b="1.0" l="0.125" v="110" c="0"/>
+        <NOTE p="71" b="1.25" l="0.2375" v="92" c="0"/>
+        <NOTE p="69" b="1.5" l="0.25" v="82" c="0"/>
+        <NOTE p="71" b="2.0" l="0.7124999999999999" v="102" c="0"/>
+        <NOTE p="64" b="2.75" l="0.125" v="82" c="0"/>
+        <NOTE p="64" b="3.0" l="0.375" v="103" c="0"/>
+        <NOTE p="64" b="3.75" l="0.2375" v="86" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="euclid 5 16" start="14.4" length="2.400000000000002" offset="0.0"
+              id="1058" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="38" b="0.0" l="0.225" v="100" c="0"/>
+        <NOTE p="38" b="1.0" l="0.225" v="85" c="0"/>
+        <NOTE p="38" b="1.75" l="0.225" v="85" c="0"/>
+        <NOTE p="38" b="2.5" l="0.225" v="85" c="0"/>
+        <NOTE p="38" b="3.25" l="0.225" v="85" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="strum" start="16.8" length="2.399999999999999" offset="0.0"
+              id="1059" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="0.0" l="2.0" v="100" c="0"/>
+        <NOTE p="64" b="0.0625" l="1.9375" v="90" c="0"/>
+        <NOTE p="67" b="0.125" l="1.875" v="80" c="0"/>
+        <NOTE p="62" b="2.0" l="2.0" v="100" c="0"/>
+        <NOTE p="65" b="2.0625" l="1.9375" v="90" c="0"/>
+        <NOTE p="69" b="2.125" l="1.875" v="80" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="strum baixo" start="19.2" length="2.399999999999999" offset="0.0"
+              id="1060" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="0.125" l="1.875" v="100" c="0"/>
+        <NOTE p="64" b="0.0625" l="1.9375" v="90" c="0"/>
+        <NOTE p="67" b="0.0" l="2.0" v="80" c="0"/>
+        <NOTE p="62" b="2.125" l="1.875" v="100" c="0"/>
+        <NOTE p="65" b="2.0625" l="1.9375" v="90" c="0"/>
+        <NOTE p="69" b="2.0" l="2.0" v="80" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="arpejo" start="21.6" length="2.400000000000002" offset="0.0"
+              id="1061" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="0.0" l="0.25" v="100" c="0"/>
+        <NOTE p="64" b="0.25" l="0.25" v="100" c="0"/>
+        <NOTE p="67" b="0.5" l="0.25" v="100" c="0"/>
+        <NOTE p="64" b="0.75" l="0.25" v="100" c="0"/>
+        <NOTE p="60" b="1.0" l="0.25" v="100" c="0"/>
+        <NOTE p="64" b="1.25" l="0.25" v="100" c="0"/>
+        <NOTE p="67" b="1.5" l="0.25" v="100" c="0"/>
+        <NOTE p="64" b="1.75" l="0.25" v="100" c="0"/>
+        <NOTE p="62" b="2.0" l="0.25" v="100" c="0"/>
+        <NOTE p="65" b="2.25" l="0.25" v="100" c="0"/>
+        <NOTE p="69" b="2.5" l="0.25" v="100" c="0"/>
+        <NOTE p="65" b="2.75" l="0.25" v="100" c="0"/>
+        <NOTE p="62" b="3.0" l="0.25" v="100" c="0"/>
+        <NOTE p="65" b="3.25" l="0.25" v="100" c="0"/>
+        <NOTE p="69" b="3.5" l="0.25" v="100" c="0"/>
+        <NOTE p="65" b="3.75" l="0.25" v="100" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="flam" start="24.0" length="2.399999999999999" offset="0.0"
+              id="1062" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="0.0" l="0.5" v="100" c="0"/>
+        <NOTE p="64" b="0.5" l="0.5" v="90" c="0"/>
+        <NOTE p="67" b="1.0" l="0.5" v="80" c="0"/>
+        <NOTE p="72" b="1.5" l="0.25" v="110" c="0"/>
+        <NOTE p="65" b="2.25" l="0.5" v="70" c="0"/>
+        <NOTE p="62" b="3.0" l="1.0" v="95" c="0"/>
+        <NOTE p="64" b="0.4375" l="0.0625" v="54" c="0"/>
+        <NOTE p="67" b="0.9375" l="0.0625" v="48" c="0"/>
+        <NOTE p="72" b="1.4375" l="0.0625" v="66" c="0"/>
+        <NOTE p="65" b="2.1875" l="0.0625" v="42" c="0"/>
+        <NOTE p="62" b="2.9375" l="0.0625" v="57" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="picotar 3" start="26.4" length="2.399999999999999" offset="0.0"
+              id="1063" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="0.0" l="0.1666666666666667" v="100" c="0"/>
+        <NOTE p="64" b="0.5" l="0.1666666666666667" v="90" c="0"/>
+        <NOTE p="67" b="1.0" l="0.1666666666666667" v="80" c="0"/>
+        <NOTE p="72" b="1.5" l="0.08333333333333333" v="110" c="0"/>
+        <NOTE p="65" b="2.25" l="0.1666666666666667" v="70" c="0"/>
+        <NOTE p="62" b="3.0" l="0.3333333333333333" v="95" c="0"/>
+        <NOTE p="60" b="0.1666666666666667" l="0.1666666666666667" v="100"
+              c="0"/>
+        <NOTE p="60" b="0.3333333333333333" l="0.1666666666666667" v="100"
+              c="0"/>
+        <NOTE p="64" b="0.6666666666666666" l="0.1666666666666667" v="90" c="0"/>
+        <NOTE p="64" b="0.8333333333333333" l="0.1666666666666667" v="90" c="0"/>
+        <NOTE p="67" b="1.166666666666667" l="0.1666666666666667" v="80" c="0"/>
+        <NOTE p="67" b="1.333333333333333" l="0.1666666666666667" v="80" c="0"/>
+        <NOTE p="72" b="1.583333333333333" l="0.08333333333333333" v="110"
+              c="0"/>
+        <NOTE p="72" b="1.666666666666667" l="0.08333333333333333" v="110"
+              c="0"/>
+        <NOTE p="65" b="2.416666666666667" l="0.1666666666666667" v="70" c="0"/>
+        <NOTE p="65" b="2.583333333333333" l="0.1666666666666667" v="70" c="0"/>
+        <NOTE p="62" b="3.333333333333333" l="0.3333333333333333" v="95" c="0"/>
+        <NOTE p="62" b="3.666666666666667" l="0.3333333333333333" v="95" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="reverso" start="28.8" length="2.400000000000002" offset="0.0"
+              id="1064" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="3.5" l="0.5" v="100" c="0"/>
+        <NOTE p="64" b="3.0" l="0.5" v="90" c="0"/>
+        <NOTE p="67" b="2.5" l="0.5" v="80" c="0"/>
+        <NOTE p="72" b="2.25" l="0.25" v="110" c="0"/>
+        <NOTE p="65" b="1.25" l="0.5" v="70" c="0"/>
+        <NOTE p="62" b="0.0" l="1.0" v="95" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="espelho" start="31.2" length="2.400000000000002" offset="0.0"
+              id="1065" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="72" b="0.0" l="0.5" v="100" c="0"/>
+        <NOTE p="67" b="0.5" l="0.5" v="90" c="0"/>
+        <NOTE p="65" b="1.0" l="0.5" v="80" c="0"/>
+        <NOTE p="60" b="1.5" l="0.25" v="110" c="0"/>
+        <NOTE p="67" b="2.25" l="0.5" v="70" c="0"/>
+        <NOTE p="69" b="3.0" l="1.0" v="95" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+    <MIDICLIP name="legato" start="33.6" length="2.399999999999999" offset="0.0"
+              id="1066" sync="0" currentTake="0" speed="1.0" colour="ff88ff00">
+      <AUTOMATIONCURVES/>
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="60" b="0.0" l="0.5" v="100" c="0"/>
+        <NOTE p="64" b="0.5" l="0.5" v="90" c="0"/>
+        <NOTE p="67" b="1.0" l="0.5" v="80" c="0"/>
+        <NOTE p="72" b="1.5" l="0.75" v="110" c="0"/>
+        <NOTE p="65" b="2.25" l="0.75" v="70" c="0"/>
+        <NOTE p="62" b="3.0" l="1.0" v="95" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+  </TRACK>
+  <SCENES>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+    <SCENE/>
+  </SCENES>
+  <IMPGROOVES>
+    <GROOVE id="cf4d83b" name="Groove de Tocado" stepsPerBeat="4" timing="0.0000 0.1600 0.0000 0.1600 0.0000 0.1600 0.0000 0.1600 0.0000 0.1600 0.0000 0.1600 0.0000 0.1600 0.0000 0.1600"
+            accent="1.3134 0.8955 0.8955 0.8955 1.3134 0.8955 0.8955 0.8955 1.3134 0.8955 0.8955 0.8955 1.3134 0.8955 0.8955 0.8955"/>
+  </IMPGROOVES>
+</EDIT>

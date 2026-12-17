@@ -91,6 +91,9 @@
 - **Clipes de áudio**: arraste arquivos de som (WAV, MP3, AIFF, FLAC, OGG...) para o arranjo ou use "Importar" na faixa. O clipe mostra a onda, as bordas cortam o começo e o fim, e o painel tem volume do clipe, "Normalizar" e "Tamanho do som". Os clipes de áudio de projetos do app agora tocam na LITE.
 - **Salvar com os sons**: com áudio gravado ou importado, Salvar baixa um **.zip** com o projeto e a pasta "<nome> - áudio". O app abre o .zip direto (Arquivo > Abrir): ele vira uma pasta ao lado, com tudo no lugar. A LITE abre o .zip do mesmo jeito, ou o .impdaw escolhido junto com os arquivos de som.
 - Na **colaboração ao vivo**, quem grava ou importa um som manda o arquivo para quem está na sala.
+- **Pads da bateria na LITE**: cada linha do step sequencer tem um menu ("..." ou botão direito) para ouvir, trocar o som (arquivo seu ou som de qualquer kit), volume, pan, afinação, grupo de choke e "Tocar o som inteiro". "+ Linha com som" (ou soltar um arquivo no editor) cria uma linha nova, e "Humanizar" mexe nas forças das batidas. Tudo vai e volta com o app sem perdas.
+- **Groove pool na LITE**: o botão Groove do step sequencer e do piano roll tem os mesmos swings e grooves do app, "Tirar o groove deste clipe", força do groove da música e "Aplicar nas notas". Os grooves que você tira de um clipe vão junto no arquivo.
+- **Ferramentas de MIDI na LITE**: o piano roll ganhou o menu Ferramentas do app (humanizar, velocity aleatória, strum, flam, picotar, arpejar, reverso, espelho, legato, ritmos euclidianos, gerar melodia e variar). As contas são as mesmas do app: com a mesma semente, os dois dão as mesmas notas.
 
 ## v0.2.0
 

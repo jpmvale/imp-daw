@@ -7736,6 +7736,8 @@ namespace
         tmp.deleteRecursively();
     }
 
+    void testLiteFase1 (te::Engine&, const juce::File& tmp);
+
     void testLiteRoadmap (te::Engine& engine)
     {
         auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-lite-roadmap-tests");
@@ -7836,7 +7838,73 @@ namespace
                 check (before.rms < 0.002f, "e so entra no lugar dela, em 1 s (antes rms " + juce::String (before.rms, 4) + ")");
             }
         }
+        testLiteFase1 (engine, tmp);
         tmp.deleteRecursively();
+    }
+
+    /** The LITE's pads, grooves and song groove (web/test/fixtures/lite-fase6.impdaw): the app plays them the same way. */
+    void testLiteFase1 (te::Engine& engine, const juce::File& tmp)
+    {
+        namespace DP = imp::DrumPads;
+        namespace G = imp::Grooves;
+        auto f = tmp.getChildFile ("lite-fase6.impdaw");
+        check (juce::File (IMP_SOURCE_DIR).getChildFile ("web/test/fixtures/lite-fase6.impdaw").copyFileTo (f), "arquivo da fase 1 da web");
+        // The pad's own sound, where the LITE's .zip puts it
+        auto cowbell = tmp.getChildFile (juce::String::fromUTF8 ("lite-fase6 - áudio")).getChildFile ("cowbell (k3f9).wav");
+        cowbell.getParentDirectory().createDirectory();
+        writeWav (cowbell, 0.3, [] (double t) { return (float) (0.4 * std::sin (juce::MathConstants<double>::twoPi * 800.0 * t) * std::exp (-t * 12.0)); });
+
+        imp::Project p (engine);
+        check (p.load (f).wasOk(), "abre pads e grooves da web");
+        auto tracks = p.getTracks();
+        check (tracks.size() == 2, "2 faixas");
+        if (tracks.size() != 2) return;
+        auto drums = tracks[0], keys = tracks[1];
+        check (! drums->state.getChildWithName ("IMPPADS").isValid() && (bool) drums->state.getProperty ("impPads"), "pads aplicados (IMPPADS sai do arquivo)");
+        auto sampler = DP::getSampler (*drums);
+        check (sampler != nullptr && sampler->getNumSounds() == 8, "8 sons no sampler (" + juce::String (sampler != nullptr ? sampler->getNumSounds() : 0) + ")");
+        const auto snare = DP::getPad (*drums, 38);
+        check (std::abs (snare.gainDb + 6.0f) < 0.01f && std::abs (snare.pan + 1.0f) < 0.01f && snare.tuneSemitones == -12, "caixa: -6 dB, toda à esquerda, uma oitava abaixo");
+        check (! DP::getPad (*drums, 39).oneShot, "palmas param no fim do passo");
+        check (DP::getPad (*drums, 45).chokeGroup == 3 && DP::getPad (*drums, 42).chokeGroup == 1 && DP::getPad (*drums, 46).chokeGroup == 1, "grupos de choke");
+        const auto crash = DP::getPad (*drums, 49);
+        check (crash.file.getFileName() == "crash.wav" && crash.file.getParentDirectory().getFileName() == "808" && crash.name == juce::String::fromUTF8 ("Prato (808)"),
+               "prato do kit 808 num kit acústico: " + crash.file.getFullPathName());
+        check (DP::getPad (*drums, 36).file.getParentDirectory().getFileName() == "acustico", "o resto é do kit acústico");
+        const auto own = DP::getPad (*drums, 37);
+        check (own.file == cowbell && own.name == "cowbell" && own.oneShot, "som do usuário no lugar do aro: " + own.file.getFullPathName());
+
+        te::StepClip* beat = nullptr;
+        for (auto c : drums->getClips()) if (auto sc = dynamic_cast<te::StepClip*> (c)) beat = sc;
+        check (beat != nullptr && G::getClipGroove (*beat) == "sw16-66" && beat->getChannels()[0]->grooveTemplate.get() == G::templateName ("sw16-66")
+               && std::abs (beat->getChannels()[0]->grooveStrength.get() - 0.5f) < 1e-4f, "padrão com swing 66%, intensidade 50%");
+        check (std::abs (G::getAmount (p.getEdit()) - 0.5f) < 1e-4f, "intensidade dos grooves da música");
+        const auto webGroove = G::find (p.getEdit(), "cweb001");
+        check (webGroove.has_value() && webGroove->timing.size() == 16 && std::abs (webGroove->timing[1] - 0.24f) < 1e-4f, "groove tirado na web está na música");
+        auto mc = dynamic_cast<te::MidiClip*> (keys->getClips().getFirst());
+        check (mc != nullptr && mc->getGrooveTemplate() == G::templateName ("cweb001") && std::abs (mc->getGrooveStrength() - 0.5f) < 1e-4f,
+               "clipe MIDI toca com o groove da web");
+        check (! p.getEdit().getUndoManager().canUndo(), "abrir não deixa nada para desfazer");
+
+        // Played: the snare (left only, an octave down) lands where the swing puts it, the closed
+        // hi-hat cuts the open one
+        keys->setMute (true);
+        juce::AudioBuffer<float> b;
+        p.getEdit().getTransport().stop (false, true);
+        double sr = 44100.0;
+        imp::Export::renderToBuffer (p, false, false, b, sr);
+        auto rms = [&] (int ch, double from, double to)
+        {
+            const int s0 = (int) (from * sr), s1 = std::min (b.getNumSamples(), (int) (to * sr));
+            return s1 > s0 && ch < b.getNumChannels() ? b.getRMSLevel (ch, s0, s1 - s0) : 0.0f;
+        };
+        double onset = -1.0;
+        for (int i = (int) (1.0 * sr); i < b.getNumSamples() && onset < 0.0; ++i)
+            if (std::abs (b.getSample (0, i)) > 0.01f) onset = i / sr;
+        // beat 2.25 with 0.32 x 50% of a sixteenth late: 2.29 beats = 1.145 s
+        check (std::abs (onset - 1.145) < 0.004, "caixa com swing a 50% em 1,145 s (" + juce::String (onset, 4) + ")");
+        check (rms (0, 1.15, 1.4) > 0.01f && rms (1, 1.15, 1.4) < 0.001f, "caixa só na esquerda (" + juce::String (rms (0, 1.15, 1.4), 4) + " / " + juce::String (rms (1, 1.15, 1.4), 5) + ")");
+        check (rms (0, 0.1, 0.45) > 0.01f && rms (0, 0.75, 0.98) < 0.003f, "chimbal fechado corta o aberto (" + juce::String (rms (0, 0.75, 0.98), 5) + ")");
     }
 
     void testRacks (te::Engine& engine)
@@ -8647,6 +8715,99 @@ namespace
     }
 
     /** A project with every feature of the 2026-12-07 roadmap, for the web LITE's tests. */
+    /** Notes the web's MIDI tools test runs through the same tools (web/test/fase6.test.ts). */
+    void addFixtureNotes (te::MidiClip& c, bool chords)
+    {
+        struct N { int p; double s, l; int v; };
+        const std::vector<N> melody { { 60, 0.0, 0.5, 100 }, { 64, 0.5, 0.5, 90 }, { 67, 1.0, 0.5, 80 }, { 72, 1.5, 0.25, 110 }, { 65, 2.25, 0.5, 70 }, { 62, 3.0, 1.0, 95 } };
+        const std::vector<N> triads { { 60, 0.0, 2.0, 100 }, { 64, 0.0, 2.0, 90 }, { 67, 0.0, 2.0, 80 }, { 62, 2.0, 2.0, 100 }, { 65, 2.0, 2.0, 90 }, { 69, 2.0, 2.0, 80 } };
+        for (auto& n : chords ? triads : melody)
+            c.getSequence().addNote (n.p, te::BeatPosition::fromBeats (n.s), te::BeatDuration::fromBeats (n.l), n.v, 0, nullptr);
+    }
+
+    /** web/test/fixtures/desktop-fase6.impdaw: drum pads, the groove pool and the MIDI tools'
+        results with known seeds, for the Imp LITE to read and to match. */
+    void writeFase6Fixture (te::Engine& engine, const juce::File& dest)
+    {
+        namespace DP = imp::DrumPads;
+        namespace G = imp::Grooves;
+        namespace MT = imp::MidiTools;
+        imp::Project p (engine);
+        p.createNew (false);
+        p.setBpm (100.0);
+
+        // Drums: 808 kit, pads with volume, pan, tuning, choke groups, a gated pad, a sound from
+        // another kit and a row with a sound of the user's
+        auto drums = p.addDrumTrack ("Bateria");
+        p.setDrumKit (*drums, "808");
+        DP::setGain (*drums, 38, -3.0f, 0.5f);
+        DP::setTune (*drums, 38, 2);
+        DP::setChokeGroup (*drums, 45, 2);
+        DP::setChokeGroup (*drums, 49, 2);
+        DP::setOneShot (*drums, 39, false);
+        auto acoustic = imp::DrumKit::getOrCreate (imp::DrumKit::getDefaultDirectory(), "acustico");
+        DP::setSample (*drums, 37, acoustic[1].file);   // the acoustic snare on the rim's pad
+        auto own = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("imp-fase6").getChildFile ("cowbell.wav");
+        own.getParentDirectory().createDirectory();
+        writeWav (own, 0.3, [] (double t) { return (float) (0.4 * std::sin (juce::MathConstants<double>::twoPi * 800.0 * t) * std::exp (-t * 12.0)); });
+        DP::addPad (*drums, own);
+        te::StepClip* beat = nullptr;
+        for (auto c : drums->getClips()) if (auto sc = dynamic_cast<te::StepClip*> (c)) beat = sc;
+        if (beat != nullptr)
+        {
+            auto pattern = beat->getPattern (0);
+            for (int s : { 0, 8 }) pattern.setNote (0, s, true);
+            for (int s : { 4, 12 }) pattern.setNote (1, s, true);
+            for (int s = 0; s < 16; s += 2) pattern.setNote (3, s, true);
+            G::setClipGroove (*beat, "boombap");
+        }
+
+        // Grooves: a clip with swing, one extracted into the song, the song's amount
+        auto keys = p.addInstrumentTrack ("Teclado");
+        auto played = p.addMidiClip (*keys, te::BeatPosition(), te::BeatDuration::fromBeats (4.0));
+        for (int i = 0; i < 16; ++i)
+            played->getSequence().addNote (60 + i % 5, te::BeatPosition::fromBeats (i * 0.25 + (i % 2 == 1 ? 0.04 : 0.0)), te::BeatDuration::fromBeats (0.2),
+                                           i % 4 == 0 ? 110 : 75, 0, nullptr);
+        played->setName ("Tocado");
+        G::addToSong (p.getEdit(), G::extract (*played, "Groove de Tocado"));
+        G::setClipGroove (*played, "sw16-62");
+        G::setAmount (p.getEdit(), 0.75f);
+
+        // The MIDI tools, each on its own clip, with known seeds
+        auto tools = p.addInstrumentTrack ("Ferramentas");
+        double at = 0.0;
+        auto clip = [&] (const juce::String& name, bool chords) -> te::MidiClip&
+        {
+            auto c = p.addMidiClip (*tools, te::BeatPosition::fromBeats (at), te::BeatDuration::fromBeats (4.0));
+            at += 4.0;
+            c->setName (name);
+            if (chords) addFixtureNotes (*c, true);
+            else if (! name.startsWith ("melodia") && ! name.startsWith ("euclid")) addFixtureNotes (*c, false);
+            return *c;
+        };
+        MT::humanise (clip ("humanizar 7", false), {}, { 0.025, 12, 0.1, 7 }, nullptr);
+        MT::humanise (clip ("humanizar grande", false), {}, { 0.045, 20, 0.18, (juce::int64) -6917529027641081853LL }, nullptr);
+        MT::randomiseVelocity (clip ("velocity 9", false), {}, 60, 120, 9, nullptr);
+        MT::vary (clip ("variar 11", false), {}, { 9, 2 }, 0.6, 0.25, 11, nullptr);
+        MT::vary (clip ("variar 12", false), {}, { 0, 0 }, 1.0, 0.25, 12, nullptr);
+        MT::MelodyOptions mo;
+        mo.scale = { 9, 2 };
+        mo.lengthBeats = 4.0;
+        mo.seed = 5;
+        MT::generateMelody (clip ("melodia 5", false), mo, nullptr);
+        MT::generateEuclid (clip ("euclid 5 16", false), 38, 5, 16, 0, 0.25, 4.0, 100, nullptr);
+        MT::strum (clip ("strum", true), {}, 0.0625, false, nullptr);
+        MT::strum (clip ("strum baixo", true), {}, 0.0625, true, nullptr);
+        MT::arpeggiate (clip ("arpejo", true), {}, 0.25, MT::ArpOrder::upDown, nullptr);
+        MT::flam (clip ("flam", false), {}, 0.0625, nullptr);
+        MT::chop (clip ("picotar 3", false), {}, 3, nullptr);
+        MT::reverse (clip ("reverso", false), {}, nullptr);
+        MT::mirror (clip ("espelho", false), {}, { 9, 2 }, nullptr);
+        MT::legato (clip ("legato", false), {}, nullptr);
+
+        std::cout << "fase 6 fixture: " << (p.saveAs (dest).wasOk() ? "ok" : "falhou") << std::endl;
+    }
+
     void writeRoadmapFixture (te::Engine& engine, const juce::File& dest)
     {
         namespace R = imp::Racks;
@@ -8810,6 +8971,8 @@ int main (int argc, char** argv)
 
         if (auto f = juce::SystemStats::getEnvironmentVariable ("IMP_WRITE_ROADMAP_FIXTURE", {}); f.isNotEmpty())
             writeRoadmapFixture (engine, juce::File (f));
+        else if (auto f6 = juce::SystemStats::getEnvironmentVariable ("IMP_WRITE_FASE6_FIXTURE", {}); f6.isNotEmpty())
+            writeFase6Fixture (engine, juce::File (f6));
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEMPLATE_LEVELS", {}).isNotEmpty())
             printTemplateLevels (engine);
         else if (juce::SystemStats::getEnvironmentVariable ("IMP_TEST_ONLY", {}) == "stems")

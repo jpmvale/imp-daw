@@ -152,8 +152,19 @@ export function drawAudioClip (g: CanvasRenderingContext2D, p: Project, c: Audio
 }
 
 /** Brings sound files into the song: on `track` (or a new audio track per file) from `atBeat`, one after the other. */
+/** Keeps a sound file in this browser under a name of its own ("kick (k3f9).wav"). Returns the
+    stored name and the name to show, or null when the browser can't read it. */
+export async function storeSoundFile (f: File): Promise<{ name: string; stem: string } | null> {
+  const dot = f.name.lastIndexOf ('.');
+  const stem = dot > 0 ? f.name.slice (0, dot) : f.name, ext = dot > 0 ? f.name.slice (dot) : '.wav';
+  const name = await putFile (await uniqueName (`${stem} (${tag()})`, ext), new Uint8Array (await f.arrayBuffer())).catch (() => null);
+  return name ? { name, stem } : null;
+}
+
+export const isSoundFile = (f: File) => audioExtensions.test (f.name) || f.type.startsWith ('audio/');
+
 export async function importAudioFiles (app: App, files: File[], track: Track | null, atBeat: number) {
-  const sounds = files.filter (f => audioExtensions.test (f.name) || f.type.startsWith ('audio/'));
+  const sounds = files.filter (isSoundFile);
   if (!sounds.length) return;
   app.status ('Trazendo o áudio...');
   const p = app.project();
@@ -161,10 +172,9 @@ export async function importAudioFiles (app: App, files: File[], track: Track | 
   let at = atBeat;
   const failed: string[] = [];
   for (const f of sounds) {
-    const dot = f.name.lastIndexOf ('.');
-    const stem = dot > 0 ? f.name.slice (0, dot) : f.name, ext = dot > 0 ? f.name.slice (dot) : '.wav';
-    const name = await putFile (await uniqueName (`${stem} (${tag()})`, ext), new Uint8Array (await f.arrayBuffer())).catch (() => null);
-    if (!name) { failed.push (f.name); continue; }
+    const stored = await storeSoundFile (f);
+    if (!stored) { failed.push (f.name); continue; }
+    const { name, stem } = stored;
     const seconds = audioSeconds (name);
     const clip: AudioClip = { type: 'audio', id: newId(), name: stem, start: round (at), length: Math.max (0.25, secondsToBeats (p, seconds)), source: name };
     added.push ({ track: track as Track, clip });

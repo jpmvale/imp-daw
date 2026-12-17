@@ -205,6 +205,7 @@ void Project::setEdit (std::unique_ptr<te::Edit> newEdit)
     recoveryID = juce::Uuid().toString();
     edit = std::move (newEdit);
     prepareEdit();
+    edit->getUndoManager().clearUndoHistory();   // what preparing did (grooves, the web's pads) is not the user's to undo
     edit->getTransport().addListener (recordingListener.get());
     freezeGuard = std::make_unique<FreezeGuard> (*this, edit->state);
     undoHistory = std::make_unique<UndoHistory> (*edit);
@@ -866,6 +867,14 @@ void Project::completeTracks()
         // Kits from before pads had modes: one-shot sounds, hi-hats in a choke group
         if (kind == TrackKind::drums)
             DrumPads::applyDefaults (*t);
+
+        // Pads set on the web (sounds, volume, pan, tuning, choke groups, gated)
+        if (auto lite = t->state.getChildWithName ("IMPPADS"); lite.isValid())
+        {
+            if (kind == TrackKind::drums)
+                DrumPads::applyLitePads (*t, lite, file);
+            t->state.removeChild (lite, nullptr);
+        }
 
         if (t->pluginList.findFirstPluginOfType<te::VolumeAndPanPlugin>() == nullptr)
             if (auto v = edit->getPluginCache().createNewPlugin (te::VolumeAndPanPlugin::xmlTypeName, {}))

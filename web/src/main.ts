@@ -1,5 +1,5 @@
 import './style.css';
-import { AudioClip, Clip, MidiClip, Project, StepClip, Track, createDemo, dbToGain, defaultMaster, gainToDb, newMidiClip, newStepClip, newTrack, parseImpdaw, songLength, toImpdaw } from './project';
+import { AudioClip, Clip, MidiClip, Project, StepClip, Track, createDemo, dbToGain, defaultMaster, gainToDb, newMidiClip, newStepClip, newTrack, parseImpdaw, songLength, soundFiles, toImpdaw } from './project';
 import type { Note, ExprKind } from './project';
 import { Player, encodeWav, masterize, prepareSounds, renderForExport, soundsReady } from './engine';
 import { kits } from './catalog';
@@ -18,6 +18,10 @@ import { initMidi, releaseMidi, projectReplaced } from './midi';
 import { chooseAudioFiles, drawAudioClip, drawLiveTake, importAudioFiles, renderAudioClipPanel, tickAudio } from './ui-audio';
 import { audioExtensions, audioSeconds, baseName, getBytes, hasAudio, importFile, isMissing, putFile } from './audio';
 import { readZip, writeZip } from './zip';
+import { menuButton } from './ui-menu';
+import { addPadButton, dropNewPad, humanisePattern, padLabel } from './ui-pads';
+import { grooveLabel, grooveMenu, toolsMenu } from './ui-tools';
+import { changeKit } from './drumpads';
 
 const $ = <T extends HTMLElement = HTMLElement> (id: string) => document.getElementById (id) as T;
 const storageKey = 'imp-lite-project';
@@ -182,14 +186,12 @@ async function openFiles (files: File[]) {
       const got = await importFile (baseName (snd.name), snd.data);
       if (got) stored.set (baseName (snd.name), got);
     }
-    for (const t of p.tracks)
-      for (const c of t.clips)
-        if (c.type === 'audio') { const got = stored.get (baseName (c.source)); if (got && got !== baseName (c.source)) c.source = got; }
+    for (const f of soundFiles (p)) { const got = stored.get (baseName (f.source)); if (got && got !== baseName (f.source)) f.set (got); }
     remember();
     setProject (p, false);
     await prepareSounds (p);
-    const lost = p.tracks.flatMap (t => t.clips).filter (c => c.type === 'audio' && isMissing (c.source)).length;
-    if (lost) alert (`${lost} clipe${lost > 1 ? 's' : ''} de áudio sem o arquivo de som. Abra o .zip do projeto (Salvar no LITE baixa o projeto com os sons) ou escolha o .impdaw junto com os arquivos de áudio.`);
+    const lost = new Set (soundFiles (p).filter (f => isMissing (f.source)).map (f => baseName (f.source))).size;
+    if (lost) alert (`${lost} som${lost > 1 ? 's' : ''} sem o arquivo (clipes de áudio ou pads da bateria). Abra o .zip do projeto (Salvar no LITE baixa o projeto com os sons) ou escolha o .impdaw junto com os arquivos de áudio.`);
     drawLanes();
   } catch (err) {
     alert ((err as Error).message);
@@ -202,7 +204,7 @@ const safeName = (s: string) => s.replace (/[\\/:*?"<>|]/g, '-').trim() || 'proj
     ("<nome> - áudio"), as the app's "Salvar com todos os sons" leaves them. */
 async function saveProject() {
   const name = safeName (project.name || 'projeto');
-  const sources = [...new Set (project.tracks.flatMap (t => t.clips).filter ((c): c is AudioClip => c.type === 'audio').map (c => c.source))];
+  const sources = [...new Set (soundFiles (project).map (f => f.source))];
   const files: { source: string; data: Uint8Array }[] = [];
   for (const src of sources) { const data = await getBytes (src); if (data) files.push ({ source: src, data }); }
   if (!files.length) {
@@ -215,7 +217,7 @@ async function saveProject() {
   const zip = writeZip ([{ name: `${name}.impdaw`, data: new TextEncoder().encode (xml) },
                          ...files.map (f => ({ name: `${folder}/${baseName (f.source)}`, data: f.data }))]);
   download (new Blob ([zip as Uint8Array<ArrayBuffer>], { type: 'application/zip' }), `${name}.zip`);
-  setStatus (`Projeto e ${files.length} som${files.length > 1 ? 's' : ''} no ${name}.zip: descompacte e abra o .impdaw no app`);
+  setStatus (`Projeto e ${files.length} som${files.length > 1 ? 's' : ''} no ${name}.zip: o app abre o .zip direto`);
 }
 $ ('save').onclick = () => void saveProject();
 $ ('export').onclick = () => showExport();
@@ -296,7 +298,7 @@ function kitSelect (t: Track): HTMLSelectElement {
   sel.title = 'Kit de bateria';
   for (const k of kits) sel.add (new Option (`Kit ${k.name}`, k.id, false, k.id === (t.kit ?? 'eletronico')));
   sel.onclick = (e) => e.stopPropagation();
-  sel.onchange = () => { remember(); t.kit = sel.value; changed (false); void loadSounds().then (() => player.preview (t, 36)); };
+  sel.onchange = () => { remember(); changeKit (t, sel.value); changed (false); void loadSounds().then (() => player.preview (t, 36)); };
   return sel;
 }
 
@@ -652,6 +654,7 @@ player.session.onChange = () => drawLanes();
 function renderEditor() {
   lastEditorSignature = editorSignature();
   const title = $ ('editorTitle'), body = $ ('editorBody');
+  body.ondragover = body.ondrop = null;
   const c = selectedClip;
   if (!c) {
     title.innerHTML = '';
@@ -712,14 +715,14 @@ function renderSteps (c: StepClip, t: Track, title: HTMLElement, body: HTMLEleme
   const clear = document.createElement ('button');
   clear.textContent = 'Limpar';
   clear.onclick = () => { remember(); c.rows.forEach (r => { r.steps.fill (false); delete r.vel; }); changed(); };
-  const groove = document.createElement ('select');
-  groove.title = 'Trocar o padrão por um groove pronto';
-  groove.add (new Option ('Groove pronto...', ''));
-  grooves.forEach ((g, i) => groove.add (new Option (`${g.name} (${g.bpm} BPM)`, String (i))));
-  groove.onchange = () => {
-    if (groove.value === '') return;
+  const beats = document.createElement ('select');
+  beats.title = 'Trocar o padrão por uma batida pronta';
+  beats.add (new Option ('Batida pronta...', ''));
+  grooves.forEach ((g, i) => beats.add (new Option (`${g.name} (${g.bpm} BPM)`, String (i))));
+  beats.onchange = () => {
+    if (beats.value === '') return;
     remember();
-    const steps = grooveSteps (Number (groove.value));
+    const steps = grooveSteps (Number (beats.value));
     c.numSteps = 16;
     c.stepLength = 0.25;
     c.rows.forEach ((r, i) => {
@@ -729,9 +732,14 @@ function renderSteps (c: StepClip, t: Track, title: HTMLElement, body: HTMLEleme
     });
     changed();
   };
+  const feel = menuButton (grooveLabel (app, c), 'Groove: o jeito de tocar (swing, boom bap...), sem mexer nos passos', () => grooveMenu (app, c));
+  const human = document.createElement ('button');
+  human.textContent = 'Humanizar';
+  human.title = 'Muda um pouco a força de cada passo, para soar tocado';
+  human.onclick = () => humanisePattern (app, c);
   const hint = document.createElement ('span');
-  hint.className = 'dim'; hint.textContent = 'Clique ou arraste para pintar, botão direito deixa a batida fraca ou forte, clique no nome para ouvir.';
-  title.append (steps, groove, clear, hint);
+  hint.className = 'dim'; hint.textContent = 'Clique ou arraste para pintar, botão direito deixa a batida fraca ou forte, clique no nome para ouvir, ... para o som do pad.';
+  title.append (steps, beats, feel, human, clear, addPadButton (app, t), hint);
 
   body.innerHTML = '';
   const grid = document.createElement ('div');
@@ -739,10 +747,7 @@ function renderSteps (c: StepClip, t: Track, title: HTMLElement, body: HTMLEleme
   grid.style.gridTemplateColumns = `110px repeat(${c.numSteps}, minmax(14px, 1fr))`;
   stepCells = [];
   c.rows.forEach (row => {
-    const label = document.createElement ('div');
-    label.className = 'label'; label.textContent = row.name;
-    label.onclick = () => void player.preview (t, row.note, 96);
-    grid.appendChild (label);
+    grid.appendChild (padLabel (app, t, c, row));
     row.steps.forEach ((on, s) => {
       const b = document.createElement ('button');
       const soft = () => (row.vel?.[s] ?? 127) < 90;
@@ -774,6 +779,9 @@ function renderSteps (c: StepClip, t: Track, title: HTMLElement, body: HTMLEleme
     });
   });
   body.appendChild (grid);
+  // A sound file dropped on the pattern (not on a row's name): a new row with it
+  body.ondragover = (e) => { if (e.dataTransfer?.types.includes ('Files')) e.preventDefault(); };
+  body.ondrop = (e) => { e.preventDefault(); dropNewPad (app, t, [...(e.dataTransfer?.files ?? [])]); };
 }
 
 let pianoCanvas: HTMLCanvasElement | null = null;
@@ -927,7 +935,10 @@ function renderPiano (c: MidiClip, t: Track, title: HTMLElement, body: HTMLEleme
   const mpeBox = mpe.querySelector ('input')!;
   mpeBox.checked = !!c.mpe;
   mpeBox.onchange = () => { remember(); if (mpeBox.checked) c.mpe = true; else delete c.mpe; changed(); };
-  title.append (grid, quant, chords, key, scale, detectBtn, conform, ghosts, mpe);
+  const feel = menuButton (grooveLabel (app, c), 'Groove: o jeito de tocar (swing, boom bap...), sem mexer nas notas', () => grooveMenu (app, c));
+  const tools = menuButton ('Ferramentas', 'Humanizar, transformar e gerar ideias (em todas as notas do clipe)',
+                            () => toolsMenu (app, c, pianoGrid, pianoSel, notes => { pianoSel = notes[0] ?? null; }));
+  title.append (grid, quant, chords, feel, tools, key, scale, detectBtn, conform, ghosts, mpe);
 
   body.innerHTML = '';
   const canvas = document.createElement ('canvas');
@@ -1436,7 +1447,7 @@ function confirmReplaceRoom() {
 
 /** The room's sound files: the recordings and imported sounds its audio clips play. */
 const roomFiles = {
-  needed: (p: Project) => p.tracks.flatMap (t => t.clips).filter ((c): c is AudioClip => c.type === 'audio').map (c => baseName (c.source)),
+  needed: (p: Project) => soundFiles (p).map (f => baseName (f.source)),
   has: (name: string) => hasAudio (name),
   get: (name: string) => getBytes (name),
   put: async (name: string, data: Uint8Array) => { await putFile (name, data); },
@@ -1528,7 +1539,8 @@ function editorSignature() {
   if (!c) return '';
   const t = trackOf (c);
   // Notes are drawn on the canvas: re-rendering the piano roll would move its scroll
-  return JSON.stringify ([t?.name, t?.colour, c.type === 'midi' ? { ...c, notes: undefined } : c]);
+  return JSON.stringify ([t?.name, t?.colour, c.type === 'midi' ? { ...c, notes: undefined } : c, c.type === 'step' ? [t?.pads, t?.kit] : null,
+                         c.type === 'audio' ? null : [project.grooves?.length, project.grooveAmount]]);
 }
 
 window.addEventListener ('pointerdown', () => { pointerHeld = true; }, true);

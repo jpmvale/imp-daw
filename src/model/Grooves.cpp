@@ -275,17 +275,28 @@ void registerAll (te::Edit& edit)
         if (auto g = find (edit, id))
             registerGroove (edit.engine, *g);
 
-    // Step clips' new rows (added after the groove) follow the clip's groove
-    forEachClip (edit, [] (te::Clip& c)
+    // Step clips' new rows (added after the groove) follow the clip's groove; clips from the
+    // Imp LITE only name their groove (impGroove): they get Tracktion's template here
+    const float amount = getAmount (edit);
+    forEachClip (edit, [amount] (te::Clip& c)
     {
+        const auto id = getClipGroove (c);
+        if (id.isEmpty())
+            return;
         if (auto s = dynamic_cast<te::StepClip*> (&c))
-            if (auto id = getClipGroove (c); id.isNotEmpty())
-                for (auto ch : s->getChannels())
-                    if (ch->grooveTemplate.get() != templateName (id))
-                    {
-                        setClipGroove (c, id);
-                        break;
-                    }
+        {
+            for (auto ch : s->getChannels())
+                if (ch->grooveTemplate.get() != templateName (id) || std::abs (ch->grooveStrength.get() - amount) > 1.0e-4f)
+                {
+                    setClipGroove (c, id);
+                    break;
+                }
+        }
+        else if (auto m = dynamic_cast<te::MidiClip*> (&c))
+        {
+            if (m->getGrooveTemplate() != templateName (id) || std::abs (m->getGrooveStrength() - amount) > 1.0e-4f)
+                setClipGroove (c, id);
+        }
     });
 }
 
