@@ -2,8 +2,8 @@ $dbg = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64"
 $exe = "$PWD\build\ImpTests_artefacts\Release\ImpTests.exe"
 $env:IMP_TEST_ONLY = "reverse"; $env:IMP_TEST_ROUNDS = "15"
 $fail = 0
-foreach ($i in 1..4) { & $exe *> run.txt; "plain run ${i}: exit $LASTEXITCODE"; if ($LASTEXITCODE -ne 0) { $fail++ } }
-"failures: $fail of 4"
+foreach ($i in 1..20) { & $exe *> run.txt; "plain run ${i}: exit $LASTEXITCODE"; if ($LASTEXITCODE -ne 0) { $fail++ } }
+"failures: $fail of 20"
 if ($fail -eq 0) { exit 0 }
 $env:_NO_DEBUG_HEAP = "1"
 $env:_NT_SYMBOL_PATH = "$PWD\build\ImpTests_artefacts\Release;srv*C:\symbols*https://msdl.microsoft.com/download/symbols"
