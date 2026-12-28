@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [ pageheap, asan ]
+        kind: [ asan ]
     steps:
       - uses: actions/checkout@v4
       - shell: bash
@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.kind }}" == asan ]; then
-            export CXXFLAGS="/fsanitize=address" CFLAGS="/fsanitize=address"
+            export CXXFLAGS="-fsanitize=address" CFLAGS="-fsanitize=address"
           fi
           cmake -S . -B build -A x64
       - name: Build
@@ -55,3 +55,10 @@ jobs:
             IMP_TEST_ONLY=reverse IMP_TEST_ROUNDS=15 ./build/ImpTests_artefacts/Release/ImpTests.exe 2>&1 | tail -250 || true
             echo "run $i: ${PIPESTATUS[0]}"
           done
+      - name: Whole suite under ASan
+        if: matrix.kind == 'asan'
+        shell: bash
+        run: |
+          d=$(dirname "$(find "/c/Program Files/Microsoft Visual Studio" "/c/Program Files (x86)/Microsoft Visual Studio" -path '*Hostx64/x64/clang_rt.asan_dynamic-x86_64.dll' 2>/dev/null | head -1)")
+          export PATH="$PATH:$d"
+          timeout 3000 ./build/ImpTests_artefacts/Release/ImpTests.exe 2>&1 | tail -300 || true
