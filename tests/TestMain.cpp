@@ -9612,7 +9612,8 @@ int main (int argc, char** argv)
                 testCrashReports (tmp);
                 tmp.deleteRecursively();
             }
-            testReverseToggle (engine);
+            for (int round = 0; round < 5; ++round)   // the Windows crash needed a few tries
+                testReverseToggle (engine);
         }
     }
     std::cout << std::endl << (checks - failures) << "/" << checks << " verificacoes passaram" << std::endl;
