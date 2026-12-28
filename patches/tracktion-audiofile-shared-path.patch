@@ -1,0 +1,39 @@
+diff --git a/modules/tracktion_engine/audio_files/tracktion_AudioFile.cpp b/modules/tracktion_engine/audio_files/tracktion_AudioFile.cpp
+index 75b1dc3..1a08687 100644
+--- a/modules/tracktion_engine/audio_files/tracktion_AudioFile.cpp
++++ b/modules/tracktion_engine/audio_files/tracktion_AudioFile.cpp
+@@ -104,7 +104,7 @@ bool AudioFile::moveToTrash() const
+     afm.checkFileForChangesAsync (*this);
+     afm.releaseFile (*this);
+ 
+-    return file.moveToTrash();
++    return getFile().moveToTrash();
+ }
+ 
+ bool AudioFile::deleteFile() const
+@@ -115,7 +115,7 @@ bool AudioFile::deleteFile() const
+     afm.checkFileForChangesAsync (*this);
+     afm.releaseFile (*this);
+ 
+-    bool ok = file.deleteFile();
++    bool ok = getFile().deleteFile();
+     jassert (ok);
+     return ok;
+ }
+diff --git a/modules/tracktion_engine/audio_files/tracktion_AudioFile.h b/modules/tracktion_engine/audio_files/tracktion_AudioFile.h
+index 585400b..5d4bf3f 100644
+--- a/modules/tracktion_engine/audio_files/tracktion_AudioFile.h
++++ b/modules/tracktion_engine/audio_files/tracktion_AudioFile.h
+@@ -59,7 +59,11 @@ public:
+     AudioFile& operator= (const AudioFile&) noexcept;
+     ~AudioFile();
+ 
+-    const juce::File& getFile() const noexcept  { return file; }
++    /** Returns a copy: on Windows, using a juce::File for anything (deleting it, opening it...) rewrites
++        the string inside it, so two threads must never use the same File object. Render jobs do share their
++        AudioFile: one thread cancels and deletes the file while another one is writing it.
++    */
++    juce::File getFile() const noexcept         { return file; }
+     HashCode getHash() const noexcept           { return hash; }
+     juce::String getHashString() const          { return juce::String::toHexString (hash); }
+ 

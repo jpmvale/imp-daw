@@ -37,6 +37,18 @@ out of the pool before it is let go of; if it is running, the message is retried
 Checked by `IMP_TEST_ONLY=reverse` ("inverter e desinverter rapido": 60 quick reverse toggles and
 deletes; `IMP_TEST_ROUNDS=5` repeats it). Without the patch it crashed on every run.
 
+## tracktion-audiofile-shared-path.patch
+
+The other half of the same crash, on Windows only: turning reverse on and off quickly corrupted the
+heap (0xC0000374). On Windows JUCE converts a path to UTF-16 inside the `juce::File`'s own string, so
+even a "read" such as `deleteFile()` changes the object. When a render job was cancelled, the message
+thread deleted `job->proxy` while the job's thread was using the same `AudioFile`: both rewrote the
+string and it was freed twice. `AudioFile::getFile()` now returns a copy, and `AudioFile` itself works
+on copies, so threads that share an `AudioFile` never touch the same string.
+
+Checked by `IMP_TEST_ONLY=reverse` on Windows, where `IMP_TEST_ROUNDS=15` crashed on 20 of 22 runs.
+ThreadSanitizer and AddressSanitizer on Linux don't see it: there the path needs no conversion.
+
 ## tracktion-soundtouch-peakfinder.patch
 
 SoundTouch's BPM detection (used when audio is imported) read one value past the end of its
